@@ -21,6 +21,34 @@ var DolPlay = (function () {
   var ORDER_FIELDS = ["type", "sector", "to", "amount", "with", "give", "get"];   // the only fields an order may carry
   var DESCRIBE_DEALS_SHOWN = 4;            // describe() lists only this many trade deals, so the text stays short
   var DESCRIBE_LIMIT = 6000;               // describe() must stay under this many characters
+  var TAG_FIELDS = ["town", "person"];     // extra labels a screen may put on an order. The engine never sees them.
+  var BUILT_GROWTH_WEIGHT = 1.5;           // a town where something was built this year gets this share of the growth (others: 1)
+  var START_YEAR = 1763;
+
+  // WHAT FITS WHERE. A town only offers the buildings that make sense there (the owner's rule, slice 3a).
+  // Each sector has: a label for the button, the test, and the sentence shown when it fits ("fits").
+  //   harbour  = the map's "coastal" flag (ships can tie up). Shipyards, fisheries and trading houses need one.
+  //   river    = the map's "river" flag. Mills and distilleries need running water.
+  //   size     = a school needs a town of at least SCHOOL_MIN_PEOPLE people, or the colony's capital.
+  //   tidewater = low land near the coast where plantations grew. In 1763 Virginia that is every town except
+  //              the frontier town of Winchester (see FRONTIER below).
+  //   anywhere = farms, lumber and militia can be set up in any town.
+  var SCHOOL_MIN_PEOPLE = 1500;
+  // Frontier towns (not tidewater). data.js has no such flag yet, so it lives here, keyed by town id.
+  // Slice 2b will move this flag into data.js with the other town facts; then delete this table.
+  var FRONTIER = { "winchester": true };
+  var FITS = {
+    farms:       { label: "Plant farms here",          test: function () { return true; },  fits: "Farms can be planted in any town." },
+    plantations: { label: "Start a plantation here",   test: function (t) { return !FRONTIER[t.id]; }, fits: "This is low tidewater land, good for plantations." },
+    fisheries:   { label: "Start a fishery here",      test: function (t) { return !!t.coastal; }, fits: "It has a harbour for fishing boats." },
+    lumber:      { label: "Cut lumber here",           test: function () { return true; },  fits: "Timber can be cut near any town." },
+    shipyards:   { label: "Build a shipyard here",     test: function (t) { return !!t.coastal; }, fits: "It has a harbour where ships can be built." },
+    mills:       { label: "Build a mill here",         test: function (t) { return !!t.river; },   fits: "It has a river to turn the mill wheel." },
+    trading:     { label: "Open a trading house here", test: function (t) { return !!t.coastal; }, fits: "It has a harbour for trading ships." },
+    schools:     { label: "Open a school here",        test: function (t, people, isCapital) { return isCapital || people >= SCHOOL_MIN_PEOPLE; },
+                   fits: "It is big enough (or the capital) to support a school." },
+    militia:     { label: "Raise a militia here",      test: function () { return true; },  fits: "A militia company can form in any town." }
+  };
 
   // What Britain does in each year, in plain words. The dates are the same ones the engine uses in resolveYear
   // (see "b. Britain's schedule" in sim.js); the numbers (troops, boycott years) are read live from the rules.
@@ -39,9 +67,11 @@ var DolPlay = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // THE PARTS WE LEAN ON (looked up when used, so tests can load things in any order)
   // ---------------------------------------------------------------------------------------------------------
-  var cfg = { T13: null, store: null };    // overrides given by DolPlay.configure (tests)
+  var cfg = { T13: null, store: null, people: null };    // overrides given by DolPlay.configure (tests)
   function sim() { return DolSim; }
   function rules() { return DolRules; }
+  // The people list (DolPeople, written separately). Everything here still works when it is missing: no Council then.
+  function ppl() { return cfg.people || (typeof DolPeople !== "undefined" ? DolPeople : null); }
   function t13() { return cfg.T13 || (typeof T13 !== "undefined" ? T13 : null); }
   // A tiny in-memory store with the same two functions as GameKit.save, used when there is no GameKit.
   var memory = {};
@@ -101,7 +131,8 @@ var DolPlay = (function () {
 
   // The draft in the exact shape DolSim.validateOrders accepts (empty parts are left out).
   function engineOrders(d) {
-    var o = { list: copy(d.list) };
+    // Town and person tags are for the screens and the join only; the engine rejects fields it does not know.
+    var o = { list: d.list.map(function (x) { var c = copy(x); TAG_FIELDS.forEach(function (k) { delete c[k]; }); return c; }) };
     if (Object.keys(d.pol).length) o.pol = copy(d.pol);
     if (d.path) o.path = d.path;
     return o;
@@ -136,16 +167,53 @@ var DolPlay = (function () {
       if (!goodNumber(G.towns[t.id])) G.towns[t.id] = Math.max(1, round0(G.base[t.id] * ratioNow(G.state, eng(t.colony))));
     });
   }
-  // Move every town one step toward its target. Returns nothing; G.towns is updated.
-  function stepTowns() {
+  // Move every town one step toward its target. G.towns is updated.
+  // builtNow = ids of towns where something was built this year (only ever in your own colony). Those towns get
+  // BUILT_GROWTH_WEIGHT times their normal share of the colony's growth this year; the colony's total is the same.
+  function stepTowns(builtNow) {
     var S = G.state;
+    builtNow = builtNow || [];
     rules().COLONIES.forEach(function (c) {
-      var ratio = ratioNow(S, c.id);
-      townsOfColony(c.id).forEach(function (t) {
+      var ratio = ratioNow(S, c.id), ts = townsOfColony(c.id), inc = {}, total = 0, weighted = 0, anyBuilt = false;
+      ts.forEach(function (t) {
         var now = G.towns[t.id], target = G.base[t.id] * ratio;
         var lo = now * (1 - TOWN_MAX_STEP), hi = now * (1 + TOWN_MAX_STEP);
-        G.towns[t.id] = Math.max(1, round0(Math.min(hi, Math.max(lo, target))));
+        inc[t.id] = Math.max(1, round0(Math.min(hi, Math.max(lo, target)))) - now;   // the plain, unweighted step
+        total += inc[t.id];
+        var w = builtNow.indexOf(t.id) >= 0 ? BUILT_GROWTH_WEIGHT : 1;
+        if (w !== 1) anyBuilt = true;
+        weighted += inc[t.id] * w;
       });
+      // Reweight only when the colony is really growing: the same total growth, shared out with the weights.
+      var scale = anyBuilt && total > 0 && weighted > 0 ? total / weighted : 0;
+      var prev = {}, given = 0;
+      ts.forEach(function (t) {
+        var now = G.towns[t.id], step = inc[t.id];
+        prev[t.id] = now;
+        if (scale) {
+          step = round0(inc[t.id] * (builtNow.indexOf(t.id) >= 0 ? BUILT_GROWTH_WEIGHT : 1) * scale);
+          // The 15 percent cap still holds, whatever the weight.
+          step = Math.max(-Math.floor(now * TOWN_MAX_STEP), Math.min(Math.floor(now * TOWN_MAX_STEP), step));
+          given += step;
+        }
+        G.towns[t.id] = Math.max(1, now + step);
+      });
+      // Rounding (and the cap) can leave the total a few people off. Hand the difference, one person at a time, to
+      // the towns that were built in first, then the rest, never past the cap. So the colony's total stays the same.
+      if (scale) {
+        var order = ts.filter(function (t) { return builtNow.indexOf(t.id) >= 0; }).concat(ts.filter(function (t) { return builtNow.indexOf(t.id) < 0; }));
+        var diff = total - given, dir = diff > 0 ? 1 : -1, guard = 0;
+        while (diff !== 0 && guard++ < 1000) {
+          var moved = false;
+          for (var i = 0; i < order.length && diff !== 0; i++) {
+            var id = order[i].id, p0 = prev[id], next = G.towns[id] + dir;
+            if (next >= 1 && next <= Math.floor(p0 * (1 + TOWN_MAX_STEP)) && next >= Math.ceil(p0 * (1 - TOWN_MAX_STEP))) { G.towns[id] = next; diff -= dir; moved = true; }
+          }
+          if (!moved) break;
+        }
+      }
+      // Keep the colony's towns following the colony from here on: the boosted town keeps its extra people next year.
+      if (scale) ts.forEach(function (t) { G.base[t.id] = G.towns[t.id] / ratio; });
     });
   }
 
@@ -156,7 +224,9 @@ var DolPlay = (function () {
     var e = eng(mapColonyId);
     if (!e) throw new Error("DolPlay: unknown colony " + mapColonyId);
     if (seed === undefined || seed === null) seed = (Date.now() % 2147483647) + 1;
-    G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null };
+    G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null,
+      built: {}, council: [], last: null };
+    G.council = startingCouncil();
     seedTowns();
     return true;
   }
@@ -167,7 +237,8 @@ var DolPlay = (function () {
   function save() {
     need();
     // "final" is the vote result (null until the vote), so a finished game cannot be voted again after a reload.
-    store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final });
+    store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final,
+      built: G.built, council: G.council, last: G.last });
     return true;
   }
   // Save after a change, unless autosave is off (URL test options turn it off).
@@ -179,7 +250,9 @@ var DolPlay = (function () {
     if (!s || !s.snap || !s.player) return false;
     var state;
     try { state = sim().restore(s.snap); eng(s.player); } catch (err) { return false; }
-    G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null };
+    G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
+      built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null };
+    G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
     repairTowns();
     return true;
   }
@@ -213,19 +286,41 @@ var DolPlay = (function () {
     var next = copy(G.draft); next.pol[key] = value;
     return tryDraft(next);
   }
+  // Is this tag allowed on this order? Returns a problem sentence, or "" when fine.
+  function tagProblem(o) {
+    if (o.town !== undefined) {
+      if (o.type !== "invest") return "a town can only be named on a building order";
+      var t = townRow(o.town);
+      if (!t) return "unknown town: " + String(o.town).slice(0, 30);
+      if (mapId(t.colony) !== G.player) return t.name + " is not in your colony";
+      if (!fitsSector(t, o.sector)) return t.name + " is not a good place for " + o.sector;
+    }
+    if (o.person !== undefined) {
+      if (o.type !== "recruit") return "a person can only be named on an invitation";
+      if (typeof o.person !== "string" || invitable().indexOf(o.person) < 0) return "that person cannot be invited this year";
+    }
+    return "";
+  }
   function addOrder(order) {
     need();
-    // Keep only the fields the engine knows, so a screen can hand in a whole entry from legal() (with its cost, why, etc.).
+    // Keep only the fields the engine knows (plus our two tags), so a screen can hand in a whole entry from legal().
     var clean = {};
-    ORDER_FIELDS.forEach(function (k) { if (order && order[k] !== undefined) clean[k] = copy(order[k]); });
+    ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (order && order[k] !== undefined) clean[k] = copy(order[k]); });
+    var problem = tagProblem(clean);
+    if (problem) return { ok: false, errors: [problem] };      // the draft is untouched
     var next = copy(G.draft); next.list.push(clean);
-    return tryDraft(next);
+    var r = tryDraft(next);
+    if (r.ok) r.order = copy(clean);                           // callers (the screens) send this on the bus
+    return r;
   }
   function removeOrder(index) {
     need();
     if (!(index >= 0 && index < G.draft.list.length)) return { ok: false, errors: ["no such order"] };
+    var gone = copy(G.draft.list[index]);
     var next = copy(G.draft); next.list.splice(index, 1);
-    return tryDraft(next);
+    var r = tryDraft(next);
+    if (r.ok) r.order = gone;
+    return r;
   }
   function setPath(path) {
     need();
@@ -276,6 +371,54 @@ var DolPlay = (function () {
   function allTownPeople() { need(); return copy(G.towns); }
 
   // ---------------------------------------------------------------------------------------------------------
+  // TOWNS: what each town can do, and what has been built there
+  // ---------------------------------------------------------------------------------------------------------
+  function townRow(id) { var T = t13(); return T && typeof id === "string" && T.townById ? T.townById[id] || null : null; }
+  function isCapital(t) { var T = t13(), c = T && T.colonyById ? T.colonyById[t.colony] : null; return !!c && c.capital === t.id; }
+  function fitsSector(t, sector) {
+    if (!Object.prototype.hasOwnProperty.call(FITS, sector)) return false;
+    var now = Object.prototype.hasOwnProperty.call(G.towns, t.id) ? G.towns[t.id] : t.pop;
+    return !!FITS[sector].test(t, now, isCapital(t));
+  }
+  // The building orders that fit this town (only towns of your own colony; others give an empty list).
+  function townActions(townId) {
+    need();
+    var t = townRow(townId);
+    if (!t || mapId(t.colony) !== G.player) return [];
+    var out = [];
+    legal().invest.forEach(function (o) {
+      if (!fitsSector(t, o.sector)) return;
+      out.push({ order: { type: "invest", sector: o.sector, town: t.id }, label: FITS[o.sector].label, sector: o.sector, cost: o.cost,
+        legal: o.legal, why: o.why, fits: FITS[o.sector].fits });
+    });
+    return out;
+  }
+  // How many buildings of each sector were built in this town so far, e.g. { shipyards: 1 }.
+  function townBuildings(townId) { need(); return copy(G.built[townId] || {}); }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // THE COUNCIL (people who help you). Needs DolPeople; without it the Council is simply empty.
+  // ---------------------------------------------------------------------------------------------------------
+  // Start: the advisor, plus anyone the people list marks start:true for this colony.
+  function startingCouncil() {
+    var P = ppl(), out = [];
+    if (!P || !G) return out;
+    var adv = P.advisor ? P.advisor(G.player, START_YEAR) : null;
+    if (adv && adv.id) out.push(adv.id);
+    (P.list ? P.list(G.player) : []).forEach(function (p) { if (p && p.start === true && out.indexOf(p.id) < 0) out.push(p.id); });
+    return out;
+  }
+  function council() { need(); return G.council.slice(); }
+  // People who could be invited this year (active now, not already in the Council). Nobody once the game is over.
+  function invitable() {
+    need();
+    var P = ppl();
+    if (!P || !P.activeIn || isOver()) return [];
+    return P.activeIn(G.player, G.state.year).map(function (p) { return p.id; }).filter(function (id) { return G.council.indexOf(id) < 0; });
+  }
+  function lastResult() { need(); return G.last ? copy(G.last) : null; }
+
+  // ---------------------------------------------------------------------------------------------------------
   // RESOLVING A YEAR
   // ---------------------------------------------------------------------------------------------------------
   function done() {
@@ -287,16 +430,38 @@ var DolPlay = (function () {
     var before = { coin: S.c[ids.indexOf(G.eid)].coin, people: colonyPeople(S, G.eid) };
     var townsBefore = {};
     townsOfColony(G.eid).forEach(function (t) { townsBefore[t.id] = G.towns[t.id]; });
+    // Remember what the tags promised, and what the engine's colony looked like, to check the engine really did it.
+    var me = ids.indexOf(G.eid), levelsBefore = S.c[me].s.slice(), leadersBefore = S.c[me].ldr;
+    var tagged = G.draft.list.filter(function (o) { return tagProblem(o) === ""; });
     var orders = {};
     ids.forEach(function (id) { orders[id] = id === G.eid ? mine : sim().computerOrders(S, id); });
     var r = sim().resolveYear(S, orders);
     G.state = r.state;
     G.draft = emptyDraft();
-    stepTowns();
+    // Buildings: count a tagged order only if the engine really raised that sector (an order can be skipped if the
+    // money ran short when the year resolved).
+    var builtNow = [], builtList = [], joined = null;
+    tagged.forEach(function (o) {
+      if (o.type === "invest" && o.town) {
+        var k = rules().SECTORS.map(function (x) { return x.id; }).indexOf(o.sector);
+        if (k >= 0 && G.state.c[me].s[k] > levelsBefore[k]) {
+          G.built[o.town] = G.built[o.town] || {};
+          G.built[o.town][o.sector] = (G.built[o.town][o.sector] || 0) + 1;
+          if (builtNow.indexOf(o.town) < 0) builtNow.push(o.town);
+          builtList.push({ town: o.town, sector: o.sector });
+        }
+      }
+      // A person joins the Council only if the engine accepted the invitation (its leader count went up).
+      if (o.type === "recruit" && o.person && G.state.c[me].ldr > leadersBefore && G.council.indexOf(o.person) < 0) { G.council.push(o.person); joined = o.person; }
+    });
+    stepTowns(builtNow);
     var after = { coin: G.state.c[ids.indexOf(G.eid)].coin, people: colonyPeople(G.state, G.eid) };
     var towns = townsOfColony(G.eid).map(function (t) { return { id: t.id, name: t.name, before: townsBefore[t.id], after: G.towns[t.id] }; });
+    var result = { ok: true, year: played, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver(),
+      built: builtList, joined: joined };
+    G.last = copy(result);      // kept in the save, so a reload can still show "What happened"
     persist();
-    return { ok: true, year: played, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver() };
+    return result;
   }
 
   // After 1775: the vote and the final ranking. The result is stored in the game and the save, so it is only ever taken once.
@@ -363,12 +528,13 @@ var DolPlay = (function () {
   }
 
   // Tests hand in fakes here (a T13 table, a save store). Passing nothing resets to the real ones.
-  function configure(o) { o = o || {}; cfg.T13 = o.T13 || null; cfg.store = o.store || null; builtFor = null; }
+  function configure(o) { o = o || {}; cfg.T13 = o.T13 || null; cfg.store = o.store || null; cfg.people = o.people || null; builtFor = null; }
 
   return {
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
-    done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe
+    done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
+    townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult
   };
 })();

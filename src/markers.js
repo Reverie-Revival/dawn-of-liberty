@@ -1,0 +1,214 @@
+// DAWN OF LIBERTY: markers. The small badges that float over your colony's towns on the map, and the little icons
+// (drawn here, in code, with the canvas: no pictures are downloaded) that the Orders tray, the badges and the cards share.
+//
+// What a badge says: the icons are what the town could do this year (from DolPlay.townActions) and a gold tick means
+// you already placed an order there. Click a badge (or the town) to open the town card.
+//
+// The badges are ordinary HTML elements laid over the map canvas. They follow the map because map.js tells us when the
+// camera moved (map.onCamera); nothing runs on a timer, so an idle map costs nothing.
+//
+// Global: DolMarkers = { init, refresh, update, setHidden, icon, iconKinds, pulse }.
+var DolMarkers = (function () {
+  "use strict";
+
+  // ---- 1. Settings -------------------------------------------------------------------------------------------
+  var MAX_ICONS = 4;            // icons shown on one badge; the rest become "+n"
+  var BADGE_LIFT_PX = 30;       // how far above the town's centre the badge sits
+  var BADGE_LEVEL = 2;          // badges show only at the colony zoom level
+  var SECTOR_RANK = ["shipyards", "trading", "fisheries", "mills", "schools", "plantations", "farms", "lumber", "militia"]; // most interesting first
+
+  // The words for each icon (used for tooltips and the tray).
+  var KIND_NAMES = {
+    shipyards: "Shipyard", fisheries: "Fishery", trading: "Trading house", mills: "Mill", schools: "School", militia: "Militia",
+    farms: "Farms", plantations: "Plantation", lumber: "Lumber", petition: "Petition", aid: "Aid", sympathy: "Aid", muster: "Muster",
+    recruit: "Invite", deal: "Trade deal", mission: "Mission", tick: "Order placed", coin: "Coin"
+  };
+
+  // ---- 2. The icons: little pictures drawn in a 24 x 24 box --------------------------------------------------------
+  // Each function paints one glyph with the current fill/stroke colours. They are deliberately simple shapes.
+  var GLYPHS = {
+    shipyards: function (c) { // a ship: hull, mast, sail
+      c.beginPath(); c.moveTo(3, 15); c.lineTo(21, 15); c.lineTo(17.5, 20); c.lineTo(6.5, 20); c.closePath(); c.fill();
+      c.fillRect(11.4, 3.5, 1.4, 12);
+      c.beginPath(); c.moveTo(13.6, 4.5); c.lineTo(20, 13.5); c.lineTo(13.6, 13.5); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(10.6, 6.5); c.lineTo(5, 13.5); c.lineTo(10.6, 13.5); c.closePath(); c.fill();
+    },
+    fisheries: function (c) { // a fish
+      c.beginPath(); c.ellipse(11, 12, 7.5, 4.6, 0, 0, 6.2832); c.fill();
+      c.beginPath(); c.moveTo(17, 12); c.lineTo(22.5, 6.5); c.lineTo(22.5, 17.5); c.closePath(); c.fill();
+      c.save(); c.globalCompositeOperation = "destination-out"; c.beginPath(); c.arc(7, 10.8, 1.2, 0, 6.2832); c.fill(); c.restore();
+    },
+    trading: function (c) { // a crate with a cross-brace, and a small coin
+      c.fillRect(3.5, 8, 14, 12);
+      c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1.5; c.beginPath(); c.moveTo(4.5, 9); c.lineTo(16.5, 19); c.moveTo(16.5, 9); c.lineTo(4.5, 19); c.stroke(); c.restore();
+      c.beginPath(); c.arc(18, 7, 4, 0, 6.2832); c.fill();
+      c.save(); c.globalCompositeOperation = "destination-out"; c.beginPath(); c.arc(18, 7, 1.7, 0, 6.2832); c.fill(); c.restore();
+    },
+    mills: function (c) { // a water wheel
+      c.lineWidth = 2; c.beginPath(); c.arc(12, 12, 7.5, 0, 6.2832); c.stroke();
+      c.lineWidth = 1.6; c.beginPath();
+      for (var i = 0; i < 4; i++) { var a = i * Math.PI / 4; c.moveTo(12 + Math.cos(a) * 7.5, 12 + Math.sin(a) * 7.5); c.lineTo(12 - Math.cos(a) * 7.5, 12 - Math.sin(a) * 7.5); }
+      c.stroke(); c.beginPath(); c.arc(12, 12, 2.2, 0, 6.2832); c.fill();
+    },
+    schools: function (c) { // an open book
+      c.beginPath(); c.moveTo(12, 7); c.quadraticCurveTo(7, 4.5, 2.5, 6.5); c.lineTo(2.5, 19); c.quadraticCurveTo(7, 17, 12, 19.5); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(12, 7); c.quadraticCurveTo(17, 4.5, 21.5, 6.5); c.lineTo(21.5, 19); c.quadraticCurveTo(17, 17, 12, 19.5); c.closePath(); c.fill();
+      c.save(); c.globalCompositeOperation = "destination-out"; c.fillRect(11.3, 6, 1.4, 15); c.restore();
+    },
+    militia: function (c) { // a flag on a pole
+      c.fillRect(5, 3, 1.8, 19);
+      c.beginPath(); c.moveTo(6.8, 4); c.quadraticCurveTo(12, 2, 15, 5); c.quadraticCurveTo(18, 8, 21.5, 6); c.lineTo(21.5, 14.5); c.quadraticCurveTo(18, 16.5, 15, 13.5); c.quadraticCurveTo(12, 10.5, 6.8, 12.5); c.closePath(); c.fill();
+    },
+    farms: function (c) { // a sheaf of wheat
+      c.lineWidth = 1.5; c.beginPath(); c.moveTo(12, 21); c.lineTo(12, 6); c.moveTo(12, 21); c.lineTo(6, 8); c.moveTo(12, 21); c.lineTo(18, 8); c.stroke();
+      [[12, 5, 0], [6, 7, -0.5], [18, 7, 0.5]].forEach(function (p) { c.beginPath(); c.ellipse(p[0], p[1], 1.9, 4, p[2], 0, 6.2832); c.fill(); });
+      c.fillRect(7.5, 15.5, 9, 1.8);
+    },
+    plantations: function (c) { // a leaf
+      c.beginPath(); c.moveTo(4, 20); c.quadraticCurveTo(2, 7, 14, 3.5); c.quadraticCurveTo(22.5, 3, 21, 12); c.quadraticCurveTo(18, 21, 4, 20); c.closePath(); c.fill();
+      c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1.3; c.beginPath(); c.moveTo(4.5, 19.5); c.quadraticCurveTo(11, 14, 18, 7); c.stroke(); c.restore();
+    },
+    lumber: function (c) { // logs
+      [[3, 12, 15, 6], [3, 18, 15, 5]].forEach(function (r) { c.beginPath(); c.rect(r[0], r[1] - 3, r[2], r[3]); c.fill(); });
+      c.beginPath(); c.arc(19.5, 11, 3.6, 0, 6.2832); c.fill(); c.beginPath(); c.arc(19.5, 18.2, 3.2, 0, 6.2832); c.fill();
+      c.save(); c.globalCompositeOperation = "destination-out"; c.beginPath(); c.arc(19.5, 11, 1.3, 0, 6.2832); c.arc(19.5, 18.2, 1.1, 0, 6.2832); c.fill(); c.restore();
+      c.beginPath(); c.moveTo(4, 4); c.lineTo(16, 4); c.lineTo(16, 7); c.lineTo(4, 7); c.closePath(); c.fill();
+    },
+    petition: function (c) { // a scroll with lines of writing
+      c.beginPath(); c.rect(5, 4, 14, 16); c.fill();
+      c.beginPath(); c.arc(5, 6, 2.6, 0, 6.2832); c.arc(19, 18, 2.6, 0, 6.2832); c.fill();
+      c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1.3; c.beginPath(); [8.5, 11.5, 14.5].forEach(function (y) { c.moveTo(8, y); c.lineTo(16, y); }); c.stroke(); c.restore();
+    },
+    aid: function (c) { // a pair of coins
+      c.beginPath(); c.arc(9.5, 13.5, 6, 0, 6.2832); c.fill(); c.beginPath(); c.arc(15, 9.5, 6, 0, 6.2832); c.fill();
+      c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1.2; c.beginPath(); c.arc(15, 9.5, 3.4, 0, 6.2832); c.stroke(); c.restore();
+    },
+    muster: function (c) { // a drum with sticks
+      c.beginPath(); c.ellipse(12, 10.5, 8, 3.4, 0, 0, 6.2832); c.fill();
+      c.beginPath(); c.moveTo(4, 10.5); c.lineTo(4, 17.5); c.quadraticCurveTo(12, 23, 20, 17.5); c.lineTo(20, 10.5); c.quadraticCurveTo(12, 16, 4, 10.5); c.fill();
+      c.lineWidth = 1.5; c.beginPath(); c.moveTo(9, 2.5); c.lineTo(13.5, 8.5); c.moveTo(16, 2.5); c.lineTo(11.5, 8.5); c.stroke();
+    },
+    recruit: function (c) { // a person: head and shoulders
+      c.beginPath(); c.arc(12, 8, 4.4, 0, 6.2832); c.fill();
+      c.beginPath(); c.moveTo(3.5, 21); c.quadraticCurveTo(4.5, 12.5, 12, 12.5); c.quadraticCurveTo(19.5, 12.5, 20.5, 21); c.closePath(); c.fill();
+    },
+    deal: function (c) { // two arrows, one each way
+      c.lineWidth = 2; c.beginPath(); c.moveTo(3.5, 8); c.lineTo(19, 8); c.moveTo(20.5, 16); c.lineTo(5, 16); c.stroke();
+      c.beginPath(); c.moveTo(21.5, 8); c.lineTo(16, 3.8); c.lineTo(16, 12.2); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(2.5, 16); c.lineTo(8, 11.8); c.lineTo(8, 20.2); c.closePath(); c.fill();
+    },
+    mission: function (c) { // a five-pointed star
+      c.beginPath(); for (var i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 4.7 : 10; c.lineTo(12 + Math.cos(a) * r, 12.8 + Math.sin(a) * r); } c.closePath(); c.fill();
+    },
+    coin: function (c) { c.beginPath(); c.arc(12, 12, 8.5, 0, 6.2832); c.fill(); c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1.5; c.beginPath(); c.arc(12, 12, 5.2, 0, 6.2832); c.stroke(); c.restore(); },
+    tick: function (c) { c.lineWidth = 3.4; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); c.moveTo(5.5, 12.5); c.lineTo(10.2, 17.2); c.lineTo(18.8, 7); c.stroke(); }
+  };
+  GLYPHS.sympathy = GLYPHS.aid;
+  
+  // Paint one icon onto a canvas. Look: a navy disc with a gold rim and a parchment-coloured picture (or a gold disc with a dark tick).
+  function paint(canvas, kind, px) {
+    var dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
+    canvas.width = canvas.height = Math.round(px * dpr);
+    var c = canvas.getContext("2d");
+    c.scale(canvas.width / 24, canvas.width / 24);
+    var gold = kind === "tick";
+    c.beginPath(); c.arc(12, 12, 11.2, 0, 6.2832);
+    c.fillStyle = gold ? "#e0bd65" : "#1a2430"; c.fill();
+    c.lineWidth = 1.3; c.strokeStyle = gold ? "#8a6a2e" : "#c9a24b"; c.stroke();
+    // The picture is painted on its own transparent canvas first (some glyphs cut holes with destination-out, which must
+    // not cut through the disc), then stamped onto the disc a little smaller.
+    var pic = document.createElement("canvas"); pic.width = pic.height = canvas.width;
+    var pc = pic.getContext("2d");
+    pc.scale(canvas.width / 24, canvas.width / 24);
+    pc.fillStyle = gold ? "#2a1d0a" : "#f3e6c4"; pc.strokeStyle = pc.fillStyle; pc.lineWidth = 1.6;
+    (GLYPHS[kind] || GLYPHS.coin)(pc);
+    var inset = canvas.width * 0.18;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(pic, inset, inset, canvas.width - 2 * inset, canvas.width - 2 * inset);
+  }
+  var iconCache = {};
+  // icon(kind, px) -> an <img> element showing the icon. Pictures are made once per kind and size, then reused.
+  function icon(kind, px) {
+    px = px || 24;
+    var key = kind + ":" + px;
+    if (!iconCache[key]) { var cv = document.createElement("canvas"); paint(cv, kind, px); iconCache[key] = cv.toDataURL("image/png"); }
+    var img = document.createElement("img");
+    img.src = iconCache[key]; img.width = px; img.height = px; img.alt = ""; img.draggable = false; img.className = "dolicon";
+    return img;
+  }
+
+  // ---- 3. The badges on the map ---------------------------------------------------------------------------------
+  var map = null, layer = null, opts = null, badges = {}, hidden = false, towns = [];
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function havePlay() { return typeof DolPlay !== "undefined"; }
+
+  function init(o) {
+    opts = o; map = o.map;
+    layer = el("div", "badgelayer"); layer.setAttribute("data-layer", "badges");
+    document.body.appendChild(layer);
+    map.onCamera(update);
+  }
+
+  // Rebuild what each badge says (call after orders change, or a new year starts).
+  function refresh() {
+    if (!layer || !havePlay()) return;
+    var ids = opts.townIds ? opts.townIds() : [];
+    towns = ids;
+    var draft = [];
+    try { draft = DolPlay.draft().list; } catch (e) { draft = []; }
+    // remove badges for towns that are no longer yours (a new game)
+    Object.keys(badges).forEach(function (id) { if (ids.indexOf(id) < 0) { layer.removeChild(badges[id].root); delete badges[id]; } });
+    ids.forEach(function (id) {
+      var actions = [];
+      if (typeof DolPlay.townActions === "function") { try { actions = DolPlay.townActions(id) || []; } catch (e) { actions = []; } }
+      var placed = draft.filter(function (o) { return o.town === id; }).length;
+      var name = opts.townName ? opts.townName(id) : id;
+      var b = badges[id];
+      if (!b) {
+        var root = el("button", "tbadge"); root.type = "button"; root.setAttribute("data-town", id);
+        root.addEventListener("click", function (e) { e.stopPropagation(); if (opts.onTown) opts.onTown(id); });
+        layer.appendChild(root); b = badges[id] = { root: root, key: "" };
+      }
+      // actions the player can actually do come first, then the ones that cost too much right now
+      var list = actions.slice().sort(function (p, q) {
+        if (!!q.legal !== !!p.legal) return q.legal ? 1 : -1;
+        return SECTOR_RANK.indexOf(p.sector) - SECTOR_RANK.indexOf(q.sector);
+      });
+      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed;
+      if (key !== b.key) {
+        b.key = key; b.root.textContent = "";
+        if (placed) { var t = el("span", "bchip tick"); t.appendChild(icon("tick", 20)); if (placed > 1) t.appendChild(el("b", null, "x" + placed)); b.root.appendChild(t); }
+        list.slice(0, MAX_ICONS).forEach(function (a) { var chip = el("span", "bchip" + (a.legal ? "" : " off")); chip.appendChild(icon(a.sector, 20)); b.root.appendChild(chip); });
+        if (list.length > MAX_ICONS) b.root.appendChild(el("span", "bmore", "+" + (list.length - MAX_ICONS)));
+        if (!list.length && !placed) b.root.appendChild(el("span", "bmore", "-"));
+      }
+      var words = list.map(function (a) { return KIND_NAMES[a.sector] || a.sector; }).join(", ");
+      b.root.title = name + (words ? ": " + words : "") + (placed ? " (order placed)" : "");
+      b.root.setAttribute("aria-label", name + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
+    });
+    update();
+  }
+
+  // Put each badge over its town (or hide it). Called whenever the camera moves.
+  function update() {
+    if (!layer || !map) return;
+    var show = !hidden && map.level() === BADGE_LEVEL;
+    layer.hidden = !show;
+    if (!show) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    towns.forEach(function (id) {
+      var b = badges[id]; if (!b) return;
+      var p = map.townScreen(id), inView = p[0] > -40 && p[0] < w + 40 && p[1] > -40 && p[1] < h + 40;
+      b.root.style.display = inView ? "" : "none";
+      if (inView) b.root.style.transform = "translate(" + Math.round(p[0]) + "px," + Math.round(p[1] - BADGE_LIFT_PX) + "px) translate(-50%,-100%)";
+    });
+  }
+  function setHidden(on) { hidden = !!on; update(); }
+  // Make the badges bounce once (used when an empty order slot is clicked: "pick a town").
+  function pulse() {
+    Object.keys(badges).forEach(function (id) { var r = badges[id].root; r.classList.remove("pulse"); void r.offsetWidth; r.classList.add("pulse"); });
+  }
+
+  return { init: init, refresh: refresh, update: update, setHidden: setHidden, icon: icon, iconKinds: Object.keys(GLYPHS), kindName: function (k) { return KIND_NAMES[k] || k; }, pulse: pulse };
+})();

@@ -157,7 +157,7 @@
     ["chestertown", "Chestertown", "maryland", 39.21, -76.07, 800, 1, 1, 1706, "Chestertown was a busy port on the Chester River on Maryland's Eastern Shore."],
     ["hagerstown", "Elizabeth Town (Hagerstown)", "maryland", 39.64, -77.72, 1000, 0, 0, 1762, "This new town was laid out in 1762 in the Great Valley, where farmers grew wheat."],
     // Virginia
-    ["williamsburg", "Williamsburg", "virginia", 37.27, -76.71, 2000, 0, 0, 1632, "Williamsburg was the capital. Its college, William and Mary, opened in 1693."],
+    ["williamsburg", "Williamsburg", "virginia", 37.27, -76.71, 1500, 0, 0, 1699, "Williamsburg was the capital. Its college, William and Mary, opened in 1693."],
     ["norfolk", "Norfolk", "virginia", 36.85, -76.29, 6000, 1, 1, 1682, "Norfolk was Virginia's biggest port, shipping tobacco, wheat and timber."],
     ["richmond", "Richmond", "virginia", 37.54, -77.44, 600, 0, 1, 1737, "Richmond began as a trading post at the falls of the James River."],
     ["fredericksburg", "Fredericksburg", "virginia", 38.3, -77.46, 1500, 0, 1, 1728, "Fredericksburg grew at the falls of the Rappahannock River, where tobacco was gathered to ship."],

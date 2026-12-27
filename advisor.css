@@ -1,0 +1,62 @@
+/* DAWN OF LIBERTY: the advisor's look. Parchment bubble, ink text, gold buttons, a gilt ring round the portrait.
+   Everything here sits in #dolAdvisor, which never blocks clicks itself (pointer-events: none); only the bubble and the
+   round button take clicks. The dimmed screen is a single glowing ring whose huge shadow darkens the rest, and because
+   it ignores the mouse, the player can click the highlighted thing straight through it. */
+#dolAdvisor { position: fixed; inset: 0; z-index: 900; pointer-events: none; font-family: var(--serif, Georgia, serif); }
+
+.adv-dim {
+  position: fixed; pointer-events: none; border: 2px solid #f3d27a;
+  box-shadow: 0 0 0 9999px rgba(10, 16, 24, 0.5), 0 0 18px 4px rgba(243, 210, 122, 0.85), inset 0 0 12px rgba(243, 210, 122, 0.45);
+  animation: adv-glow 1.8s ease-in-out infinite alternate;
+}
+.adv-dim[hidden] { display: none; }
+@keyframes adv-glow { from { border-color: #c9a24b; } to { border-color: #fff1c4; } }
+
+.adv-bubble {
+  position: fixed; pointer-events: auto; display: flex; gap: 12px; align-items: flex-start;
+  width: min(380px, calc(100vw - 20px)); padding: 12px 14px 12px 12px;
+  background: linear-gradient(#f6ebcd, #e6d6a6); color: #17202b;
+  border: 2px solid #8a6a2e; border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 0 0 3px rgba(255, 244, 205, 0.7), inset 0 0 0 4px rgba(138, 106, 46, 0.45);
+}
+.adv-bubble[hidden] { display: none; }
+.adv-in { animation: adv-in 0.28s ease-out; }
+@keyframes adv-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+.adv-portrait, .adv-btn {
+  flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
+  background: #26323f; border: 3px solid #c9a24b;
+  box-shadow: 0 0 0 2px #17202b, 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.adv-portrait img, .adv-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.adv-initial { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; color: #fff1c4; }
+
+.adv-text { flex: 1; min-width: 0; }
+.adv-head { display: flex; flex-direction: column; margin-bottom: 4px; line-height: 1.15; }
+.adv-name { font-size: 16px; color: #17202b; }
+.adv-role { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #6b5220; }
+.adv-say { margin: 0 0 10px; font-size: 15px; line-height: 1.4; }
+
+.adv-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.adv-buttons button {
+  min-height: 40px; min-width: 40px; padding: 6px 14px; font-size: 14px; border-radius: 6px; touch-action: manipulation;
+  background: linear-gradient(#26323f, #1a2430); color: #f3e6c4; border: 1px solid #8a6a2e;
+}
+.adv-buttons button.adv-next, .adv-buttons button.adv-show { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
+.adv-buttons button:hover { filter: brightness(1.12); }
+.adv-buttons button:focus-visible, .adv-btn:focus-visible { outline: 3px solid #1d4a58; outline-offset: 2px; }
+.adv-buttons button[hidden] { display: none; }
+.adv-buttons .adv-off { margin-left: auto; background: transparent; color: #6b5220; border-color: transparent; text-decoration: underline; padding: 6px 8px; }
+
+/* The round button that brings the advisor back; sits above the bottom-left Decisions chip. */
+.adv-btn { position: fixed; left: 14px; bottom: 96px; pointer-events: auto; padding: 0; cursor: pointer; animation: adv-in 0.28s ease-out; }
+.adv-btn[hidden] { display: none; }
+.adv-btn:hover { border-color: #fff1c4; }
+
+@media (max-width: 640px) {
+  .adv-say { font-size: 14px; }
+  .adv-portrait { width: 52px; height: 52px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adv-dim, .adv-in, .adv-btn { animation: none; }
+}

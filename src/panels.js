@@ -1,11 +1,13 @@
-// DAWN OF LIBERTY: the game screens. The decisions panel (three tabs), the DONE button, the "What changed" card,
+// DAWN OF LIBERTY: the game screens. The Orders tray along the bottom, the Council row, the screens opened from the tray
+// (Assembly = laws, Ledger = the other orders, Letters from London = Britain and the forecast), the "What happened" card,
 // the vote at the end of 1775 and the ending screen.
 //
 // This file only talks to the game through the global DolPlay (src/play.js); it never touches the rules engine.
 // All text is put on the page with textContent (never innerHTML), so no game text can ever turn into page code.
 //
-// Numbered sections: 1 settings and word tables, 2 small helpers, 3 the decisions panel, 4 the cards (what changed,
-// vote, ending), 5 public functions (DolPanels).
+// Numbered sections: 1 settings and word tables, 2 small helpers, 3 the decisions panel (the three screens), 3b the tray and
+// the Council row, 4 the cards (what changed, vote, ending), 5 public functions (DolPanels).
+// The page (game.js) hands in hooks; this file also tells the message bus (DolBus) about orders, laws and screens.
 (function () {
   "use strict";
 
@@ -51,6 +53,12 @@
     "The Olive Branch": "The colonies ask the King for peace once more.",
     "The King's Peace": "Britain keeps its hold on the colonies.",
   };
+  // The three screens that share the one panel. `tab` names are the old ones; `id` is what the bus and the tray use.
+  const SCREENS = [["policies", "assembly", "Assembly"], ["orders", "ledger", "Ledger"], ["britain", "letters", "Letters from London"]];
+  const SCREEN_TITLE = { assembly: "The Assembly: your laws", ledger: "The Ledger: your other orders", letters: "Letters from London" };
+  function tabOf(name) { for (let i = 0; i < SCREENS.length; i++) if (name === SCREENS[i][0] || name === SCREENS[i][1]) return SCREENS[i][0]; return null; }
+  function idOf(tabName) { for (let i = 0; i < SCREENS.length; i++) if (tabName === SCREENS[i][0]) return SCREENS[i][1]; return tabName; }
+  const SECTOR_SHORT = { farms: "Farms", plantations: "Plantation", fisheries: "Fishery", lumber: "Lumber", shipyards: "Shipyard", mills: "Mill", trading: "Trading house", schools: "School", militia: "Militia" };
   const NUM_FMT = new Intl.NumberFormat("en-US");
 
   // ---- 2. Small helpers ------------------------------------------------------------------------------------------
@@ -64,23 +72,31 @@
   function colonyName(id) { return DolPlay.colonyName(id); }
   function isMine(id) { return DolPlay.mapId(id) === DolPlay.player(); }
   // data-key marks a control so it can be found again after the panel is rebuilt (keeps keyboard focus in place).
+  // Tell the message bus (if it is there) something happened.
+  function say(name, data) { if (typeof DolBus !== "undefined") DolBus.emit(name, data); }
+  function townName(id) { return typeof T13 !== "undefined" && T13.townById && T13.townById[id] ? T13.townById[id].name : id; }
+  function personName(id) { return typeof DolPeople !== "undefined" && DolPeople.get && DolPeople.get(id) ? DolPeople.get(id).name : id; }
   function keyed(b, key) { b.dataset.key = key; return b; }
 
   // ---- 3. The decisions panel -------------------------------------------------------------------------------------
   const ui = { panel: null, chip: null, modal: null, card: null };
-  let hooks = { onYearDone: function () {}, onGameEnd: function () {} };
-  let tab = "policies", notice = "", playing = false, scrollReset = false;
+  // Hooks the page (game.js) hands in: onYearDone(result) and onGameEnd(result) as before; onEndYear() runs the end-of-year sweep;
+  // onContinue(result) after "What happened"; onChange() after any order or law changed (so badges and the tray redraw);
+  // onPerson(id) and onEmptySlot() for clicks in the Council row and on empty order slots.
+  let hooks = { onYearDone: function () {}, onGameEnd: function () {}, onContinue: null, onEndYear: null, onChange: function () {}, onPerson: function () {}, onEmptySlot: function () {}, onOpenScreen: function () {} };
+  let tab = "policies", notice = "", playing = false, scrollReset = false, openId = null;
 
   function init(h) {
     hooks = Object.assign(hooks, h || {});
     ui.panel = document.getElementById("decide"); ui.chip = document.getElementById("decideChip");
     ui.modal = document.getElementById("modal"); ui.card = document.getElementById("modalCard");
+    buildTray();
   }
 
   // Label for an order, used in the chosen-orders list and on the order buttons.
   function orderLabel(o) {
-    if (o.type === "invest") return "Build " + (SECTOR_LABELS[o.sector] || o.sector);
-    if (o.type === "recruit") return "Recruit a leader";
+    if (o.type === "invest") return "Build " + (SECTOR_LABELS[o.sector] || o.sector) + (o.town ? " in " + townName(o.town) : "");
+    if (o.type === "recruit") return o.person ? "Invite " + personName(o.person) : "Recruit a leader";
     if (o.type === "aid") return o.to === "common" ? "Give " + o.amount + " Coin to the common cause" : "Send " + o.amount + " Coin to " + colonyName(o.to);
     if (o.type === "muster") return "Muster the militia";
     if (o.type === "petition") return "Petition the King";
@@ -97,7 +113,9 @@
   }
 
   // While the panel is open the chip is hidden, so only one of the two needs redrawing.
-  function rerender() { if (!ui.panel.hidden) renderPanel(); else refreshChip(); }
+  function rerender() { if (!ui.panel.hidden) renderPanel(); changed(); }
+  // Anything the badges, tray or Council show may have changed: tell the page, which redraws them.
+  function changed() { refreshTray(); if (hooks.onChange) hooks.onChange(); }
 
   function renderPanel() {
     const p = ui.panel;
@@ -113,7 +131,7 @@
     const head = el("div", "dhead");
     const title = el("div", "dtitle"); title.appendChild(el("small", null, "Year")); title.appendChild(el("b", null, String(DolPlay.year())));
     head.appendChild(title);
-    head.appendChild(el("div", "dsub", "Decisions for " + colonyName(DolPlay.player())));
+    head.appendChild(el("div", "dsub", SCREEN_TITLE[idOf(tab)] || "Decisions"));
     head.appendChild(button("×", "dclose", hide)).setAttribute("aria-label", "Close decisions");
     p.appendChild(head);
     // money strip: Coin now, what the draft costs, People
@@ -126,8 +144,9 @@
     p.appendChild(strip);
     // tabs
     const tabs = el("div", "dtabs"); tabs.setAttribute("role", "tablist");
-    [["policies", "Policies"], ["orders", "Orders"], ["britain", "Britain"]].forEach(function (t) {
-      const b = button(t[1], "dtab" + (tab === t[0] ? " on" : ""), function () { tab = t[0]; notice = ""; scrollReset = true; renderPanel(); });
+    SCREENS.forEach(function (sc) {
+      const t = [sc[0], sc[2]];
+      const b = button(t[1], "dtab" + (tab === t[0] ? " on" : ""), function () { const was = idOf(tab); tab = t[0]; notice = ""; scrollReset = true; renderPanel(); say("screen:close", { id: was }); openId = idOf(tab); say("screen:open", { id: openId }); });
       keyed(b, "tab:" + t[0]); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", tab === t[0] ? "true" : "false");
       tabs.appendChild(b);
     });
@@ -139,7 +158,7 @@
     const foot = el("div", "dfoot");
     if (notice) foot.appendChild(el("p", "dnotice", notice));
     foot.appendChild(el("p", "dslots", used.normal + " of " + used.slots + " orders used" + (used.missionSlot ? " · Mission " + used.mission + " of " + used.missionSlot : "")));
-    const done = keyed(button("DONE", "done", onDone), "done");
+    const done = keyed(button("End the year", "done", onDone), "done");
     if (chk && chk.ok === false) done.classList.add("warn");
     foot.appendChild(done);
     p.appendChild(foot);
@@ -162,6 +181,7 @@
         const b = button(lab.options[opt] || opt, "choice" + (opt === chosen ? " on" : ""), function () {
           const r = DolPlay.setPolicy(key, opt);
           notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
+          if (!r || r.ok !== false) say("policy:set", { key: key, value: opt });
           rerender();
         });
         keyed(b, "pol:" + key + ":" + opt); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false");
@@ -182,7 +202,7 @@
     if (!draft.list.length) mine.appendChild(el("p", "empty", "Nothing chosen yet. You may end the year with no orders."));
     draft.list.forEach(function (o, i) {
       const r = el("div", "chosenrow"); r.appendChild(el("span", null, orderLabel(o)));
-      r.appendChild(keyed(button("Remove", "small", function () { DolPlay.removeOrder(i); notice = ""; rerender(); }), "rm:" + i));
+      r.appendChild(keyed(button("Remove", "small", function () { removeDraftOrder(i); notice = ""; rerender(); }), "rm:" + i));
       mine.appendChild(r);
     });
     if (chk && chk.ok === false && chk.errors && chk.errors.length) mine.appendChild(el("p", "dnotice", chk.errors.join(" ")));
@@ -198,7 +218,11 @@
       box.appendChild(row); body.appendChild(box);
     }
     // everything you can add, in groups
+    const townBuilding = typeof DolPlay.townActions === "function";   // with towns, buildings are chosen on the map (town cards)
+    if (townBuilding) body.appendChild(el("p", "dhelp", "To build something, click a town on the map. This Ledger holds your other orders."));
     ORDER_GROUPS.forEach(function (g) {
+      if (townBuilding && g[0] === "invest") return;
+      if (g[0] === "recruit" && typeof DolPlay.invitable === "function") { renderInvites(body, legal); return; }
       let items = legal[g[0]];
       if (!items) return;
       if (!Array.isArray(items)) items = [items];
@@ -207,6 +231,40 @@
       items.forEach(function (o, i) { box.appendChild(keyed(orderButton(o, g[0]), "ord:" + g[0] + ":" + i)); });
       body.appendChild(box);
     });
+  }
+
+  // "Invite a person to your Council": one button per person who could be invited this year.
+  function renderInvites(body, legal) {
+    const ids = DolPlay.invitable();
+    if (!ids.length) return;
+    const box = el("div", "ogroup"); box.appendChild(el("h4", null, "Invite someone to your Council"));
+    const rec = legal.recruit || {};
+    ids.forEach(function (id, i) {
+      const p = typeof DolPeople !== "undefined" && DolPeople.get ? DolPeople.get(id) : null;
+      const b = el("button", "order" + (rec.legal === false ? " off" : "")); b.type = "button";
+      const top = el("span", "otop"); top.appendChild(el("b", null, "Invite " + (p ? p.name : id))); top.appendChild(el("em", null, rec.cost > 0 ? num(rec.cost) + " Coin" : "Free")); b.appendChild(top);
+      if (p && p.role) b.appendChild(el("span", "owhy", p.role));
+      if (rec.legal === false && rec.why) b.appendChild(el("span", "owhy", "Not now: " + rec.why));
+      b.addEventListener("click", function () {
+        if (rec.legal === false) { notice = "Not now: " + (rec.why || "this order is not allowed"); renderPanel(); return; }
+        const r = addDraftOrder({ type: "recruit", person: id });
+        notice = r && r.ok === false ? (r.errors || ["That order cannot be added."]).join(" ") : "";
+        rerender();
+      });
+      box.appendChild(keyed(b, "inv:" + i));
+    });
+    body.appendChild(box);
+  }
+  // Add or remove an order and tell the message bus once it worked. (Town cards do the same through DolCards.)
+  function addDraftOrder(order) {
+    const r = DolPlay.addOrder(order);
+    if (r && r.ok !== false) say("order:add", { order: r.order || order });
+    return r;
+  }
+  function removeDraftOrder(i) {
+    const r = DolPlay.removeOrder(i);
+    if (r && r.ok !== false) say("order:remove", { order: r.order || {} });
+    return r;
   }
 
   function orderButton(o, group) {
@@ -223,7 +281,7 @@
     if (!o.legal) b.setAttribute("aria-disabled", "true");
     b.addEventListener("click", function () {
       if (!o.legal) { notice = "Not now: " + (o.why || "this order is not allowed"); renderPanel(); return; }
-      const r = DolPlay.addOrder(cleanOrder(o));
+      const r = addDraftOrder(cleanOrder(o));
       notice = r && r.ok === false ? (r.errors || ["That order cannot be added."]).join(" ") : "";
       rerender();
     });
@@ -252,6 +310,8 @@
   }
 
   function onDone() {
+    // With the page's end-of-year sweep wired in, it runs the whole thing (DolPlay.done, the sweep, the result card).
+    if (hooks.onEndYear) { hooks.onEndYear(); return; }
     const r = DolPlay.done();
     if (!r || r.ok === false) { notice = ((r && r.errors) || ["Something is wrong with your orders."]).join(" "); tab = "orders"; renderPanel(); return; }
     notice = ""; hide();
@@ -260,12 +320,13 @@
   }
 
   // ---- 4. The cards: what changed, the vote, the ending ---------------------------------------------------------------
-  function openCard(cls) { ui.card.textContent = ""; ui.card.className = cls || ""; ui.modal.hidden = false; ui.modal.scrollTop = 0; return ui.card; }
+  function openCard(cls) { ui.card.textContent = ""; ui.card.className = cls || ""; ui.modal.hidden = false; ui.modal.scrollTop = 0; ui.card.removeAttribute("data-tut"); return ui.card; }
   function closeCard() { ui.modal.hidden = true; ui.card.textContent = ""; }
 
   function showChanged(r) {
     hide();
     const c = openCard("changed");
+    c.setAttribute("data-tut", "changed-card");   // the advisor points at this card
     c.appendChild(el("h2", null, "What happened in " + r.year));
     const grid = el("div", "ba");
     grid.appendChild(beforeAfter("Coin", num(r.before.coin), num(r.after.coin), delta(r.before.coin, r.after.coin, num), r.after.coin - r.before.coin));
@@ -288,7 +349,11 @@
       c.appendChild(tl);
     }
     const next = r.over ? "On to the vote" : "Continue to " + (r.year + 1);
-    c.appendChild(button(next, "bigbtn", function () { closeCard(); if (r.over) showEnding(); else showDecisions(); }));
+    c.appendChild(button(next, "bigbtn", function () {
+      closeCard();
+      if (hooks.onContinue) { hooks.onContinue(r); return; }   // the page shows next year's news
+      if (r.over) showEnding(); else showDecisions();
+    }));
   }
   function beforeAfter(label, a, b, d, raw) {
     const box = el("div", "bacell"); box.appendChild(el("small", null, label));
@@ -343,27 +408,166 @@
     c.appendChild(acts);
   }
 
+  // ---- 3b. The Orders tray and the Council row ---------------------------------------------------------------------------------
+  // The tray sits at the bottom of the map: Coin, the year, four order slots (like cards) and a Mission slot, then the buttons that
+  // open the Assembly, Letters from London and the Ledger, and the big End the year button. The Council row (round portraits of
+  // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
+  // data-tut="..." marks the pieces the advisor can point at.
+  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission" };
+  let tray = null, council = null, councilKey = "";
+
+  function buildTray() {
+    tray = el("section", "tray"); tray.id = "tray"; tray.hidden = true; tray.setAttribute("data-tut", "tray"); tray.setAttribute("aria-label", "Your orders this year");
+    document.body.appendChild(tray);
+    council = el("nav", "council"); council.id = "council"; council.hidden = true; council.setAttribute("data-tut", "council"); council.setAttribute("aria-label", "Your Council");
+    document.body.appendChild(council);
+  }
+  // What an order costs, read from the engine's list of legal orders.
+  function costOf(o, legal) {
+    if (o.type === "aid") return o.amount || 0;
+    if (o.type === "invest") { const f = (legal.invest || []).filter(function (x) { return x.sector === o.sector; })[0]; return f ? f.cost : 0; }
+    const x = legal[o.type === "recruit" ? "recruit" : o.type];
+    return x && !Array.isArray(x) && typeof x.cost === "number" ? x.cost : 0;
+  }
+  function orderIconKind(o) { return o.type === "invest" ? o.sector : ORDER_ICON[o.type] || "coin"; }
+  function orderWhere(o) {
+    if (o.town) return townName(o.town);
+    if (o.person) return personName(o.person);
+    if (o.type === "invest") return "Whole colony";
+    if (o.type === "aid") return o.to === "common" ? "Common cause" : colonyName(o.to);
+    if (o.type === "deal") return colonyName(o.with);
+    return "";
+  }
+  function iconEl(kind, px) { return typeof DolMarkers !== "undefined" ? DolMarkers.icon(kind, px) : el("span", "dolicon"); }
+
+  function slotEl(o, index, cost, mission) {
+    const s = el("div", "tslot full" + (mission ? " mission" : ""));
+    s.appendChild(iconEl(orderIconKind(o), 30));
+    const t = el("div", "tinfo");
+    t.appendChild(el("b", null, o.type === "invest" ? (SECTOR_SHORT[o.sector] || o.sector) : (ORDER_SHORT[o.type] || o.type)));
+    t.appendChild(el("span", "tw", orderWhere(o)));
+    t.appendChild(el("em", null, cost > 0 ? num(cost) + " Coin" : "Free"));
+    s.appendChild(t);
+    const x = button("×", "tx", function (e) { e.stopPropagation(); removeDraftOrder(index); notice = ""; rerender(); });
+    x.setAttribute("aria-label", "Remove this order"); x.title = "Remove this order";
+    s.appendChild(x);
+    return s;
+  }
+  function emptySlot(mission) {
+    const s = el("button", "tslot empty" + (mission ? " mission" : "")); s.type = "button";
+    s.appendChild(el("span", "tplus", mission ? "★" : "+"));
+    s.appendChild(el("small", null, mission ? "Mission" : "Empty order"));
+    s.title = mission ? "Your Mission slot: set your mission in the Ledger." : "An empty order slot. Click a town on the map to choose what to do there.";
+    s.addEventListener("click", function () { if (mission) showScreen("ledger"); else if (hooks.onEmptySlot) hooks.onEmptySlot(); });
+    return s;
+  }
+
+  function refreshTray() {
+    if (!tray) return;
+    tray.hidden = !playing || !DolPlay || (typeof DolPlay.player === "function" && !safePlayer());
+    if (tray.hidden) { if (council) council.hidden = true; return; }
+    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, draft = DolPlay.draft();
+    const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
+    tray.textContent = "";
+    // top row: Coin, year, slots
+    const top = el("div", "trow");
+    const coin = el("div", "tstat tcoin"); coin.setAttribute("data-tut", "coin");
+    coin.appendChild(el("small", null, "Coin")); coin.appendChild(el("b", null, num(m.coin)));
+    coin.appendChild(el("span", cost > m.coin + 0.001 ? "bad" : "", cost > 0 ? "after orders: " + num(m.coin - cost) : "nothing planned"));
+    top.appendChild(coin);
+    const yr = el("div", "tstat tyear"); yr.setAttribute("data-tut", "year");
+    yr.appendChild(el("small", null, "Year")); yr.appendChild(el("b", null, String(DolPlay.year())));
+    yr.appendChild(el("span", null, used.normal + " of " + used.slots + " orders"));
+    top.appendChild(yr);
+    const slots = el("div", "tslots");
+    const normal = [], mission = [];
+    draft.list.forEach(function (o, i) { (o.type === "mission" ? mission : normal).push({ o: o, i: i }); });
+    for (let k = 0; k < Math.max(used.slots, normal.length); k++) {
+      const e = normal[k] ? slotEl(normal[k].o, normal[k].i, costOf(normal[k].o, legal), false) : emptySlot(false);
+      e.setAttribute("data-tut", "tray-slot"); slots.appendChild(e);
+    }
+    top.appendChild(slots);
+    if (used.missionSlot > 0) {
+      const ms = el("div", "tmission");
+      const e = mission[0] ? slotEl(mission[0].o, mission[0].i, costOf(mission[0].o, legal), true) : emptySlot(true);
+      e.setAttribute("data-tut", "mission-slot"); ms.appendChild(e); top.appendChild(ms);
+    }
+    tray.appendChild(top);
+    // bottom row: the three screens and the big button
+    const bot = el("div", "trow tbtns");
+    [["assembly", "Assembly", "assembly-btn", "Set your laws for the year"], ["letters", "Letters from London", "letters-btn", "What Britain is doing, and where the colonies are heading"], ["ledger", "Ledger", "ledger-btn", "Your other orders: petitions, aid, militia, invitations, deals, mission"]].forEach(function (b) {
+      const bt = button(b[1], "tbtn" + (openId === b[0] && ui.panel && !ui.panel.hidden ? " on" : ""), function () { showScreen(b[0]); });
+      bt.setAttribute("data-tut", b[2]); bt.title = b[3]; bot.appendChild(bt);
+    });
+    bot.appendChild(el("span", "spacer"));
+    const end = button("End the year", "tend" + (chk && chk.ok === false ? " warn" : ""), onDone); end.setAttribute("data-tut", "end-year");
+    end.title = chk && chk.ok === false ? "Something is wrong with your orders: open the Ledger to see what" : "Everyone has decided: let the year play out";
+    bot.appendChild(end);
+    tray.appendChild(bot);
+    refreshCouncil();
+  }
+  function safePlayer() { try { return DolPlay.player(); } catch (e) { return null; } }
+
+  // Round portraits of your Council. Rebuilt only when who is in it changes.
+  function refreshCouncil() {
+    if (!council) return;
+    let ids = [];
+    if (playing && typeof DolPlay.council === "function") { try { ids = DolPlay.council() || []; } catch (e) { ids = []; } }
+    const people = ids.map(function (id) { return typeof DolPeople !== "undefined" && DolPeople.get ? DolPeople.get(id) : null; }).filter(Boolean);
+    council.hidden = !people.length;
+    const key = ids.join(",") + "|" + (typeof DolPortraits !== "undefined" ? 1 : 0);
+    if (key === councilKey) return;
+    councilKey = key; council.textContent = "";
+    if (!people.length) return;
+    council.appendChild(el("span", "ctitle", "Council"));
+    people.forEach(function (p) {
+      const b = el("button", "cface"); b.type = "button"; b.title = p.name + (p.role ? ", " + p.role : "");
+      b.setAttribute("aria-label", b.title + ". Open their card.");
+      if (typeof DolPortraits !== "undefined" && p.portrait) {
+        const img = el("img"); img.alt = ""; img.width = img.height = 52; img.draggable = false;
+        try { img.src = DolPortraits.url(p.portrait, 104); } catch (e) { img.removeAttribute("src"); }
+        b.appendChild(img);
+      } else b.appendChild(el("span", "initial", p.name.charAt(0)));
+      b.appendChild(el("small", null, p.name.split(" ").slice(-1)[0]));
+      b.addEventListener("click", function () { if (hooks.onPerson) hooks.onPerson(p.id); });
+      council.appendChild(b);
+    });
+  }
+
   // ---- 5. Public functions -----------------------------------------------------------------------------------------------
+  // Open one of the three screens: "assembly" (laws), "ledger" (other orders) or "letters" (Britain, forecast, meters).
+  // The old names ("policies", "orders", "britain") still work. Asking for the one already open closes it.
+  function showScreen(id) {
+    const t = tabOf(id);
+    if (!t) return;
+    if (openId === idOf(t) && ui.panel && !ui.panel.hidden) { hide(); return; }
+    showDecisions(t);
+  }
   function showDecisions(whichTab) {
     closeCard();
-    if (whichTab) tab = whichTab;
+    if (whichTab && tabOf(whichTab)) tab = tabOf(whichTab);
     if (DolPlay.isOver()) { showEnding(); return; }
-    ui.panel.hidden = false; renderPanel(); refreshChip();
+    const prev = openId && !ui.panel.hidden ? openId : null;
+    if (prev && prev !== idOf(tab)) say("screen:close", { id: prev });
+    ui.panel.hidden = false; renderPanel(); refreshTray();
+    if (prev !== idOf(tab)) { openId = idOf(tab); say("screen:open", { id: openId }); }
   }
-  function hide() { if (ui.panel) ui.panel.hidden = true; refreshChip(); }
-  // The little chip at the bottom-left of the map: year, Coin and the Decisions button.
-  function refreshChip() {
-    if (!ui.chip) return;
-    ui.chip.hidden = !playing || !ui.panel.hidden;
-    if (ui.chip.hidden) return;   // nothing to draw while it is hidden
-    document.getElementById("chipYear").textContent = String(DolPlay.year());
-    const m = DolPlay.meters(); document.getElementById("chipCoin").textContent = num(m.coin);
-    document.getElementById("btnDecide").textContent = DolPlay.isOver() ? "The vote" : "Decisions";
+  function hide() {
+    if (ui.panel) ui.panel.hidden = true;
+    if (openId) { const id = openId; openId = null; say("screen:close", { id: id }); }
+    refreshTray();
   }
-  function setPlaying(on) { playing = !!on; refreshChip(); }
+  // Redraw the tray and the Council row (the name is kept from the old Decisions chip, which the tray replaces).
+  function refreshChip() { refreshTray(); }
+  function setPlaying(on) { playing = !!on; refreshTray(); }
   // True while the decisions panel or any card (what changed, vote, ending) is on screen; game.js uses it to leave the keyboard alone.
   function isDecisionsOpen() { return !!ui.panel && !ui.panel.hidden; }
   function isOpen() { return isDecisionsOpen() || (!!ui.modal && !ui.modal.hidden); }
+  function isCardOpen() { return !!ui.modal && !ui.modal.hidden; }
+  function setTrayHidden(on) { if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); }
 
-  globalThis.DolPanels = { init: init, showDecisions: showDecisions, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip, setPlaying: setPlaying, isOpen: isOpen, isDecisionsOpen: isDecisionsOpen };
+  globalThis.DolPanels = { init: init, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
+    refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,
+    openScreenId: function () { return ui.panel && !ui.panel.hidden ? openId : null; } };
 })();

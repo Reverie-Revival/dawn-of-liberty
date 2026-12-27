@@ -13,7 +13,9 @@
   <meta name="apple-mobile-web-app-title" content="Dawn of Liberty">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#0b1830">
-  <link rel="stylesheet" href="style.css?v=ce315054">
+  <link rel="stylesheet" href="style.css?v=2363df6a">
+  <link rel="stylesheet" href="cards.css?v=b94a0c0f">
+  <link rel="stylesheet" href="advisor.css?v=7cee98b6">
   <script src="shared/app-update.js?v=7907ccd7"></script>
 </head>
 <body data-state="title">
@@ -24,9 +26,9 @@
     <div class="chip year"><small>Year</small><b id="yearLabel">1763</b></div>
     <div class="chip badge"><i id="colonyDot" class="dot"></i><span><small>Your colony</small><b id="colonyName"></b></span></div>
     <nav class="zoomgroup" aria-label="Zoom level">
-      <button data-level="1">The Colonies</button>
-      <button data-level="2">Colony</button>
-      <button data-level="3">Town</button>
+      <button data-level="1" data-tut="zoom-1">The Colonies</button>
+      <button data-level="2" data-tut="zoom-2">Colony</button>
+      <button data-level="3" data-tut="zoom-3">Town</button>
     </nav>
     <div class="spacer"></div>
     <div class="jumpwrap">
@@ -41,12 +43,7 @@
     <div id="panelBody"></div>
   </aside>
 
-  <!-- Game screens (built by src/panels.js). The chip sits bottom-left of the map so the top bar pills stay the same size. -->
-  <div id="decideChip" hidden>
-    <span class="cyear"><small>Year</small><b id="chipYear">1763</b></span>
-    <span class="ccoin"><small>Coin</small><b id="chipCoin">0</b></span>
-    <button id="btnDecide" class="big">Decisions</button>
-  </div>
+  <!-- Game screens (built by src/panels.js). The Orders tray and the Council row are made by panels.js and added to the page. -->
   <section id="decide" hidden aria-label="Decisions for the year"></section>
   <div id="modal" hidden><div id="modalCard" role="dialog" aria-modal="true"></div></div>
 
@@ -59,7 +56,7 @@
     <h1>Dawn of Liberty</h1>
     <h2>The Thirteen Colonies</h2>
     <p class="tagline">The Road to 1776</p>
-    <p class="intro">It is 1763. Pick one of the thirteen colonies and the map will fly you there.</p>
+    <p class="intro">It is 1763. Pick one of the thirteen colonies and the map will fly you there. New here? Start with Virginia: an advisor will show you around.</p>
     <div id="cards"></div>
     <button id="btnContinue" class="card continue" hidden><span><b>Continue your game</b><small>Pick up where you left off</small></span></button>
     <p class="note">You can now play year by year: choose a colony, make your decisions, press DONE and watch the year unfold.</p>
@@ -70,15 +67,22 @@
   <p class="help">Drag to move &middot; scroll or pinch to zoom &middot; double-click or double-tap to zoom in &middot; keys + &minus; 1 2 3 &middot; Esc zooms out &middot; Dawn of Liberty &copy; 2026 Reverie Revival &middot; Map data: Made with <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a></p>
 
   <script src="shared/game-kit.js?v=93293bed"></script>
-  <script src="src/rules-data.js?v=fab081c5"></script>
-  <script src="src/sim.js?v=aa4467a2"></script>
-  <script src="src/data.js?v=ee3705dc"></script>
+  <script src="src/data.js?v=31c47f59"></script>
   <script src="src/ne-geo.js?v=59a4bce3"></script>
   <script src="src/geo.js?v=1c57d1d2"></script>
-  <script src="src/town.js?v=7ab194c7"></script>
-  <script src="src/map.js?v=034eafe6"></script>
-  <script src="src/play.js?v=aa394b81"></script>
-  <script src="src/panels.js?v=ebe1d703"></script>
-  <script src="src/game.js?v=40129c03"></script>
+  <script src="src/town.js?v=e1d412df"></script>
+  <script src="src/map.js?v=04d7c385"></script>
+  <script src="src/rules-data.js?v=fab081c5"></script>
+  <script src="src/sim.js?v=aa4467a2"></script>
+  <script src="src/bus.js?v=661632c5"></script>
+  <script src="src/people.js?v=2fb71d24"></script>
+  <script src="src/play.js?v=9b8f7e4a"></script>
+  <script src="src/portraits.js?v=1279da1f"></script>
+  <script src="src/cards.js?v=9dafce6b"></script>
+  <script src="src/markers.js?v=fcc29be2"></script>
+  <script src="src/panels.js?v=f9c5c9fb"></script>
+  <script src="src/advisor-script.js?v=8a58e13c"></script>
+  <script src="src/advisor.js?v=a5c222c8"></script>
+  <script src="src/game.js?v=8a670d48"></script>
 </body>
 </html>

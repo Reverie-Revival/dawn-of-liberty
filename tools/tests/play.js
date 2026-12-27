@@ -335,5 +335,200 @@ MAP_IDS.forEach((m) => { check(P.start(m, 5) === true && P.player() === m, "star
   check(P.colonyName("northcarolina") === "North Carolina" && P.colonyName("north-carolina") === "North Carolina" && P.colonyName("zz") === "zz", "colonyName should accept both kinds of id");
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// SLICE 3a: town and person tags, what fits where, buildings, growth toward built towns, the Council, lastResult.
+// A fake people list stands in for src/people.js (written separately): the join must work with any list of this shape.
+const FAKE = [
+  { id: "adviser", name: "The Adviser", colony: "virginia", from: 1763, to: 1776, start: false },
+  { id: "elder",   name: "The Elder",   colony: "virginia", from: 1763, to: 1776, start: true },
+  { id: "p1", name: "P One",   colony: "virginia", from: 1763, to: 1776 },
+  { id: "p2", name: "P Two",   colony: "virginia", from: 1763, to: 1776 },
+  { id: "p3", name: "P Three", colony: "virginia", from: 1765, to: 1776 },
+  { id: "late", name: "Late",  colony: "virginia", from: 1770, to: 1776 },
+  { id: "far",  name: "Far",   colony: "georgia",  from: 1763, to: 1776 }
+];
+const FAKE_PEOPLE = {
+  list: (c) => FAKE.filter((p) => p.colony === c),
+  get: (id) => FAKE.filter((p) => p.id === id)[0] || null,
+  advisor: (c, y) => (c === "virginia" ? FAKE[0] : null),
+  activeIn: (c, y) => FAKE.filter((p) => p.colony === c && p.from <= y && y <= p.to)
+};
+P.configure({ store: STORE, people: FAKE_PEOPLE });
+
+// 14. Tags never change the rules: a whole game with every order tagged gives the same engine state as an untagged one.
+// Fails if tags leak into the engine's orders, or if tagging changes what gets built or paid.
+{
+  const pick = (seed, tag) => {
+    P.start("virginia", seed);
+    const snaps = []; let tags = 0;
+    for (let y = 1763; y <= 1775; y++) {
+      const o = S.planOrders(engineState(), "virginia", PREFS);
+      Object.keys(o.pol || {}).forEach((k) => P.setPolicy(k, o.pol[k]));
+      (o.list || []).forEach((x) => {
+        let order = Object.assign({}, x);
+        if (tag && x.type === "invest") { const a = P.townActions("norfolk").concat(P.townActions("richmond")).filter((q) => q.sector === x.sector)[0]; if (a) { order = Object.assign({}, x, { town: a.order.town }); tags++; } }
+        if (tag && x.type === "recruit") { const inv = P.invitable(); if (inv.length) { order.person = inv[0]; tags++; } }
+        const r = P.addOrder(order); check(r.ok, "tagged addOrder refused in " + y + ": " + r.errors);
+      });
+      if (o.path) P.setPath(o.path);
+      const r = P.done(); check(r.ok, "done failed " + y);
+      snaps.push(savedRecord().snap);
+    }
+    return { snaps: snaps, tags: tags };
+  };
+  const plain = pick(17, false), tagged = pick(17, true);
+  check(tagged.tags >= 5, "the tagged run should really use tags (used " + tagged.tags + ")");
+  check(JSON.stringify(plain.snaps) === JSON.stringify(tagged.snaps), "tagged orders gave a different engine game than untagged ones");
+}
+
+// 15. Bad tags are refused with a reason and the draft stays as it was.
+// Fails if an unknown town, another colony's town, a sector that does not fit, or an unknown person gets into the draft.
+{
+  P.start("virginia", 5);
+  P.addOrder({ type: "petition" });
+  const before = JSON.stringify(P.draft());
+  const bads = [
+    ["unknown town", { type: "invest", sector: "farms", town: "atlantis" }],
+    ["town of another colony", { type: "invest", sector: "farms", town: "boston" }],
+    ["shipyard in a town without a harbour", { type: "invest", sector: "shipyards", town: "winchester" }],
+    ["mill in a town without a river", { type: "invest", sector: "mills", town: "williamsburg" }],
+    ["plantation on the frontier", { type: "invest", sector: "plantations", town: "winchester" }],
+    ["school in a tiny town", { type: "invest", sector: "schools", town: "richmond" }],
+    ["unknown person", { type: "recruit", person: "nobody" }],
+    ["person not yet active", { type: "recruit", person: "late" }],
+    ["person of another colony", { type: "recruit", person: "far" }],
+    ["person on a building order", { type: "invest", sector: "farms", person: "p1" }],
+    ["town on a recruit order", { type: "recruit", town: "norfolk" }]
+  ];
+  bads.forEach((b) => { const r = P.addOrder(b[1]); check(r.ok === false && r.errors.length > 0, "bad tag accepted: " + b[0]); });
+  check(JSON.stringify(P.draft()) === before, "draft changed after bad tags");
+  // The good versions work and come back as the stored order (so the screens can put it on the bus).
+  const a = P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+  check(a.ok && a.order && a.order.town === "norfolk" && a.order.sector === "fisheries", "addOrder should return the stored order");
+  const b = P.addOrder({ type: "recruit", person: "p1" });
+  check(b.ok && b.order.person === "p1", "a recruit with a person should be accepted");
+  check(P.draft().list[1].town === "norfolk" && P.draft().list[2].person === "p1", "tags should stay in the draft");
+  check(P.check().ok, "the engine should accept a draft with tags (they are stripped)");
+  const rm = P.removeOrder(1);
+  check(rm.ok && rm.order.town === "norfolk", "removeOrder should return the removed order");
+  // Colonies without a town table: tags on towns are refused, nothing crashes.
+}
+
+// 16. townActions: only what fits. No shipyards without a harbour; Norfolk gets them.
+// Fails if the fits table is ignored or the shapes are wrong.
+{
+  P.start("virginia", 5);
+  const sectors = (id) => P.townActions(id).map((a) => a.sector);
+  check(sectors("norfolk").indexOf("shipyards") >= 0 && sectors("norfolk").indexOf("trading") >= 0 && sectors("norfolk").indexOf("fisheries") >= 0, "Norfolk should offer shipyards, trading houses and fisheries");
+  ["williamsburg", "winchester", "richmond", "fredericksburg", "alexandria"].forEach((id) => {
+    ["shipyards", "fisheries", "trading"].forEach((s) => check(sectors(id).indexOf(s) < 0, id + " has no harbour but offers " + s));
+  });
+  check(sectors("richmond").indexOf("mills") >= 0 && sectors("norfolk").indexOf("mills") >= 0 && sectors("williamsburg").indexOf("mills") < 0, "mills should need a river");
+  check(sectors("winchester").indexOf("plantations") < 0 && sectors("norfolk").indexOf("plantations") >= 0, "plantations should be tidewater only");
+  check(sectors("richmond").indexOf("schools") < 0 && sectors("williamsburg").indexOf("schools") >= 0 && sectors("winchester").indexOf("schools") >= 0, "schools need a town of 1500 or the capital");
+  ["farms", "lumber", "militia"].forEach((s) => ["norfolk", "winchester", "richmond"].forEach((id) => check(sectors(id).indexOf(s) >= 0, id + " should offer " + s)));
+  check(P.townActions("boston").length === 0 && P.townActions("nowhere").length === 0, "other colonies' towns and unknown towns offer nothing");
+  const a = P.townActions("norfolk").filter((x) => x.sector === "fisheries")[0], L = P.legal().invest.filter((x) => x.sector === "fisheries")[0];
+  check(P.townActions("norfolk").filter((x) => x.sector === "shipyards")[0].legal === false, "a shipyard costs more than the 1763 purse, so it is listed but not legal");
+  check(a.order.type === "invest" && a.order.town === "norfolk" && a.cost === L.cost && a.legal === L.legal && typeof a.label === "string" && a.label.length > 0 && a.fits, "townActions entry has the wrong shape");
+  check(P.addOrder(a.order).ok, "an order straight from townActions should be accepted");
+}
+
+// 17. townBuildings counts what was built, only when the engine really did it.
+// Fails if the count is missing, is counted in the wrong town, or counts an order the engine skipped.
+{
+  P.start("virginia", 5);
+  check(JSON.stringify(P.townBuildings("norfolk")) === "{}", "no buildings at the start");
+  check(P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" }).ok, "fishery order refused");
+  const r = P.done();
+  check(r.ok && r.built.length === 1 && r.built[0].town === "norfolk", "done() should list what was built");
+  P.addOrder({ type: "invest", sector: "farms", town: "winchester" });
+  P.done();
+  check(P.townBuildings("norfolk").fisheries === 1 && P.townBuildings("winchester").farms === 1 && !P.townBuildings("richmond").farms, "townBuildings counts wrong after two years");
+  P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+  P.done();
+  check(P.townBuildings("norfolk").fisheries === 2, "a second fishery should count 2: " + JSON.stringify(P.townBuildings("norfolk")));
+  P.addOrder({ type: "invest", sector: "lumber" });     // no town: not counted anywhere
+  P.done();
+  check(P.townBuildings("norfolk").fisheries === 2 && Object.keys(P.townBuildings("richmond")).length === 0 && !P.townBuildings("norfolk").lumber, "an untagged order must not be counted in a town");
+}
+
+// 18. Growth goes more to the town you built in; the colony's total and the 15 percent cap are kept.
+// Fails if the weight does nothing, changes the total, or breaks the cap.
+{
+  const run = (build) => {
+    P.start("virginia", 5);
+    if (build) P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+    const was = P.allTownPeople(), r = P.done(), now = P.allTownPeople();
+    return { was: was, now: now, r: r };
+  };
+  // The same fishery, once tagged to Norfolk and once with no town: the engine plays both identically (test 14),
+  // so the colony grows the same and the town totals must match to the person.
+  const runUntagged = () => { P.start("virginia", 5); P.addOrder({ type: "invest", sector: "fisheries" }); const was = P.allTownPeople(); P.done(); return { was: was, now: P.allTownPeople() }; };
+  const plain = runUntagged(), built = run(true);
+  const ids = T13.townsOf("virginia").map((t) => t.id), sum = (o) => ids.reduce((a, id) => a + o[id], 0);
+  check(built.now.norfolk - built.was.norfolk > plain.now.norfolk - plain.was.norfolk, "the town built in should grow more (" + (built.now.norfolk - built.was.norfolk) + " vs " + (plain.now.norfolk - plain.was.norfolk) + ")");
+  check(sum(built.now) - sum(built.was) > 0, "the colony should grow in this setup");
+  check(sum(built.now) === sum(plain.now), "the total of the towns must not change with the weighting: " + sum(built.now) + " vs " + sum(plain.now));
+  ids.forEach((id) => check(built.now[id] <= Math.floor(built.was[id] * 1.15) && built.now[id] >= Math.ceil(built.was[id] * 0.85), "cap broken in " + id));
+  // Multi-year: the extra people stay (the town does not fall back next year) and the total keeps following the colony.
+  P.start("virginia", 5);
+  P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+  P.done();
+  const after1 = P.townPeople("norfolk");
+  P.done();
+  check(P.townPeople("norfolk") >= after1, "the boosted town should not shrink back the next year");
+}
+
+// 19. The Council: starts with the advisor and the start figures, an accepted invitation adds a person at year end.
+// Fails if invitations never reach the Council, or reach it when the engine refused them, or invitable() is wrong.
+{
+  P.start("virginia", 5);
+  check(JSON.stringify(P.council()) === JSON.stringify(["adviser", "elder"]), "the Council should start with the advisor and the start figures: " + JSON.stringify(P.council()));
+  check(JSON.stringify(P.invitable()) === JSON.stringify(["p1", "p2"]), "invitable in 1763 wrong: " + JSON.stringify(P.invitable()));
+  const r0 = P.addOrder({ type: "recruit", person: "p1" });
+  check(r0.ok, "invite p1: " + r0.errors);
+  check(P.council().indexOf("p1") < 0, "the person joins when the year resolves, not before");
+  const r = P.done();
+  check(r.ok && r.joined === "p1" && P.council().indexOf("p1") >= 0, "p1 should be in the Council after done()");
+  check(P.invitable().indexOf("p1") < 0 && P.invitable().indexOf("p2") >= 0, "a member of the Council cannot be invited again");
+  check(P.addOrder({ type: "recruit", person: "p1" }).ok === false, "inviting a member again should be refused");
+  // An untagged recruit adds nobody.
+  P.addOrder({ type: "recruit" });
+  const before = P.council().length; P.done();
+  check(P.council().length === before, "an untagged recruit must not add a person");
+  // Without any people list the join still works.
+  P.configure({ store: STORE });
+  P.start("virginia", 5);
+  check(P.council().length === 0 && P.invitable().length === 0, "without DolPeople the Council is empty");
+  check(P.addOrder({ type: "recruit", person: "p1" }).ok === false && P.addOrder({ type: "recruit" }).ok, "without DolPeople only untagged recruits work");
+  P.configure({ store: STORE, people: FAKE_PEOPLE });
+}
+
+// 20. Save and load keep the tags, the buildings, the Council and the last result.
+// Fails if any of them lives only in memory.
+{
+  P.start("virginia", 5);
+  check(P.lastResult() === null, "lastResult should be null before any year");
+  P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+  P.addOrder({ type: "recruit", person: "p2" });
+  const r = P.done();
+  P.addOrder({ type: "invest", sector: "farms", town: "richmond" });
+  check(JSON.stringify(P.lastResult()) === JSON.stringify(r), "lastResult should equal what done() returned");
+  const want = { draft: JSON.stringify(P.draft()), council: JSON.stringify(P.council()), built: JSON.stringify(P.townBuildings("norfolk")), last: JSON.stringify(P.lastResult()), towns: JSON.stringify(P.allTownPeople()) };
+  P.start("georgia", 1);
+  check(P.lastResult() === null && P.council().length === 0, "a new game should clear the last result and the Council");
+  check(P.load(), "load failed");
+  check(JSON.stringify(P.draft()) === want.draft && P.draft().list[0].town === "richmond", "load lost the tags in the draft");
+  check(JSON.stringify(P.council()) === want.council && P.council().indexOf("p2") >= 0, "load lost the Council");
+  check(JSON.stringify(P.townBuildings("norfolk")) === want.built && P.townBuildings("norfolk").fisheries === 1, "load lost the buildings");
+  check(JSON.stringify(P.lastResult()) === want.last, "load lost the last result");
+  check(JSON.stringify(P.allTownPeople()) === want.towns, "load changed the town people");
+  // An old save without the new fields still loads.
+  const rec = savedRecord(); delete rec.built; delete rec.council; delete rec.last; STORE.store(KEY, rec);
+  check(P.load() && P.lastResult() === null && P.council().length >= 1 && Object.keys(P.townBuildings("norfolk")).length === 0, "an old save should load with empty new fields");
+  check(P.done().ok, "play on after an old save");
+}
+
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }
 print("Dawn of Liberty play: ok");

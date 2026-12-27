@@ -254,7 +254,8 @@
     };
     let fogK = 1, fogDrift = 0, fogTimer = 0; // how strong the fog is (0 to 1) and how far the clouds have drifted
     let lowQ = false; // while the map is moving, skip the costly decorations; the full picture returns when it stops
-    let anim = null, glide = null, pendingZoom = null, rafId = 0, lastBaseKey = "", vignette = null, lastLevelInfo = "";
+    let anim = null, glide = null, pendingZoom = null, rafId = 0, lastBaseKey = "", vignette = null, lastLevelInfo = "", lastCamKey = "";
+    const cameraListeners = [];
     let zFit = 40;
 
     // ---- 4. Camera --------------------------------------------------------------------------------------------------
@@ -900,12 +901,18 @@
       res.s = s;
       return res;
     }
+    // The town's fixed extras (t.buildings) plus whatever the player has built there (view.built[town id] = { shipyards: 1 ... }).
+    function withBuilt(t) {
+      const b = view.built && view.built[t.id];
+      if (!b || !Object.keys(b).length) return t.buildings;
+      return Object.assign({}, t.buildings || {}, { built: b });
+    }
     function drawTownDetails(c, detail) {
       if (!detail.list.length) return;
       detail.list.forEach(function (d) {
         const t = d.town, colony = T13.colonyById[t.colony];
         const plan = Town.planFor(t, colony), pop = view.pops[t.id] || t.pop;
-        const sl = Town.slice(plan, pop, t.buildings);
+        const sl = Town.slice(plan, pop, withBuilt(t));
         const hb = view.hover && view.hover.type === "building" && view.hover.town === t.id ? view.hover.order : null;
         Town.draw(c, plan, sl, { x: d.x, y: d.y, s: detail.s, W: width, H: height, alpha: detail.alpha[t.id], highlight: hb });
       });
@@ -1033,7 +1040,7 @@
       if (detail.focus && detail.s >= 0.12 && (detail.alpha[detail.focus.id] || 0) >= 0.9) {
         const t = detail.focus, plan = Town.planFor(t, T13.colonyById[t.colony], true);
         if (plan) {
-          const sl = Town.slice(plan, view.pops[t.id] || t.pop, t.buildings), s = detail.s, ct = Math.cos(plan.theta), st = Math.sin(plan.theta);
+          const sl = Town.slice(plan, view.pops[t.id] || t.pop, withBuilt(t)), s = detail.s, ct = Math.cos(plan.theta), st = Math.sin(plan.theta);
           const dx = (sx - detail.focusPos.x) / s, dy = (sy - detail.focusPos.y) / s, u = dx * ct + dy * st, v = -dx * st + dy * ct;
           const pad = Math.max(2, (touch ? 22 : 10) / s), lift = 2.2; // buildings are drawn a little "up the screen", so allow for that
           const up = [-st, -ct];
@@ -1043,7 +1050,7 @@
             const hw = sp.w / 2 + pad, hd = (sp.kind === "wharf" ? sp.len / 2 + 4 : sp.d / 2) + pad, cvv = sp.kind === "wharf" ? sp.shoreV - 6 + (sp.len + 6) / 2 : sp.v;
             if (Math.abs(lu - sp.u) <= hw && Math.abs(lv - cvv) <= hd) {
               const info = T13.BUILDING_INFO[sp.kind] || ["Building", ""];
-              return { type: "building", id: t.id + ":" + sp.order, town: t.id, kind: sp.kind, order: sp.order, name: sp.kind === "notable" ? (T13.NOTABLE[t.id] || info[0]) : info[0] };
+              return { type: "building", id: t.id + ":" + sp.order, town: t.id, kind: sp.kind, order: sp.order, sector: sp.sector || null, name: sp.sector ? Town.BUILT_NAMES[sp.sector] : sp.kind === "notable" ? (T13.NOTABLE[t.id] || info[0]) : info[0] };
             }
           }
         }
@@ -1090,6 +1097,9 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(baseCanvas, 0, 0);
       document.body.dataset.state = view.titleMode ? "title" : "map";
+      // Tell anything floating over the map (town badges) that the camera moved: only when it really did, so no constant loop.
+      const camKey = [cam.x, cam.y, cam.z, width, height, insets.l, insets.r, insets.t, insets.b].join("|");
+      if (camKey !== lastCamKey) { lastCamKey = camKey; cameraListeners.slice().forEach(function (fn) { try { fn(); } catch (e) { if (window.console) console.error(e); } }); }
       const info = levelOf(cam.z) + "|" + nearestColonyToCenter();
       if (info !== lastLevelInfo) { lastLevelInfo = info; if (options.onViewChange) options.onViewChange(levelOf(cam.z), nearestColonyToCenter()); }
     }
@@ -1169,6 +1179,10 @@
         renderBase(); bctx.getImageData(0, 0, 1, 1); const t0 = performance.now(); for (let i = 0; i < n; i++) { renderBase(); bctx.getImageData(0, 0, 1, 1); } return (performance.now() - t0) / n; // reading a pixel forces the drawing to really finish
       },
       townScreen: function (id) { const p = townWorld[id]; return toScreen(p.x, p.y); },
+      townWorldPos: function (id) { const p = townWorld[id]; return p ? { x: p.x, y: p.y } : null; },
+      level3Zoom: LEVEL3_ZOOM,
+      // onCamera(fn): fn() runs after a picture is drawn in which the camera (or the window) changed. Returns a function that stops it.
+      onCamera: function (fn) { cameraListeners.push(fn); return function () { const i = cameraListeners.indexOf(fn); if (i >= 0) cameraListeners.splice(i, 1); }; },
     };
     return api;
   };

@@ -1,4 +1,6 @@
-// DAWN OF LIBERTY: the page. Title screen, controls, side panel and the link to the map.
+// DAWN OF LIBERTY: the page. Title screen, controls, side panel, the link to the map, and the turn flow
+// (news of the year -> your colony -> End the year -> a short sweep over your towns -> What happened -> next year's news).
+// It also sends most of the events on the message bus (DolBus); the full list is in docs/decisions/2026-12-27-slice-3a-contract.md.
 // (The map drawing lives in map.js, the towns in town.js, the facts in data.js and geo.js.)
 //
 // Numbered sections: 1 settings, 2 game data, 3 canvas setup, 4 game state, 5 input, 6 update (what actions do),
@@ -18,6 +20,11 @@
   const DOUBLE_TAP_PX = 28;
   const TAP_MOVE_PX = 6;                // a press that moves less than this is a click, not a drag
   const TOP_BAR_PX = 54;
+  const TRAY_INSET_PX = 138;            // the Orders tray covers this much of the bottom, so the map centres in what is left
+  const SWEEP_TOTAL_MS = 4000;          // the end-of-year sweep over your towns takes about this long (skippable)
+  const SWEEP_MAX_TOWNS = 6;            // it visits the towns that changed most, no more than this many
+  const SWEEP_FLY_SHARE = 0.55;         // of each stop, this share is spent flying there, the rest looking around
+  const SWEEP_ZOOM_BOOST = 2.2;         // how much closer than the whole-colony view the sweep looks (stays below street level)
 
   // ---- 2. Game data ------------------------------------------------------------------------------------------------
   // The colonies, towns and neighbours are tables in data.js. Level names for the buttons:
@@ -32,6 +39,9 @@
     year: document.getElementById("yearLabel"), colonyName: document.getElementById("colonyName"), colonyDot: document.getElementById("colonyDot"),
     zoomBtns: document.getElementById("zoomBtns"), tip: document.getElementById("tip"),
   };
+  // Safe helpers for the parts other builders wrote (they are all loaded now, but a missing one must never break the map).
+  function bus(name, data) { if (typeof DolBus !== "undefined") DolBus.emit(name, data); }
+  function have(name) { return typeof globalThis[name] !== "undefined"; }
 
   // ---- 4. Game state ---------------------------------------------------------------------------------------------------
   const state = {
@@ -41,6 +51,8 @@
     year: T13.YEAR_START,  // the game year; once a game is running it always comes from DolPlay
     pops: {},              // town id -> people living there now (starts from data.js; DolPlay.allTownPeople() replaces it each year)
     level: 1,
+    sweeping: false,       // true while the end-of-year sweep runs
+    newsOpen: false,       // true while the news card for a year is showing
   };
   T13.TOWNS.forEach(function (t) { state.pops[t.id] = t.pop; });
   // Fog of the map (drawing only for now): how much of each colony the player may see. Everything is "seen" unless the test
@@ -122,6 +134,8 @@
   window.addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
+    if (state.sweeping) { if (k === "Escape" || k === " " || k === "Enter") { skipSweep(); e.preventDefault(); } return; }
+    if (k === "Escape" && have("DolCards") && DolCards.isOpen()) return;   // the card closes itself
     // While the decisions panel or a card is open the keyboard belongs to it: no map moves, no zoom levels.
     // Esc closes the decisions panel only. The what-changed, vote and ending cards close with their own buttons.
     if (DolPanels.isOpen()) { if (k === "Escape" && DolPanels.isDecisionsOpen()) DolPanels.hide(); return; }
@@ -138,7 +152,6 @@
 
   // buttons
   ui.topbar.querySelectorAll(".zoomgroup button").forEach(function (b) { b.addEventListener("click", function () { goLevel(parseInt(b.dataset.level, 10)); }); });
-  document.getElementById("btnDecide").addEventListener("click", function () { openDecisions(); });
   document.getElementById("btnContinue").addEventListener("click", function () { continueGame(); });
   document.getElementById("btnFog").addEventListener("click", function () { setFog(!state.fog); });
   document.getElementById("btnJump").addEventListener("click", function (e) { e.stopPropagation(); ui.jumpList.hidden = !ui.jumpList.hidden; });
@@ -186,6 +199,7 @@
     if (dbl) { lastTap.t = 0; zoomInAt(x, y); return; }
     if (state.screen === "title") { return; }
     hideTip();
+    if (state.sweeping) { skipSweep(); return; }
     const hit = map.pick(x, y, touch);
     if (!hit || hit.type === "reserve" && map.level() === 3) { selectNothing(); return; }
     select(hit);
@@ -258,12 +272,21 @@
     // focus: the chosen colony (or the colony of the chosen town) shows in full colour, the rest fade
     map.view.focus = sel.type === "colony" ? sel.id : sel.type === "town" ? T13.townById[sel.id].colony : sel.type === "building" ? T13.townById[sel.town].colony : null;
     map.view.version++;
-    if (!quiet) openPanel(sel); else openPanel(sel);
+    // A quiet select (the game moving the camera itself) shows nothing. A click shows the card for what you clicked.
+    if (!quiet) showSelection(sel); else closePanel();
+    if (sel.type === "town" && !quiet) bus("town:select", { id: sel.id });
     map.requestDraw();
+  }
+  // Towns and buildings you built open a card (DolCards). Everything else (colonies, neighbours, old landmarks) uses the old side panel.
+  function showSelection(sel) {
+    if (sel.type === "town" && have("DolCards") && T13.townById[sel.id]) { closePanel(); DolCards.open({ kind: "town", id: sel.id }); return; }
+    if (sel.type === "building" && sel.sector && have("DolCards")) { closePanel(); DolCards.open({ kind: "building", id: sel.sector, town: sel.town }); return; }
+    openPanel(sel);
   }
   function selectNothing() {
     state.selected = null; map.view.selected = null; map.view.focus = null; map.view.version++;
     closePanel();
+    if (have("DolCards") && DolCards.isOpen()) DolCards.close();
     map.requestDraw();
   }
 
@@ -280,13 +303,141 @@
     ui.colonyName.textContent = col.name; ui.colonyDot.style.background = col.color;
     ui.title.hidden = true; ui.topbar.hidden = false; ui.zoomBtns.hidden = false;
     document.body.dataset.state = "map";
-    map.setInsets({ t: TOP_BAR_PX });
-    DolPanels.setPlaying(true);
-    if (opts.instant) return true;
+    map.setInsets({ t: TOP_BAR_PX, b: trayInset() });
+    setupPlayScreens();
+    DolPanels.setPlaying(!(opts.noTray));
+    if (opts.instant) { announceStart(opts, !!opts.news); return true; }
     select({ type: "colony", id: colonyId }, true);
     map.goColony(colonyId);
-    if (opts.load && DolPlay.isOver()) DolPanels.showEnding();
+    if (opts.load && DolPlay.isOver()) { DolPanels.showEnding(); announceStart(opts, false); return true; }
+    announceStart(opts, !opts.load);   // a new game opens with the news of 1763; Continue goes straight back to your colony
     return true;
+  }
+
+  // Badges over your towns (once per page).
+  let markersReady = false;
+  function setupPlayScreens() {
+    if (markersReady || !have("DolMarkers")) return;
+    markersReady = true;
+    DolMarkers.init({
+      map: map,
+      townIds: function () { return T13.townsOf(state.player).filter(function (t) { return !!T13.townInfo(t.id, visibilityOf(t.colony), state.pops[t.id]); }).map(function (t) { return t.id; }); },
+      townName: function (id) { return T13.townById[id].name; },
+      onTown: function (id) { openTown(id); },
+    });
+  }
+  // Tell the advisor and everyone else the game began (the advisor was started in boot, so it hears this), then show the news.
+  function announceStart(opts, withNews) {
+    bus("game:start", { colony: state.player, loaded: !!opts.load });
+    if (withNews) showNews(DolPlay.year()); else bus("year:start", { year: DolPlay.year() });
+  }
+
+  // ---- The news of the year ------------------------------------------------------------------------------------------
+  // Each year opens with a news card. DolCards draws it (the same card design as everything else); if it is missing, a plain card of our own appears.
+  let ownNews = null;
+  function showNews(year) {
+    state.newsOpen = true;
+    bus("news:open", { year: year });
+    if (have("DolCards") && DolCards.open({ kind: "news", id: year })) { markNewsCard(); }
+    else showOwnNews(year);
+    bus("year:start", { year: year });
+  }
+  // The advisor points at the news card by data-tut, but the card layer is shared by every kind of card, so the label is
+  // put on when a news card opens and taken off for any other.
+  function markNewsCard() {
+    const layer = document.querySelector(".dolcard");
+    if (layer) { if (layer.dataset.kind === "news") layer.setAttribute("data-tut", "news-card"); else layer.setAttribute("data-tut", "card"); }
+  }
+  function showOwnNews(year) {
+    closeOwnNews();
+    const br = DolPlay.britain();
+    const card = el("section", "ownnews"); card.setAttribute("data-tut", "news-card"); card.setAttribute("role", "dialog");
+    card.appendChild(el("small", null, "The news of " + year));
+    card.appendChild(el("h2", null, br.headline));
+    (br.lines || []).forEach(function (l) { card.appendChild(el("p", null, l)); });
+    card.appendChild(btn("Begin the year", function () { closeOwnNews(); closeNews(year); }));
+    document.body.appendChild(card); ownNews = card;
+  }
+  function closeOwnNews() { if (ownNews) { ownNews.remove(); ownNews = null; } }
+  function closeNews(year) { if (!state.newsOpen) return; state.newsOpen = false; bus("news:close", { year: year == null ? DolPlay.year() : year }); }
+
+  // ---- End the year: the sweep over your towns ----------------------------------------------------------------------------------
+  let sweepRun = null;   // { timers: [], done: fn }
+  function endYear() {
+    if (state.sweeping || state.screen !== "map" || DolPlay.isOver()) return;
+    const chk = DolPlay.check();
+    if (chk && chk.ok === false) { DolPanels.showScreen("ledger"); return; }   // the Ledger lists what is wrong
+    const planned = DolPlay.draft().list.filter(function (o) { return o.type === "invest" && o.town; });
+    const popsBefore = Object.assign({}, state.pops), builtBefore = Object.assign({}, map.view.built || {});
+    const r = DolPlay.done();
+    if (!r || r.ok === false) { DolPanels.showScreen("ledger"); return; }
+    if (have("DolCards") && DolCards.isOpen()) DolCards.close();
+    DolPanels.hide();
+    // keep the old numbers on the map until the sweep reaches each town
+    Object.keys(popsBefore).forEach(function (id) { state.pops[id] = popsBefore[id]; });
+    map.view.built = builtBefore;
+    const builtNow = (r.built && r.built.length ? r.built : planned.map(function (o) { return { town: o.town, sector: o.sector }; }));
+    startSweep(r, builtNow);
+  }
+  function startSweep(r, builtNow) {
+    state.sweeping = true;
+    DolPanels.setTrayHidden(true);
+    if (have("DolMarkers")) DolMarkers.setHidden(true);
+    const skip = btn("Skip", skipSweep); skip.id = "sweepSkip"; skip.title = "Skip the animation (or press Space)";
+    document.body.appendChild(skip);
+    const stops = (r.towns || []).filter(function (t) { return t.after !== t.before || builtNow.some(function (b) { return b.town === t.id; }); })
+      .sort(function (a, b) { return (b.after - b.before) - (a.after - a.before); }).slice(0, SWEEP_MAX_TOWNS);
+    // The sweep is over once every stop has been visited; skipping jumps straight to the end.
+    sweepRun = { timers: [], skip: skip, result: r };
+    const per = stops.length ? SWEEP_TOTAL_MS / stops.length : 0;
+    const colonyZ = map.colonyTarget(state.player).z, z = Math.min(map.level3Zoom * 0.8, colonyZ * SWEEP_ZOOM_BOOST);
+    stops.forEach(function (t, i) {
+      sweepRun.timers.push(setTimeout(function () {
+        const w = map.townWorldPos(t.id);
+        if (w) map.flyTo({ x: w.x, y: w.y, z: z }, per * SWEEP_FLY_SHARE);
+        sweepRun.timers.push(setTimeout(function () { sweepArrive(t, builtNow); }, per * SWEEP_FLY_SHARE));
+      }, i * per));
+    });
+    sweepRun.timers.push(setTimeout(function () { finishSweep(r); }, stops.length ? SWEEP_TOTAL_MS + 300 : 500));
+  }
+  // The camera reached a town: its number changes, a label floats up, and a sparkle marks anything newly built.
+  function sweepArrive(t, builtNow) {
+    state.pops[t.id] = t.after;
+    const bs = builtNow.filter(function (b) { return b.town === t.id; });
+    if (bs.length && typeof DolPlay.townBuildings === "function") { map.view.built = Object.assign({}, map.view.built, {}); map.view.built[t.id] = DolPlay.townBuildings(t.id); }
+    map.view.version++; map.requestDraw();
+    const p = map.townScreen(t.id), diff = t.after - t.before;
+    floatLabel(p, (diff >= 0 ? "+" : "\u2212") + Math.abs(diff).toLocaleString("en-US") + " people", diff >= 0 ? "up" : "down", 0);
+    bs.forEach(function (b, i) { sparkle(p[0], p[1] - 10, i); floatLabel(p, (T13.Town && T13.Town.BUILT_NAMES[b.sector] || b.sector) + " built", "built", 26 + i * 22); });
+  }
+  function floatLabel(p, text, cls, dy) {
+    const d = el("div", "floatlabel " + cls, text); d.style.left = Math.round(p[0]) + "px"; d.style.top = Math.round(p[1] - 30 - (dy || 0)) + "px";
+    document.body.appendChild(d); setTimeout(function () { d.remove(); }, 2200);
+  }
+  function sparkle(x, y, n) {
+    const d = el("div", "sparkle"); d.style.left = Math.round(x + n * 14) + "px"; d.style.top = Math.round(y) + "px";
+    for (let i = 0; i < 7; i++) { const sp = el("i"); sp.style.setProperty("--a", (i * 51 + n * 20) + "deg"); sp.style.animationDelay = (i * 40) + "ms"; d.appendChild(sp); }
+    document.body.appendChild(d); setTimeout(function () { d.remove(); }, 1800);
+  }
+  function skipSweep() { if (sweepRun && state.sweeping) { const run = sweepRun; run.timers.forEach(clearTimeout); run.skipped = true; finishSweep(run.result); } }
+  function finishSweep(r) {
+    if (!sweepRun) return;
+    const run = sweepRun; sweepRun = null; run.timers.forEach(clearTimeout);
+    if (run.skip) run.skip.remove();
+    state.sweeping = false;
+    DolPanels.setTrayHidden(false);
+    if (have("DolMarkers")) DolMarkers.setHidden(false);
+    map.stopMotion();
+    syncFromGame();                 // the real numbers and buildings, whatever the sweep got to
+    map.goColony(state.player);
+    DolPanels.showChanged(r);       // the card first, so the advisor can find it when it hears year:done
+    bus("year:done", { result: r });
+  }
+  // The player pressed Continue on What happened.
+  function onContinue(r) {
+    bus("changed:close", { year: DolPlay.year() });
+    if (r.over || DolPlay.isOver()) { DolPanels.showEnding(); return; }
+    showNews(DolPlay.year());
   }
   // A save that cannot be opened is cleared (so it cannot trap the player) and the title screen says so in plain words.
   function continueGame() {
@@ -307,10 +458,32 @@
     ui.year.textContent = String(state.year);
     const people = DolPlay.allTownPeople();
     Object.keys(people).forEach(function (id) { state.pops[id] = people[id]; });
+    syncBuilt();
     map.view.version++;
-    if (state.selected) openPanel(state.selected);
+    if (state.selected && !(state.selected.type === "town" && have("DolCards"))) openPanel(state.selected);
     map.requestDraw();
-    DolPanels.refreshChip();
+    refreshAll();
+  }
+  // What you built where (DolPlay.townBuildings) goes to the map, which draws it at street level.
+  function syncBuilt() {
+    if (typeof DolPlay.townBuildings !== "function" || !state.player) return;
+    const built = {};
+    T13.townsOf(state.player).forEach(function (t) { const b = DolPlay.townBuildings(t.id); if (b && Object.keys(b).length) built[t.id] = b; });
+    map.view.built = built;
+  }
+  // Redraw the badges, the tray and the Council row, and the open Ledger/Assembly screen. Several changes in a row (an order and its
+  // bus event) are merged into one redraw.
+  let refreshQueued = false;
+  function refreshAll() {
+    if (refreshQueued) return;
+    refreshQueued = true;
+    setTimeout(function () {
+      refreshQueued = false;
+      if (state.screen !== "map") return;
+      DolPanels.refreshTray();
+      if (DolPanels.refreshOpen) DolPanels.refreshOpen();
+      if (have("DolMarkers")) DolMarkers.refresh();
+    }, 0);
   }
   function openDecisions(tab) { if (state.screen !== "map") return; if (DolPlay.isOver()) DolPanels.showEnding(); else DolPanels.showDecisions(tab); }
   // Called by the panels when a year has been resolved.
@@ -333,7 +506,9 @@
 
   // ---- 7. Draw: what the screen shows -------------------------------------------------------------------------------------------
   function onViewChange(level) {
+    const changedLevel = state.level !== level;
     state.level = level;
+    if (changedLevel && state.screen === "map") bus("level:change", { level: level });
     ui.topbar.querySelectorAll(".zoomgroup button").forEach(function (b) { b.classList.toggle("on", parseInt(b.dataset.level, 10) === level); });
   }
 
@@ -415,12 +590,13 @@
     ui.panel.hidden = false;
     ui.panel.scrollTop = 0;
   }
+  function trayInset() { return window.innerWidth <= 900 ? Math.round(TRAY_INSET_PX * 0.88) : TRAY_INSET_PX; }
   function closePanel() { ui.panel.hidden = true; setSideInset(false); }
   // While the side panel is open the map treats that strip as covered, so "zoom to colony" centres in what you can see.
   function setSideInset(open) {
     if (state.screen !== "map") return;
     const wide = window.innerWidth >= 700;
-    map.setInsets({ t: TOP_BAR_PX, r: open && wide ? Math.round(ui.panel.getBoundingClientRect().width) + 24 : 0 });
+    map.setInsets({ t: TOP_BAR_PX, b: trayInset(), r: open && wide ? Math.round(ui.panel.getBoundingClientRect().width) + 24 : 0 });
   }
 
   function buildCards() {
@@ -429,6 +605,7 @@
       const b = el("button", "card" + (c.id === saved ? " last" : ""));
       const sw = el("span", "sw"); sw.style.background = c.color; b.appendChild(sw);
       const t = el("span"); t.appendChild(el("b", null, c.name)); t.appendChild(el("small", null, c.region + " · " + T13.townById[c.capital].name)); b.appendChild(t);
+      if (c.id === "virginia") { b.classList.add("starthere"); t.appendChild(el("em", "starttag", "Start here: with your advisor")); }
       b.addEventListener("click", function () {
         // A new game replaces the saved one, so ask first; Cancel leaves everything as it was.
         if (DolPlay.hasSave() && !window.confirm("Starting a new game will replace your saved game. Continue?")) return;
@@ -455,7 +632,17 @@
   let lastResultForTests = null;
   function boot() {
     const q = new URLSearchParams(location.search);
-    DolPanels.init({ onYearDone: onYearDone, onGameEnd: function () { DolPanels.refreshChip(); } });
+    DolPanels.init({
+      onYearDone: onYearDone, onGameEnd: function () { refreshAll(); },
+      onEndYear: endYear, onContinue: onContinue, onChange: refreshAll,
+      onPerson: function (id) { openPerson(id); },
+      onEmptySlot: function () { if (map.level() !== 2) goLevel(2); if (have("DolMarkers")) DolMarkers.pulse(); },
+    });
+    // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
+    ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
+    DolBus.on("card:open", function (d) { if (d.kind === "news") markNewsCard(); else { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); } });
+    DolBus.on("card:close", function (d) { if (d.kind === "news") { closeNews(); } refreshAll(); });
+    if (have("DolAdvisor")) DolAdvisor.init();   // before game:start, so it hears it
     buildCards(); buildJumpList();
     document.getElementById("btnContinue").hidden = !DolPlay.hasSave();
     map.resize();
@@ -463,14 +650,20 @@
     const colony = q.get("colony");
     // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
     // player's own save. So they switch autosave off first: URL tricks never touch the real save.
-    if (["years", "changed", "ending", "vote"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
+    if (["years", "changed", "ending", "vote", "order"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
     if (colony && T13.colonyById[colony] && q.get("title") !== "1") {
       state.screen = "map";
-      startGame(colony, { instant: true, seed: q.get("seed") ? parseInt(q.get("seed"), 10) : undefined });
+      startGame(colony, { instant: true, news: q.get("news") === "1", noTray: q.get("tray") === "0", seed: q.get("seed") ? parseInt(q.get("seed"), 10) : undefined });
+      // &order=fisheries@norfolk,militia@winchester puts those building orders in the draft before any years are played
+      (q.get("order") || "").split(",").forEach(function (o) {
+        const parts = o.split("@"); if (parts.length === 2 && DolPlay.addOrder) DolPlay.addOrder({ type: "invest", sector: parts[0], town: parts[1] });
+      });
       // Test helper: play N years with no orders at all (the engine's computer colonies still play), keeping the last result.
       const years = Math.min(MAX_TEST_YEARS, parseInt(q.get("years") || "0", 10) || 0);
       for (let i = 0; i < years && !DolPlay.isOver(); i++) { const r = DolPlay.done(); if (!r.ok) break; lastResultForTests = r; }
-      if (years) syncFromGame();
+      if (years) syncFromGame(); else refreshAll();
+      if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
+      if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
       const level = parseInt(q.get("level") || "2", 10), townId = q.get("town") && T13.townById[q.get("town")] ? q.get("town") : null;
       if (q.get("panel") === "0") selectNothing();
       else if (townId) select({ type: "town", id: townId }, true);
@@ -478,6 +671,16 @@
       if (level === 1) map.flyTo(map.fitAllTarget(), 0, true);
       else if (level === 3) map.flyTo(map.townTarget(townId || T13.colonyById[colony].capital), 0, true);
       else map.flyTo(map.colonyTarget(colony), 0, true);
+      // Test option: &focus=fisheries centres the street view on that kind of building in the chosen town.
+      if (q.get("focus") && townId) {
+        const t = T13.townById[townId], plan = T13.Town.planFor(t, T13.colonyById[t.colony]), slot = plan && plan.builtSlots && plan.builtSlots[q.get("focus")];
+        const w = map.townWorldPos(townId);
+        if (slot && slot[0] && w) {
+          const ct = Math.cos(plan.theta), st = Math.sin(plan.theta), k = T13.proj.metersPerUnit;
+          const tg = map.townTarget(townId);
+          map.flyTo({ x: w.x + (slot[0].u * ct - slot[0].v * st) / k, y: w.y + (slot[0].u * st + slot[0].v * ct) / k, z: tg.z * 2.2 }, 0, true);
+        }
+      }
       const zoomBy = parseFloat(q.get("zoomby") || "1");
       if (zoomBy > 0 && zoomBy !== 1) map.setView(map.cam.x, map.cam.y, map.cam.z * zoomBy);
     } else {
@@ -499,7 +702,29 @@
     if (q.get("select") && T13.colonyById[q.get("select")]) { select({ type: "colony", id: q.get("select") }, true); }
     map.requestDraw();
   }
-  boot();
   // Handy for tests and screenshots.
-  T13.page = { map: map, state: state, setFog: setFog, visibility: visibility, startGame: startGame, select: select, goLevel: goLevel };
+  // The helpers the advisor (and tests) use to point at things and to "show me" (contract, section 3).
+  function openTown(id) {
+    if (!T13.townById[id]) return;
+    if (map.level() < 2) map.goColony(T13.townById[id].colony);
+    select({ type: "town", id: id });
+  }
+  function openPerson(id) { bus("person:select", { id: id }); if (have("DolCards")) DolCards.open({ kind: "person", id: id }); }
+  function openScreen(id) {
+    if (id === "tray" || id === "council") { const e = document.getElementById(id); if (e) { e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); } bus("screen:open", { id: id }); return; }
+    if (DolPanels.openScreenId() !== id) DolPanels.showScreen(id);
+  }
+  T13.page = {
+    map: map, state: state, setFog: setFog, visibility: visibility, startGame: startGame, select: select, goLevel: goLevel,
+    townScreen: function (id) {
+      if (!T13.townById[id]) return null;
+      const p = map.townScreen(id);
+      return p[0] >= 0 && p[0] <= window.innerWidth && p[1] >= 0 && p[1] <= window.innerHeight ? { x: p[0], y: p[1] } : null;
+    },
+    goTown: function (id) { if (!T13.townById[id]) return; select({ type: "town", id: id }, true); map.goTown(id); },
+    goColony: function (id) { if (T13.colonyById[id]) { select({ type: "colony", id: id }, true); map.goColony(id); } },
+    openTown: openTown, openScreen: openScreen, endYear: endYear,
+    isBusy: function () { return state.sweeping || state.newsOpen || (have("DolCards") && DolCards.isOpen()) || DolPanels.isCardOpen(); },
+  };
+  boot();
 })();

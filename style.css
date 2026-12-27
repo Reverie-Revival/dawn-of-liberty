@@ -143,7 +143,7 @@ body[data-state="title"] #decide, body[data-state="title"] #decideChip, body[dat
 
 /* The decisions panel: left side, so the colony and town panel on the right stays free */
 #decide {
-  position: fixed; top: 66px; left: 12px; bottom: 40px; width: var(--decide-w); z-index: 5; display: flex; flex-direction: column;
+  position: fixed; top: 128px; left: 12px; bottom: 150px; width: var(--decide-w); z-index: 6; display: flex; flex-direction: column;
   background: linear-gradient(rgba(30,42,56,0.97), rgba(20,28,38,0.98)); border: 1px solid var(--gold); border-radius: 8px; overflow: hidden;
   box-shadow: 0 8px 26px rgba(0,0,0,0.5), inset 0 0 0 4px rgba(23,32,43,1), inset 0 0 0 5px rgba(201,162,75,0.55);
 }
@@ -229,7 +229,7 @@ body[data-state="title"] #decide, body[data-state="title"] #decideChip, body[dat
 
 /* Narrow or portrait screens (iPad portrait, phones): the decisions panel becomes a bottom sheet */
 @media (max-width: 900px) {
-  #decide { left: 0; right: 0; bottom: 0; top: auto; width: auto; height: min(68vh, 640px); border-radius: 12px 12px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  #decide { z-index: 8; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: min(68vh, 640px); border-radius: 12px 12px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   #decideChip { left: 8px; bottom: 34px; }
   #modalCard .endcols { grid-template-columns: 1fr; }
 }
@@ -238,3 +238,100 @@ body[data-state="title"] #decide, body[data-state="title"] #decideChip, body[dat
   #decide .dhead { padding-top: 6px; } #decide .dtitle b { font-size: 22px; }
 }
 @media (min-width: 901px) and (max-width: 1100px) { :root { --decide-w: 360px; } }
+
+
+/* ---- Slice 3a: the Orders tray, the Council row, town badges, the sweep ------------------------------------------------ */
+/* Settings: tray look and size. The cards (cards.css) keep --card-tray-clear free at the bottom for the tray. */
+:root { --tray-slot-w: 118px; --tray-slot-h: 74px; --gold-hi: #e0bd65; }
+body[data-state="title"] #tray, body[data-state="title"] #council, body[data-state="title"] .badgelayer { display: none; }
+.tray {
+  position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 5; padding: 8px 10px 8px; max-width: calc(100vw - 16px);
+  display: flex; flex-direction: column; gap: 7px; transition: opacity 0.25s, transform 0.25s;
+  background: linear-gradient(rgba(30,42,56,0.96), rgba(20,28,38,0.97)); border: 1px solid var(--gold); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.55), inset 0 0 0 3px rgba(23,32,43,1), inset 0 0 0 4px rgba(201,162,75,0.5);
+}
+.tray.away, .council.away { opacity: 0; pointer-events: none; }
+.tray .trow { display: flex; align-items: stretch; gap: 8px; }
+.tray small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--paper2); opacity: 0.85; }
+.tstat { min-width: 84px; padding: 5px 8px; text-align: center; border: 1px solid var(--gold2); border-radius: 6px; background: rgba(0,0,0,0.28); display: flex; flex-direction: column; justify-content: center; }
+.tstat b { font-size: 24px; color: #fff1c4; line-height: 1.05; }
+.tstat span { font-size: 11px; color: var(--paper2); font-style: italic; } .tstat span.bad { color: #ff9a8a; }
+.tslots, .tmission { display: flex; gap: 6px; }
+.tmission { padding-left: 8px; border-left: 1px solid rgba(201,162,75,0.4); }
+.tslot { position: relative; width: var(--tray-slot-w); height: var(--tray-slot-h); border-radius: 7px; display: flex; align-items: center; gap: 7px; padding: 6px 8px; text-align: left; color: var(--paper); }
+.tslot.full { background: linear-gradient(#f3e6c4, #dac999); border: 1px solid #8a6a2e; box-shadow: 0 2px 6px rgba(0,0,0,0.45); color: #2a1d0a; animation: slotin 0.28s ease-out; }
+.tslot.full.mission { background: linear-gradient(#f5e2a2, #d9b45a); }
+.tslot.empty { flex-direction: column; justify-content: center; gap: 0; background: rgba(0,0,0,0.22); border: 1.5px dashed rgba(201,162,75,0.65); color: var(--paper2); cursor: pointer; }
+.tslot.empty:hover { background: rgba(201,162,75,0.18); }
+.tslot .tplus { font-size: 26px; line-height: 1; color: var(--gold); }
+.tslot .tinfo { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.tslot .tinfo b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tslot .tinfo .tw { font-size: 12px; font-style: italic; color: #5a432a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tslot .tinfo em { font-style: normal; font-size: 12px; color: #6a4a14; font-weight: 700; }
+.tslot .tx { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; min-height: 0 !important; padding: 0 !important; border-radius: 50%; font-size: 15px !important; line-height: 1; }
+.tray .dolicon { flex: none; display: block; }
+@keyframes slotin { from { transform: translateY(14px) scale(0.92); opacity: 0; } to { transform: none; opacity: 1; } }
+.tray button:not(.tslot) { min-height: 40px; }
+.tbtns { align-items: center; } .tbtns .spacer { flex: 1; }
+.tray .tbtn { background: linear-gradient(#26323f, #1a2430); color: var(--paper); border: 1px solid var(--gold); border-radius: 5px; padding: 8px 14px; font-size: 14px; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.5); }
+.tray .tbtn:hover, .tray .tbtn.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; }
+.tray .tend { background: linear-gradient(#f3d27a, #c9983a); color: #17202b; font-weight: 700; font-size: 17px; letter-spacing: 0.04em; padding: 8px 24px; border: 1px solid #fff1c4; border-radius: 6px; box-shadow: 0 0 12px rgba(255,214,110,0.55); }
+.tray .tend:hover { background: linear-gradient(#ffe39a, #dcab45); }
+.tray .tend.warn { filter: saturate(0.5); box-shadow: none; }
+.tray button:focus-visible, .council button:focus-visible, .tbadge:focus-visible { outline: 2px solid #fff3c4; outline-offset: 2px; }
+.flash { animation: flash 1.2s ease-out 2; }
+@keyframes flash { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,241,196,0); } 50% { box-shadow: 0 0 0 6px rgba(255,241,196,0.75), 0 0 22px rgba(255,214,110,0.8); } }
+
+/* The Council row: round portraits under the top bar, top left */
+.council { position: fixed; top: 62px; left: 12px; z-index: 4; display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px 5px; transition: opacity 0.25s;
+  background: linear-gradient(rgba(30,42,56,0.9), rgba(20,28,38,0.92)); border: 1px solid var(--gold2); border-radius: 30px; box-shadow: 0 4px 14px rgba(0,0,0,0.45); max-width: calc(100vw - 24px); }
+.council .ctitle { align-self: center; font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--paper2); writing-mode: horizontal-tb; margin-right: 2px; }
+.council .cface { background: none; border: 0; padding: 0; width: 56px; color: var(--paper); text-align: center; cursor: pointer; display: flex; flex-direction: column; align-items: center; }
+.council .cface img, .council .cface .initial { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; object-position: center top; border: 2px solid var(--gold); background: #d9c999; box-shadow: 0 2px 6px rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; font-size: 22px; color: #2a1d0a; }
+.council .cface:hover img, .council .cface:hover .initial { border-color: #fff1c4; box-shadow: 0 0 10px rgba(255,214,110,0.8); }
+.council .cface small { font-size: 10.5px; margin-top: 1px; max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+
+/* Town badges floating over your towns at colony zoom */
+.badgelayer { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+.tbadge { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 2px 4px; cursor: pointer; will-change: transform;
+  background: rgba(23,32,43,0.9); border: 1px solid var(--gold); border-radius: 14px; box-shadow: 0 2px 7px rgba(0,0,0,0.5); color: var(--paper); font-family: var(--serif); }
+.tbadge:hover { background: rgba(60,74,92,0.97); border-color: #fff1c4; }
+.tbadge::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg); background: rgba(23,32,43,0.9); border-right: 1px solid var(--gold); border-bottom: 1px solid var(--gold); }
+.tbadge .bchip { display: flex; align-items: center; } .tbadge .bchip.off { opacity: 0.4; filter: grayscale(0.6); }
+.tbadge .bchip.tick b { font-size: 11px; color: #e0bd65; margin: 0 2px 0 -2px; }
+.tbadge .bmore { font-size: 11px; padding: 0 4px; color: var(--paper2); }
+.tbadge .dolicon { display: block; }
+.tbadge.pulse { animation: bpulse 0.7s ease-out 3; }
+@keyframes bpulse { 0%, 100% { filter: none; } 50% { filter: drop-shadow(0 0 8px #fff1c4) brightness(1.5); } }
+
+/* The sweep at the end of the year */
+.floatlabel { position: fixed; z-index: 7; pointer-events: none; transform: translateX(-50%); font-size: 19px; font-weight: 700; color: #fff1c4; white-space: nowrap; text-shadow: 0 1px 0 #000, 0 0 8px rgba(0,0,0,0.9), 0 2px 10px rgba(0,0,0,0.8); animation: floatup 2.1s ease-out forwards; }
+.floatlabel.up { color: #c9f0a0; } .floatlabel.down { color: #ffb1a0; } .floatlabel.built { color: #ffe08a; font-size: 16px; }
+@keyframes floatup { 0% { opacity: 0; margin-top: 10px; } 12% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; margin-top: -48px; } }
+.sparkle { position: fixed; z-index: 7; width: 0; height: 0; pointer-events: none; }
+.sparkle i { position: absolute; left: -3px; top: -3px; width: 7px; height: 7px; background: #ffe08a; transform: rotate(45deg); box-shadow: 0 0 8px #fff1c4; opacity: 0; animation: spark 1.2s ease-out forwards; }
+@keyframes spark { 0% { opacity: 0; transform: rotate(var(--a)) translateX(0) scale(0.4); } 25% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(34px) scale(1.1); } }
+#sweepSkip { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 8; background: linear-gradient(#26323f, #1a2430); color: var(--paper); border: 1px solid var(--gold); border-radius: 18px; padding: 8px 22px; font-size: 14px; min-height: 40px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+#sweepSkip:hover { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; }
+
+/* Our own simple news card (used only if the card layer is missing) */
+.ownnews { position: fixed; z-index: 9; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 24px)); padding: 22px 26px; color: #3a2a14; background: linear-gradient(#f3e6c4, #e3d3a2); border: 2px solid #8a6a2e; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,0.6); }
+.ownnews h2 { margin: 2px 0 10px; font-weight: 400; } .ownnews p { line-height: 1.45; } .ownnews small { color: #6a4a14; text-transform: uppercase; letter-spacing: 0.14em; }
+.ownnews button { display: block; margin: 14px auto 0; background: linear-gradient(#e0bd65, #b98f34); border: 1px solid #8a6a2e; border-radius: 5px; padding: 10px 22px; font-size: 16px; }
+
+/* Title screen: Virginia is the one to start with */
+#title .card.starthere { grid-column: 1 / -1; border-color: #fff1c4; box-shadow: 0 0 0 2px rgba(255,241,196,0.9), 0 0 14px rgba(255,214,110,0.6); }
+#title .card .starttag { display: block; margin-top: 2px; font-style: normal; font-size: 12px; font-weight: 700; color: #e0bd65; }
+#title .card.starthere:hover .starttag { color: #17202b; }
+
+/* Narrower screens: slots shrink, the Council row sits lower, the sheet-style panels sit above the tray */
+@media (max-width: 900px) {
+  :root { --tray-slot-w: 92px; --tray-slot-h: 66px; }
+  .tray { bottom: 30px; padding: 6px 7px; gap: 5px; } .tray .trow { gap: 5px; }
+  .tstat { min-width: 62px; padding: 3px 5px; } .tstat b { font-size: 19px; } .tstat span { display: none; }
+  .tslot { padding: 4px 5px; gap: 4px; } .tslot .tinfo b { font-size: 12px; } .tslot .tinfo .tw, .tslot .tinfo em { font-size: 11px; }
+  .tslot .dolicon { width: 24px; height: 24px; }
+  .tray .tbtn { padding: 6px 8px; font-size: 12.5px; } .tray .tend { font-size: 15px; padding: 6px 14px; }
+  .tmission { padding-left: 5px; }
+}
+@media (max-height: 520px) { .council { top: 52px; } .tray .tbtn, .tray .tend { min-height: 34px; } }

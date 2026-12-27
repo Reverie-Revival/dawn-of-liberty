@@ -1,0 +1,62 @@
+/* DAWN OF LIBERTY: the card (built by src/cards.js). One design for people, towns, buildings, news and laws.
+   Settings: card width, the space kept clear for the Orders tray, and the width below which it becomes a bottom sheet. */
+:root { --card-w: 360px; --card-tray-clear: 140px; }
+
+.dolcard {
+  position: fixed; z-index: 7; top: 66px; right: 12px; bottom: var(--card-tray-clear); width: var(--card-w); max-width: calc(100vw - 24px);
+  overflow-y: auto; overscroll-behavior: contain; color: #2a1d10;
+  background: linear-gradient(#f6ebc9, #eadbaa); border: 2px solid #8a6a2e; border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.55), inset 0 0 0 4px #f6ebc9, inset 0 0 0 5px rgba(138,106,46,0.6);
+}
+.dolcard.show { animation: dc-in 0.22s ease-out; }
+@keyframes dc-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dolcard.show { animation: none; } }
+
+.dolcard .dc-close { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; padding: 0; font-size: 22px; line-height: 1; z-index: 2;
+  background: rgba(23,32,43,0.85); color: #f3e6c4; border: 1px solid var(--gold, #c9a24b); border-radius: 50%; }
+.dolcard .dc-close:hover { background: #c9a24b; color: #17202b; }
+
+.dc-picwrap { position: relative; margin: 10px 10px 0; border-radius: 6px 6px 0 0; overflow: hidden; background: #d9c999; line-height: 0; border-bottom: 2px solid #8a6a2e; }
+.dc-picwrap .dc-pic { width: 100%; height: auto; display: block; }
+.dc-picwrap.portrait { display: flex; justify-content: center; padding: 10px 0 8px; background: radial-gradient(#f3e6c4, #d9c999); }
+.dc-ribbon { position: absolute; left: -2px; top: 12px; padding: 4px 14px 4px 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2;
+  color: #fff; background: #8a3b34; box-shadow: 0 2px 4px rgba(0,0,0,0.4); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%); }
+.dc-ribbon.fictional { background: #5a4a8a; }
+
+.dc-body { padding: 10px 16px 16px; font-size: 15px; line-height: 1.45; }
+.dc-name { margin: 2px 30px 0 0; font-size: 23px; line-height: 1.15; color: #3a2610; }
+.dc-role { margin: 2px 0 8px; font-style: italic; color: #6a4f24; font-size: 14px; }
+.dc-story { margin: 6px 0; }
+.dc-help, .dc-where { margin: 6px 0; font-size: 14px; color: #4a3a1a; }
+.dc-help { font-weight: 700; }
+.dc-label { display: block; margin: 12px 0 4px; color: #8a6a2e; font-variant: small-caps; letter-spacing: 0.08em; font-size: 15px; }
+.dc-dyk { margin: 12px 0; padding: 9px 11px; border-left: 4px solid #c9a24b; background: rgba(201,162,75,0.18); border-radius: 0 6px 6px 0; font-size: 14px; }
+.dc-dyk b { display: block; color: #8a6a2e; font-variant: small-caps; letter-spacing: 0.08em; margin-bottom: 2px; }
+
+.dc-folks { display: flex; flex-wrap: wrap; gap: 6px; }
+.dc-folk { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 84px; padding: 4px 2px; background: rgba(255,255,255,0.4); border: 1px solid #b89a52; border-radius: 6px; color: #3a2610; font-size: 11.5px; line-height: 1.15; }
+.dc-folk canvas { border-radius: 4px; }
+.dc-folk:hover { background: #e6c36a; }
+
+.dc-options { margin: 4px 0 8px; padding-left: 18px; font-size: 14px; }
+.dc-options li { margin: 4px 0; } .dc-options li.now { font-weight: 700; } .dc-options em { font-weight: 400; color: #6a4f24; }
+
+.dc-actions { margin-top: 12px; padding-top: 4px; border-top: 1px dashed #b89a52; }
+.dc-done { margin: 6px 0; padding: 6px 9px; background: #dcebc0; border: 1px solid #7a9a4a; border-radius: 5px; font-size: 14px; }
+.dc-act { margin: 8px 0; } .dc-act small { display: block; margin-top: 2px; font-size: 12.5px; color: #6a4f24; line-height: 1.3; }
+.dc-act.off small { color: #8a3b34; }
+.dolcard .dc-btn { display: block; width: 100%; min-height: 44px; padding: 9px 12px; text-align: left; font-size: 15px; touch-action: manipulation;
+  color: #f3e6c4; background: linear-gradient(#26323f, #1a2430); border: 1px solid #c9a24b; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.4); }
+.dolcard .dc-btn:hover:not(:disabled) { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; }
+.dolcard .dc-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.dolcard button:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 2px; }
+.dc-note { margin: 8px 0; font-size: 14px; color: #4a3a1a; }
+.dc-check { margin: 12px 0 0; padding-top: 6px; border-top: 1px solid #cdb97a; font-size: 12px; font-style: italic; color: #8a6a2e; }
+
+/* Narrow screens: a bottom sheet. */
+@media (max-width: 899px) {
+  .dolcard { top: auto; right: 0; left: 0; bottom: 0; width: auto; max-width: none; max-height: 62vh; border-radius: 14px 14px 0 0; }
+  .dolcard.show { animation-name: dc-up; }
+  @keyframes dc-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .dc-picwrap { margin: 10px 10px 0; } .dc-picwrap .dc-pic { max-height: 130px; object-fit: cover; }
+}
