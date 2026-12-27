@@ -1,0 +1,18 @@
+# Session handoff notes (private, never committed)
+HANDOFF.md
+CLAUDE_HANDOVER.md
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*
+
+# Local and personal working files
+.DS_Store
+.claude/settings.local.json
+.claude/worktrees/
+scratchpad/
+node_modules/

@@ -1,0 +1,350 @@
+// DAWN OF LIBERTY RULES-ENGINE TEST AND BALANCE RUN (terminal only, no browser, no graphics).
+//
+// Run (from the repo folder):
+//   jsc tools/tests/sim.js -- "$PWD" quick        quick checks, a few seconds (this is what check.sh runs)
+//   jsc tools/tests/sim.js -- "$PWD" measure 200  balance report: 200 games per robot strategy
+//   (jsc is /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc)
+//
+// Robot players: each "strategy" below is a set of preferences handed to the engine's own planner, plus one
+// extra robot (random-legal) that picks any legal order. A robot sits in ONE seat; the other twelve colonies are computers.
+// This file uses its own seeded random numbers: the engine itself never uses randomness.
+const ROOT = arguments[0] || ".";
+const MODE = arguments[1] || "quick";
+const COUNT = Number(arguments[2]) || 100;
+load(ROOT + "/src/rules-data.js");
+load(ROOT + "/src/sim.js");
+const SRC_SIM = readFile(ROOT + "/src/sim.js");
+const SRC_RULES = readFile(ROOT + "/src/rules-data.js");
+const R = DolRules, S = DolSim, IDS = S.ids, NUM = IDS.length;
+
+let failures = 0;
+function check(ok, message) { if (!ok) { failures++; print("BUG: " + message); } }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Seeded random numbers for the TEST only (choosing seeds, seats, and the random-legal robot)
+function lcg(seed) { let a = (seed >>> 0) || 1; return function () { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; return a / 4294967296; }; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// ROBOT STRATEGIES
+const BASE = { stance: "petition", boycott: "never", smuggle: 0, tax: "normal", land: "normal", tol: "main", west: "honour",
+  aid: 0, aidAmount: 10, muster: 0, petition: 0, leader: 0, mission: 1, deals: 0, sympathy: 0, reserve: 6, path: "shadow",
+  followN: 99, joinPat: 99, invest: [1, 1, 1, 1, 1, 1, 1, 1, 1] };
+function mk(over) { return Object.assign({}, BASE, over); }
+const STRATEGIES = {
+  "always-boycott": { prefs: mk({ boycott: "always", petition: 0.5 }), vote: "auto" },
+  "never-boycott":  { prefs: mk({ boycott: "never", petition: 0.5 }), vote: "auto" },
+  "all-wealth":     { prefs: mk({ boycott: "never", smuggle: 1, tax: "high", land: "strict", mission: 0, invest: [1.3, 1.3, 1, 1, 1.4, 1, 1.6, 0.3, 0] }), vote: "auto" },
+  "all-service":    { prefs: mk({ boycott: "always", stance: "defy", aid: 3, aidAmount: 20, muster: 2, leader: 1, sympathy: 3, mission: 1, invest: [0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4] }), vote: "yes" },
+  "loyalist":       { prefs: mk({ stance: "comply", boycott: "never", petition: 1, path: "loyalist" }), vote: "no" },
+  "smuggler":       { prefs: mk({ smuggle: 2, boycott: "never", invest: [1, 1, 1, 1, 1.5, 1, 1.5, 0.8, 0.5] }), vote: "auto" },
+  "balanced":       { prefs: mk({ boycott: "follow", followN: 3, joinPat: 30, stance: ["petition", "defy"], aid: 0.8, aidAmount: 10, muster: 0.8, petition: 0.8, leader: 0.9, deals: 0.8, sympathy: 0.8,
+                       invest: [1.1, 1.0, 0.9, 0.9, 1.0, 1.0, 1.2, 1.1, 0.9] }), vote: "auto" },
+  "random-legal":   { random: true, vote: "auto" }
+};
+const STRATEGY_NAMES = Object.keys(STRATEGIES);
+
+// The random-legal robot: any policy, any legal order, until the slots are full.
+function randomOrders(state, id, rnd) {
+  const L = S.legalOrders(state, id), pol = {};
+  Object.keys(L.policies).forEach((key) => { const o = L.policies[key].options; pol[key] = o[Math.floor(rnd() * o.length)]; });
+  const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals).filter((x) => x.legal);
+  const list = [], used = {};
+  let coin = L.coin, tries = 0;
+  while (list.length < L.slots && pool.length && tries++ < 30) {
+    const o = pool[Math.floor(rnd() * pool.length)];
+    const key = o.type + (o.sector || o.with || o.to || "");
+    if (used[key] || o.cost > coin) continue;
+    used[key] = 1; coin -= o.cost || 0;
+    const copy = {}; ["type", "sector", "to", "amount", "with", "give", "get"].forEach((k) => { if (o[k] !== undefined) copy[k] = o[k]; });
+    list.push(copy);
+  }
+  if (L.mission.legal && L.mission.cost <= coin && rnd() < 0.5) list.push({ type: "mission" });
+  const out = { pol: pol, list: list };
+  if (L.paths.length) out.path = L.paths[Math.floor(rnd() * 2)];
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// PLAYING A GAME. seats: { colonyId: strategyName }; every colony not named is a computer.
+// allUse: optional strategy name that EVERY colony uses (for the "does this ending ever happen" scenarios).
+function hashText(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; }
+
+function playGame(sim, seed, seats, opts) {
+  opts = opts || {};
+  const rnd = lcg(seed * 7 + 3);
+  const humans = Object.keys(seats);
+  let state = sim.newGame(seed, { humans: opts.allUse ? [] : humans, shufflePersonalities: !!opts.shuffle });
+  let eventHash = 0, maxSnap = 0, problems = [];
+  const robotValid = { checked: 0, bad: 0 };
+  let ruinRank = 0;
+  for (let y = 0; y < 13; y++) {
+    const orders = {};
+    IDS.forEach((id) => {
+      let strat = opts.allUse ? STRATEGIES[opts.allUse] : (seats[id] ? STRATEGIES[seats[id]] : null);
+      if (!strat) return;                                           // computer: the engine fills it in
+      let o = strat.random ? randomOrders(state, id, rnd) : sim.planOrders(state, id, strat.prefs);
+      const v = sim.validateOrders(state, id, o);
+      robotValid.checked++;
+      if (!v.ok) { robotValid.bad++; problems.push(id + " " + state.year + ": " + v.errors.join("; ")); }
+      orders[id] = o;
+    });
+    if (opts.ruin && opts.ruin.year === state.year) {            // a colony loses nearly everything
+      state = JSON.parse(JSON.stringify(state));
+      const c = state.c[IDS.indexOf(opts.ruin.id)];
+      c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * 0.55); c.coin = -30; c.g = [0, 0, 0, 0, 0, 0]; c.s = c.s.map((l) => Math.min(l, 2)); c.inv = c.inv * 0.6;
+      ruinRank = sim.finalScores(sim.finalVote(state, null).state).scores.filter((r) => r.id === opts.ruin.id)[0].rank;
+    }
+    const r = sim.resolveYear(state, orders);
+    state = r.state;
+    eventHash = (eventHash ^ hashText(JSON.stringify(r.events))) >>> 0;
+    maxSnap = Math.max(maxSnap, sim.snapshot(state).length);
+    const bad = sanity(state);
+    if (bad) problems.push("year " + state.year + ": " + bad);
+  }
+  const votes = {};
+  humans.forEach((id) => { const st = STRATEGIES[seats[id]]; if (st && st.vote !== "auto") votes[id] = st.vote; });
+  if (opts.allUse) IDS.forEach((id) => { const st = STRATEGIES[opts.allUse]; if (st.vote !== "auto") votes[id] = st.vote; });
+  const fv = sim.finalVote(state, votes);
+  state = fv.state;
+  const fs = sim.finalScores(state);
+  maxSnap = Math.max(maxSnap, sim.snapshot(state).length);
+  return { state: state, final: fs, eventHash: eventHash, snapshot: sim.snapshot(state), maxSnap: maxSnap, problems: problems, robotValid: robotValid, votes: fv, ruinRank: ruinRank };
+}
+
+// No NaN, nothing impossible: checked after every year of every game.
+function sanity(s) {
+  const bad = [];
+  function fin(v, name) { if (typeof v !== "number" || !isFinite(v)) bad.push(name + " is not a number"); }
+  fin(s.un, "unity"); if (s.un < 0 || s.un > 100) bad.push("unity out of range");
+  s.pr.forEach((p, g) => { fin(p, "price" + g); if (p < 0 || p > 7.0001) bad.push("price rung out of range"); });
+  fin(s.br.tp, "troops"); fin(s.br.pw, "resolve"); s.br.cs.forEach((x) => { fin(x, "customs"); if (x < 0 || x > 1) bad.push("customs share out of range"); });
+  s.c.forEach((c, i) => {
+    const n = IDS[i];
+    ["pop", "coin", "gw", "pat", "con", "def", "sus", "fav", "svc", "inf", "ms", "inv", "ap", "hg"].forEach((k) => fin(c[k], n + "." + k));
+    c.g.forEach((v, g) => { fin(v, n + ".goods" + g); if (v < -1e-9) bad.push(n + " has negative goods"); });
+    c.s.forEach((v) => { if (!(v >= 0 && v <= R.SECTOR_MAX_LEVEL)) bad.push(n + " sector level out of range"); });
+    if (c.pop <= 0) bad.push(n + " has no people");
+    if (c.coin < R.DEBT_FLOOR - 1e-9) bad.push(n + " Coin below the debt floor");
+    ["pat", "con", "def", "sus", "fav"].forEach((k) => { if (c[k] < 0 || c[k] > 100) bad.push(n + "." + k + " out of range"); });
+    if (c.svc < 0 || c.inf < 0 || c.gw < 0) bad.push(n + " has negative Legacy or Goodwill");
+    if (c.ldr < 0 || c.ldr > R.LEADER_MAX) bad.push(n + " leaders out of range");
+  });
+  return bad.length ? bad.slice(0, 3).join("; ") : "";
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// QUICK MODE
+function quick() {
+  // 1. Determinism: same seed, same orders, identical game
+  const seatsA = { virginia: "balanced", newyork: "random-legal", georgia: "smuggler" };
+  const a = playGame(S, 42, seatsA), b = playGame(S, 42, seatsA), c2 = playGame(S, 43, seatsA);
+  check(a.snapshot === b.snapshot && a.eventHash === b.eventHash, "same seed and same orders did not give an identical game");
+  check(a.snapshot !== c2.snapshot, "a different seed gave exactly the same game");
+  [a, b, c2].forEach((g) => g.problems.forEach((p) => check(false, "game problem: " + p)));
+
+  // 1b. Prove the determinism guard works: a copy of the engine with a Math.random call in it must FAIL the check.
+  const marker = "function r2(x) { return Math.round(x * 100) / 100; }";
+  check(SRC_SIM.indexOf(marker) >= 0, "test setup: sim.js changed, update the determinism-guard marker");
+  const mutant = mutantSim(SRC_SIM.replace(marker, "function r2(x) { return Math.round(x * 100) / 100 + (Math.random() < 0.5 ? 0.01 : 0); }"));
+  const m1 = playGame(mutant, 42, seatsA), m2 = playGame(mutant, 42, seatsA);
+  check(m1.snapshot !== m2.snapshot, "the determinism check did NOT notice a Math.random call in the engine");
+  // 1c. Prove the NaN guard works
+  const marker2 = "coinIn += L * (R.TAX_RATE[c.pol[P_TAX]]";
+  check(SRC_SIM.indexOf(marker2) >= 0, "test setup: sim.js changed, update the NaN-guard marker");
+  const nanMutant = mutantSim(SRC_SIM.replace(marker2, "coinIn += NaN * L * (R.TAX_RATE[c.pol[P_TAX]]"));
+  const n1 = playGame(nanMutant, 42, seatsA);
+  check(n1.problems.length > 0, "the NaN check did NOT notice a NaN in the engine");
+
+  // 2. Every order a robot picks is valid (counted inside playGame) across all strategies, in several seats
+  let checkedOrders = 0;
+  STRATEGY_NAMES.forEach((name, k) => {
+    const seat = IDS[(k * 5 + 1) % NUM];
+    const g = playGame(S, 100 + k, { [seat]: name });
+    checkedOrders += g.robotValid.checked;
+    g.problems.forEach((p) => check(false, name + " robot: " + p));
+    check(g.maxSnap < 15500, name + ": snapshot too big (" + g.maxSnap + ")");
+    check(g.final.scores.length === NUM, "ranking should list 13 colonies");
+    check(g.state.year === R.VOTE_YEAR, "a full game should reach the " + R.VOTE_YEAR + " vote");
+    const ranks = g.final.scores.map((r) => r.rank).sort((x, y) => x - y).join(",");
+    check(ranks === "1,2,3,4,5,6,7,8,9,10,11,12,13", name + ": ranks are not 1 to 13");
+  });
+
+  // 3. Deliberately bad orders must be rejected
+  const st = S.newGame(7, { humans: ["newyork"] });
+  const bads = {
+    "unknown type": { list: [{ type: "conquer" }] },
+    "unknown sector": { list: [{ type: "invest", sector: "gold mines" }] },
+    "too many orders": { list: [{ type: "invest", sector: "farms" }, { type: "invest", sector: "lumber" }, { type: "invest", sector: "trading" }, { type: "invest", sector: "schools" }, { type: "invest", sector: "militia" }, { type: "invest", sector: "mills" }, { type: "muster" }, { type: "petition" }] },
+    "same sector twice": { list: [{ type: "invest", sector: "farms" }, { type: "invest", sector: "farms" }] },
+    "unaffordable": { list: [{ type: "aid", to: "common", amount: 20 }, { type: "aid", to: "common", amount: 20 }, { type: "invest", sector: "plantations" }, { type: "invest", sector: "shipyards" }, { type: "muster" }] },
+    "bad aid amount": { list: [{ type: "aid", to: "common", amount: 7 }] },
+    "negative amount": { list: [{ type: "aid", to: "common", amount: -5 }] },
+    "NaN amount": { list: [{ type: "aid", to: "common", amount: NaN }] },
+    "text amount": { list: [{ type: "aid", to: "common", amount: "5" }] },
+    "sympathy to a healthy colony": { list: [{ type: "aid", to: "virginia", amount: 5 }] },
+    "aid to myself": { list: [{ type: "aid", to: "newyork", amount: 5 }] },
+    "one-way deal (same good)": { list: [{ type: "deal", with: "virginia", give: { good: "furs", amount: 3 }, get: { good: "furs", amount: 3 } }] },
+    "deal with nobody": { list: [{ type: "deal", with: "atlantis", give: { good: "furs", amount: 3 }, get: { good: "rum", amount: 3 } }] },
+    "deal with too many units": { list: [{ type: "deal", with: "virginia", give: { good: "provisions", amount: 99 }, get: { good: "rum", amount: 3 } }] },
+    "bad policy value": { pol: { tax: "crushing" } },
+    "unknown policy": { pol: { magic: "yes" } },
+    "comeback path when healthy": { path: "shadow" },
+    "extra field": { list: [], cheat: 1 },
+    "list not an array": { list: "invest" },
+    "orders not an object": "invest farms",
+    "null order": { list: [null] },
+    "two Mission steps": { list: [{ type: "mission" }, { type: "mission" }] },
+    "two leaders": { list: [{ type: "recruit" }, { type: "recruit" }] }
+  };
+  Object.keys(bads).forEach((name) => {
+    const v = S.validateOrders(st, "newyork", bads[name]);
+    check(!v.ok, "bad order was accepted: " + name);
+  });
+  check(!S.validateOrders(st, "narnia", { list: [] }).ok, "an unknown colony was accepted");
+  check(!S.validateOrders(st, "newyork", null).ok, "null orders were accepted");
+  check(S.validateOrders(st, "newyork", { pol: { tax: "low" }, list: [{ type: "petition" }, { type: "mission" }] }).ok, "a good order was rejected");
+  // resolving a bad order never crashes and never changes the input state
+  const before = S.snapshot(st);
+  const rr = S.resolveYear(st, { newyork: { list: [{ type: "conquer" }] } });
+  check(S.snapshot(st) === before, "resolveYear changed the state it was given");
+  check(rr.events.newyork.some((t) => t.indexOf("not accepted") >= 0), "a rejected order did not get a plain-language note");
+
+  // 4. All four endings reachable: scenarios where every colony follows one plan, over a few seeds
+  const found = {}, sample = {};
+  const scenarios = [{ name: "computers only" }].concat(STRATEGY_NAMES.map((n) => ({ name: "all-" + n, allUse: n })));
+  scenarios.forEach((sc) => {
+    for (let seed = 1; seed <= 3; seed++) {
+      const g = playGame(S, seed * 31, {}, { allUse: sc.allUse });
+      const e = g.final.ending; found[e] = (found[e] || 0) + 1; sample[e] = sample[e] || sc.name;
+      g.problems.forEach((p) => check(false, sc.name + ": " + p));
+    }
+  });
+  Object.keys(R.ENDINGS).forEach((e) => check(found[e] > 0, "the ending '" + e + "' was not reached in any scenario (found: " + JSON.stringify(found) + ")"));
+
+  // 5. Final ranking: a colony that loses everything still finishes and can climb
+  let climbs = 0, tried = 0, notes = [];
+  [3, 4, 5, 6, 7, 8].forEach((seed) => {
+    const id = IDS[(seed * 3) % NUM];
+    const g = playGame(S, seed, {}, { ruin: { id: id, year: 1766 } });
+    g.problems.forEach((p) => check(false, "ruined colony game: " + p));
+    check(g.state.year === R.VOTE_YEAR && g.final.scores.length === NUM, "a ruined colony stopped the game");
+    const row = g.final.scores.filter((r) => r.id === id)[0];
+    tried++; if (g.ruinRank - row.rank >= 2) climbs++;
+    notes.push(id + " " + g.ruinRank + "->" + row.rank);
+    check(row.total > 0, "a ruined colony ended with no Legacy at all");
+  });
+  check(climbs >= 3, "ruined colonies do not climb back up the ranking (" + climbs + " of " + tried + " climbed 2 or more ranks: " + notes.join(", ") + ")");
+
+  // 6. Tie-break rule: equal Legacy, fewer towns ranks first
+  const tie = JSON.parse(JSON.stringify(S.finalVote(S.newGame(9, {}), null).state));
+  const A = JSON.parse(JSON.stringify(tie.c[0])), B = JSON.parse(JSON.stringify(tie.c[1]));
+  B.s = A.s.slice(); B.g = A.g.slice(); ["coin", "gw", "pat", "con", "def", "sus", "fav", "svc", "inf", "ms", "ldr", "inv", "mi"].forEach((k) => { B[k] = A[k]; });
+  B.pop = A.pop * 2; B.p0 = A.p0 * 2; B.w0 = A.w0; B.st = 0; A.st = 0; B.path = 0; A.path = 0;
+  tie.c[0] = A; tie.c[1] = B;
+  const tr = S.finalScores(tie).scores;
+  const rowA = tr.filter((r) => r.id === IDS[0])[0], rowB = tr.filter((r) => r.id === IDS[1])[0];
+  check(Math.abs(rowA.total - rowB.total) < 1e-6 && rowA.towns < rowB.towns, "tie-break test setup went wrong");
+  check(rowA.rank < rowB.rank, "tie-break: the colony with fewer towns should rank first");
+
+  // 7. Forecast and comeback safeguards
+  const fc = S.forecast(S.newGame(2, {}));
+  check(!!fc.ending && fc.notes instanceof Array, "forecast should name an ending and give notes");
+  let sus = S.newGame(5, { humans: ["massachusetts"] });
+  sus = JSON.parse(JSON.stringify(sus)); sus.c[1].st = 1;
+  check(S.validateOrders(sus, "massachusetts", { path: "shadow", list: [] }).ok, "a suspended colony should be able to pick Shadow Assembly");
+  const after = S.resolveYear(sus, { massachusetts: { path: "shadow", list: [] } }).state;
+  check(after.c[1].path === 1 && after.c[1].pu === 1, "comeback path was not recorded");
+  check(!S.validateOrders(after, "massachusetts", { path: "loyalist", list: [] }).ok, "a comeback path was allowed twice");
+  check(S.slotsFor(after.c[1]) < S.slotsFor(Object.assign({}, after.c[1], { st: 0, path: 0 })), "a Shadow Assembly should have fewer Orders");
+
+  if (failures) { print("Dawn of Liberty sim: FAILED (" + failures + " problems)"); return; }
+  print("Dawn of Liberty sim: ok");
+}
+
+// Load a changed copy of the engine into its own global object (used only to prove the guards above can fail).
+function mutantSim(sourceText) {
+  const g = createGlobalObject();
+  g.loadString(SRC_RULES);
+  g.loadString(sourceText);
+  return g.DolSim;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// MEASURE MODE
+function pct(x, n) { return (100 * x / Math.max(1, n)).toFixed(1) + "%"; }
+function measure(n) {
+  const rnd = lcg(2024);
+  const fair = 1 / NUM, flags = [];
+  print("DAWN OF LIBERTY balance report: " + n + " games per strategy (one robot seat, twelve computer colonies), fair share of wins = " + pct(1, NUM));
+  print("");
+  const t0 = Date.now();
+  const rows = [];
+  STRATEGY_NAMES.forEach((name) => {
+    let wins = 0, rankSum = 0, spread = 0, scoreSum = 0, medianPts = 0;
+    const endings = {}, seatWins = {};
+    for (let g = 0; g < n; g++) {
+      const seed = 1 + Math.floor(rnd() * 1e6), seat = IDS[Math.floor(rnd() * NUM)];
+      const r = playGame(S, seed, { [seat]: name });
+      if (r.problems.length) { print("PROBLEM in " + name + " game " + seed + ": " + r.problems[0]); failures++; }
+      const row = r.final.scores.filter((x) => x.id === seat)[0];
+      if (row.rank === 1) { wins++; seatWins[seat] = (seatWins[seat] || 0) + 1; }
+      rankSum += row.rank; scoreSum += row.total;
+      spread += r.final.scores[0].total - r.final.scores[NUM - 1].total;
+      endings[r.final.ending] = (endings[r.final.ending] || 0) + 1;
+    }
+    rows.push({ name: name, wins: wins, avgRank: rankSum / n, spread: spread / n, endings: endings, avgScore: scoreSum / n });
+    if (wins / n > 2 * fair) flags.push("DOMINANT: " + name + " wins " + pct(wins, n) + " of games (more than 2x the fair " + pct(1, NUM) + ")");
+  });
+  print("strategy         win rate   avg rank   avg score   1st-13th gap   endings (Declaration / Divided / Olive / Peace)");
+  rows.forEach((r) => {
+    const e = r.endings;
+    print((r.name + "                ").slice(0, 16) + " " + (pct(r.wins, n) + "       ").slice(0, 9) + "  " + r.avgRank.toFixed(2) + "       " + r.avgScore.toFixed(0) + "         " + r.spread.toFixed(0) +
+      "             " + pct(e.declaration || 0, n) + " / " + pct(e.divided || 0, n) + " / " + pct(e.olive || 0, n) + " / " + pct(e.peace || 0, n));
+  });
+  const bal = rows.filter((r) => r.name === "balanced")[0];
+  if (bal.wins / n < 0.5 * fair) flags.push("WEAK: balanced wins only " + pct(bal.wins, n) + " (below half the fair share)");
+
+  // Computers only. First the default line-up (each colony keeps its historical personality; only the seeded 1763 mood and the
+  // news cards differ between games), then the personalities dealt out again in seeded shuffles, to see whether each colony is fair apart from its history.
+  const hn = Math.max(n * 2, 200), histEnd = {}, histWins = {};
+  let histYes = 0;
+  for (let g = 0; g < hn; g++) {
+    const r = playGame(S, 900000 + Math.floor(rnd() * 1e6), {});
+    histEnd[r.final.ending] = (histEnd[r.final.ending] || 0) + 1; histYes += r.final.yes;
+    histWins[r.final.scores[0].id] = (histWins[r.final.scores[0].id] || 0) + 1;
+  }
+  print("");
+  print("DEFAULT HISTORY LINE-UP, computers only (" + hn + " games): endings Declaration " + pct(histEnd.declaration || 0, hn) + ", Divided " + pct(histEnd.divided || 0, hn) +
+    ", Olive Branch " + pct(histEnd.olive || 0, hn) + ", King's Peace " + pct(histEnd.peace || 0, hn) + "; average yes votes " + (histYes / hn).toFixed(1));
+  print("  winners: " + Object.keys(histWins).sort((a, b) => histWins[b] - histWins[a]).map((id) => id + " " + pct(histWins[id], hn)).join(", "));
+  Object.keys(histWins).forEach((id) => { if (histWins[id] / hn > 2.5 * fair) flags.push("COLONY: " + id + " wins " + pct(histWins[id], hn) + " of default computers-only games (far above a fair " + pct(1, NUM) + ")"); });
+  if ((histEnd.declaration || 0) < Math.max(histEnd.divided || 0, histEnd.olive || 0, histEnd.peace || 0)) flags.push("ENDINGS: Declaration Day is not the most common ending in default computers-only play");
+  const cn = Math.max(n * 3, 300), colonyWins = {}, persWins = {}, persGames = {}, endings = {}, rankSums = {}, scoreSums = {}, lastWins = {};
+  for (let g = 0; g < cn; g++) {
+    const seed = 500000 + Math.floor(rnd() * 1e6);
+    const r = playGame(S, seed, {}, { shuffle: true });
+    const first = r.final.scores[0], last = r.final.scores[NUM - 1];
+    colonyWins[first.id] = (colonyWins[first.id] || 0) + 1; lastWins[last.id] = (lastWins[last.id] || 0) + 1;
+    const pn = r.state.pers[first.index]; persWins[pn] = (persWins[pn] || 0) + 1;
+    r.state.pers.forEach((p) => { persGames[p] = (persGames[p] || 0) + 1; });
+    endings[r.final.ending] = (endings[r.final.ending] || 0) + 1;
+    r.final.scores.forEach((x) => { rankSums[x.id] = (rankSums[x.id] || 0) + x.rank; scoreSums[x.id] = (scoreSums[x.id] || 0) + x.total; });
+  }
+  print("");
+  print("ALL COMPUTERS, personalities shuffled (" + cn + " games): endings Declaration " + pct(endings.declaration || 0, cn) + ", Divided " + pct(endings.divided || 0, cn) +
+    ", Olive Branch " + pct(endings.olive || 0, cn) + ", King's Peace " + pct(endings.peace || 0, cn));
+  print("colony           history         wins     avg rank   avg score   finishes last");
+  IDS.forEach((id, i) => {
+    const w = colonyWins[id] || 0;
+    print((id + "               ").slice(0, 16) + " " + (R.COLONIES[i].personality + "              ").slice(0, 15) + " " + (pct(w, cn) + "        ").slice(0, 8) + " " + (rankSums[id] / cn).toFixed(2) + "       " + (scoreSums[id] / cn).toFixed(0) + "         " + pct(lastWins[id] || 0, cn));
+    if (w / cn > 2.5 * fair) flags.push("COLONY: " + id + " wins " + pct(w, cn) + " of shuffled all-computer games (far above a fair " + pct(1, NUM) + ")");
+  });
+  print("personality win rate per seat (fair = " + pct(1, NUM) + "): " + Object.keys(persGames).map((p) => p + " " + pct(persWins[p] || 0, persGames[p])).join(", "));
+  Object.keys(persGames).forEach((p) => { if ((persWins[p] || 0) / persGames[p] > 2.5 * fair) flags.push("PERSONALITY: " + p + " wins far more than its fair share"); });
+  ["declaration", "divided", "olive", "peace"].forEach((e) => { let any = 0; rows.forEach((r) => { any += r.endings[e] || 0; }); if (any + (endings[e] || 0) + (histEnd[e] || 0) === 0) flags.push("ENDINGS: " + e + " never happened"); });
+  print("");
+  print(flags.length ? "FLAGS:\n  " + flags.join("\n  ") : "FLAGS: none");
+  print("(took " + ((Date.now() - t0) / 1000).toFixed(0) + " seconds)");
+}
+
+if (MODE === "measure") measure(COUNT); else quick();

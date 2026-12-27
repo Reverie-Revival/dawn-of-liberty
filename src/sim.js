@@ -1,0 +1,932 @@
+// DAWN OF LIBERTY: THE RULES ENGINE (no graphics). One global object, `DolSim`, that works in a browser page
+// (as a plain script, after rules-data.js) and in the terminal test (macOS jsc). It never touches the page.
+//
+// How it works, in one paragraph: a game is one plain "state" object (numbers, short arrays, nothing fancy).
+// `resolveYear(state, orders)` never changes the state it is given. It copies it, plays the whole year in a fixed
+// published order, and returns the NEW state plus plain-language "what changed" lines for each colony. There are
+// no dice and no Math.random: the same seed and the same orders always give the same game. The only random-looking
+// step is a seeded shuffle at setup (the news-card order and which secret Mission each colony is dealt).
+//
+// Sections:
+//   1. Helpers            2. The market        3. Reading a colony    4. Orders: legal, valid, planned
+//   5. Resolving a year   6. The vote, endings and scores            7. Public object
+var DolSim = (function () {
+  "use strict";
+  var R = DolRules;
+
+  // ==========================================================================================================
+  // 1. HELPERS
+  // ==========================================================================================================
+  var N = R.COLONIES.length;                       // 13
+  var GN = R.GOODS.length;                         // 6 goods
+  var SN = R.SECTORS.length;                       // 9 sectors
+  var IDX = {};                                    // colony id -> position in map order (north to south)
+  R.COLONIES.forEach(function (c, i) { IDX[c.id] = i; });
+  var SECTOR_IDX = {};
+  R.SECTORS.forEach(function (s, i) { SECTOR_IDX[s.id] = i; });
+  var GOOD_IDX = {};
+  R.GOODS.forEach(function (g, i) { GOOD_IDX[g.id] = i; });
+  var PROV = 0, CASH = 1, TIMB = 2, FURS = 3, RUM = 4, IMP = 5;
+  var F_FARMS = 0, F_PLANT = 1, F_LUMBER = 3, F_SHIP = 4, F_TRADE = 6, F_SCHOOL = 7, F_MIL = 8;
+  var PK = R.POLICY_KEYS;
+  var P_TAX = 0, P_LAND = 1, P_TOL = 2, P_STANCE = 3, P_WEST = 4, P_TRADE = 5, P_BOYCOTT = 6;
+
+  // diminishing returns: level 1 gives 1, level 2 gives 1.8, level 3 gives 2.44 ... (each adds 80% of the last)
+  var CURVE = [0];
+  (function () { var tot = 0, add = 1; for (var l = 1; l <= R.SECTOR_MAX_LEVEL + 1; l++) { tot += add; add *= R.DIMINISHING; CURVE.push(tot); } })();
+
+  function r2(x) { return Math.round(x * 100) / 100; }
+  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function isInt(x) { return typeof x === "number" && isFinite(x) && Math.floor(x) === x; }
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+
+  // The seeded random generator is used ONLY inside newGame (setup shuffle). Nothing else may call it.
+  function seededRandom(seed) {
+    var a = (seed >>> 0) || 1;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function labour(c) { return clamp(Math.sqrt(c.pop) / 10, R.LABOUR_MIN, R.LABOUR_MAX); }
+  function towns(c) { return Math.min(R.TOWN_MAX, R.TOWN_BASE + Math.floor(c.pop / R.TOWN_PER_POP)); }
+  function isBoycottYear(year) { return R.BOYCOTT_YEARS.indexOf(year) >= 0; }
+  function isHuman(s, id) { return s.hum.indexOf(id) >= 0; }
+
+  // Orders a colony may give this year (the Mission step is an extra on top of this).
+  function slotsFor(c) {
+    var n = R.ORDERS_BASE;
+    if (c.pop >= c.p0 * R.ORDERS_GROWTH_BONUS) n++;     // a growing colony earns an extra Order (small colonies can too)
+    if (c.inf >= R.ORDERS_INFLUENCE_BONUS) n++;
+    n = Math.min(n, R.ORDERS_MAX);
+    if (c.st) n -= R.SUSPENDED_ORDERS_LOST;          // the forced Royal Order
+    if (c.st && c.path === 1) n -= R.SHADOW_ORDERS_LOST;
+    return Math.max(n, R.ORDERS_MIN);
+  }
+
+  // A colony's gains in Service and Influence shrink while its charter is suspended (the 80% safeguard).
+  function gainFactor(c) {
+    if (!c.st) return 1;
+    if (c.path === 1) return Math.min(R.COMEBACK_SHADOW_RAW, R.COMEBACK_CAP);
+    return R.COMEBACK_PLAIN;
+  }
+  function addService(c, x) { c.svc += x * gainFactor(c); }
+  function addInfluence(c, x) { c.inf += x * gainFactor(c); }
+
+  function goodsValue(c) {
+    var v = 0;
+    for (var g = 0; g < GN; g++) v += c.g[g] * R.GOODS[g].basePrice;
+    return v;
+  }
+  // Fixed-price orders cost more in a big colony and less in a small one (like investments), so small colonies can compete.
+  function orderCoin(c, base) { return r2(Math.max(1, base * labour(c))); }
+  // Underdog help (published rule): a colony that has lost a quarter of its people or sunk deep into debt is "rebuilding".
+  // Rebuilding colonies pay less for investments and attract more newcomers, so nobody is stuck at the bottom.
+  function rebuilding(c) { return c.pop < c.p0 * R.RELIEF_POP_LINE || c.coin < R.RELIEF_DEBT_LINE; }
+  function wealthValue(c) { return c.coin + goodsValue(c) + 0.7 * c.inv; }
+
+  // ==========================================================================================================
+  // 2. THE MARKET (fixed price ladders, shared by all colonies, plus the West Indies)
+  // ==========================================================================================================
+  // s.pr[g] is the good's position on the ladder (0 to 7, fractions allowed). Selling lowers it, buying raises it.
+  function priceNow(s, g) {
+    var k = clamp(Math.round(s.pr[g]), 0, R.PRICE_STEPS.length - 1);
+    return R.GOODS[g].basePrice * R.PRICE_STEPS[k];
+  }
+  function buyPriceNow(s, g) {
+    return Math.min(priceNow(s, g) * R.BUY_MARKUP, R.GOODS[g].basePrice * R.WEST_INDIES_BUY);
+  }
+  function sellUnits(s, g, n) {
+    var base = R.GOODS[g].basePrice, floor = base * R.WEST_INDIES_SELL, rev = 0, idx = s.pr[g], guard = 0;
+    while (n > 1e-9 && guard++ < 40) {
+      var k = clamp(Math.round(idx), 0, R.PRICE_STEPS.length - 1);
+      var price = base * R.PRICE_STEPS[k];
+      if (price <= floor) { rev += n * floor; n = 0; break; }      // the West Indies pay more than the ladder now
+      var room = k === 0 ? n : Math.max(1e-6, idx - (k - 0.5)) * R.UNITS_PER_STEP;
+      var take = Math.min(n, room);
+      rev += take * price; idx = Math.max(0, idx - take / R.UNITS_PER_STEP); n -= take;
+    }
+    s.pr[g] = idx;
+    return rev;
+  }
+  function buyUnits(s, g, n) {
+    var base = R.GOODS[g].basePrice, cap = base * R.WEST_INDIES_BUY, cost = 0, idx = s.pr[g], top = R.PRICE_STEPS.length - 1, guard = 0;
+    while (n > 1e-9 && guard++ < 40) {
+      var k = clamp(Math.round(idx), 0, top);
+      var price = base * R.PRICE_STEPS[k] * R.BUY_MARKUP;
+      if (price >= cap) { cost += n * cap; n = 0; break; }          // the West Indies sell cheaper than the ladder now
+      var room = k === top ? n : Math.max(1e-6, (k + 0.5) - idx) * R.UNITS_PER_STEP;
+      var take = Math.min(n, room);
+      cost += take * price; idx = Math.min(top, idx + take / R.UNITS_PER_STEP); n -= take;
+    }
+    s.pr[g] = idx;
+    return cost;
+  }
+
+  // ==========================================================================================================
+  // 3. NEW GAME, STATE SHAPE
+  // ==========================================================================================================
+  // State (all plain numbers and short arrays, so it saves and sends small):
+  //   year, seed, hum (human colony ids), un (Unity), deck (news card order), pr (price ladders), res (vote result)
+  //   br: Britain  (tp troops, pw Parliament's resolve, su/st/tw/te/co/wa act flags, bw boycott years that worked,
+  //                 bj who joined last time, jl how many, cs customs share per colony, np petitions last year)
+  //   c[13], in map order. Each colony: pop coin gw g[6] s[9] pat con def sus fav pol[7] ldr svc inf ms md mi
+  //                 st path pu inv w0 p0 ap hg sm ys cn au hs
+  function newGame(seed, setup) {
+    setup = setup || {};
+    var rnd = seededRandom(isInt(seed) ? seed : 1);
+    var humans = [];
+    (setup.humans || []).forEach(function (id) { if (own(IDX, id) && humans.indexOf(id) < 0) humans.push(id); });
+    var deck = [], k;
+    for (k = 0; k < R.NEWS_CARDS.length; k++) deck.push(k);
+    for (k = deck.length - 1; k > 0; k--) { var j = Math.floor(rnd() * (k + 1)); var tmp = deck[k]; deck[k] = deck[j]; deck[j] = tmp; }
+    deck = deck.slice(0, R.YEAR_END - R.YEAR_START + 1);     // one card for each played year
+    var pers = R.COLONIES.map(function (d) { return d.personality; });
+    // Optional (used by balance tests): deal the personalities out again in a seeded shuffle, so a colony's strength
+    // can be measured apart from its history.
+    if (setup.shufflePersonalities) {
+      for (k = pers.length - 1; k > 0; k--) { var j2 = Math.floor(rnd() * (k + 1)); var t2 = pers[k]; pers[k] = pers[j2]; pers[j2] = t2; }
+    }
+    var s = { v: 1, seed: seed, year: R.YEAR_START, hum: humans, pers: pers, un: R.UNITY_START, deck: deck, pr: [], res: null, c: [],
+      br: { tp: R.TROOPS_START, pw: R.RESOLVE_START, su: 0, st: 0, tw: 0, te: 0, co: 0, wa: 0, bw: [], bj: [], jl: 0, cs: [], np: 0 } };
+    for (k = 0; k < GN; k++) s.pr.push(R.PRICE_START_STEP);
+    // The seed also decides the mood of the year 1763: one national swing (a restless or a quiet decade) and a small
+    // swing for each colony. This is setup only, so the game itself still has no dice.
+    var nationalMood = (rnd() - 0.5) * 2 * R.START_MOOD_NATIONAL;
+    R.COLONIES.forEach(function (d, i) {
+      var pol = []; PK.forEach(function (key) { pol.push(R.POLICY_DEFAULT[key]); });
+      var c = { pop: d.pop, coin: d.coin, gw: d.goodwill, g: [0, 0, 0, 0, 0, 0], s: d.sectors.slice(), pat: clamp(d.pat + nationalMood + (rnd() - 0.5) * 2 * R.START_MOOD_SPREAD, 2, 98), con: d.con,
+        def: 0, sus: d.sus, fav: 8, pol: pol, ldr: 0, svc: 0, inf: 0, ms: 0, md: 0, mi: rnd() < 0.5 ? 0 : 1,
+        st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0 };
+      c.def = Math.max(R.DEFENSE_START_MIN, 8 + 6 * CURVE[c.s[F_MIL]]);
+      c.g[PROV] = Math.ceil(c.pop * R.FOOD_NEED * 1.5);
+      c.g[TIMB] = 4; c.g[RUM] = 2; c.g[IMP] = 3;
+      var invested = 0;
+      c.s.forEach(function (lvl, k2) { for (var l = 0; l < lvl; l++) invested += R.SECTORS[k2].cost * (1 + R.COST_GROWTH * l); });
+      c.inv = r2(invested);
+      c.w0 = r2(R.LEGACY.wealthRef * labour(c) * (d.yardstick || 1));   // wealth is judged against the colony's own size, so a small colony can compete
+      s.c.push(c);
+      s.br.cs.push(R.CUSTOMS_BASE); s.br.bj.push(0);
+    });
+    return s;
+  }
+
+  // ==========================================================================================================
+  // 4. READING A COLONY: Britain's strength, Unity, Defense, votes, forecast
+  // ==========================================================================================================
+  function avg(s, key) { var t = 0; for (var i = 0; i < N; i++) t += s.c[i][key]; return t / N; }
+
+  // How hard each Act lands: bigger when the colonies are defiant (high Suspicion), smaller when they comply.
+  function strengthMult(s) {
+    return clamp(1 + (avg(s, "sus") - avg(s, "fav")) / R.STRENGTH_SCALE, R.STRENGTH_MIN, R.STRENGTH_MAX);
+  }
+  function britainStrength(s) {
+    var cust = 0; for (var i = 0; i < N; i++) cust += s.br.cs[i];
+    var b = s.br.pw + R.BRITAIN_FAVOR_WEIGHT * avg(s, "fav") + R.BRITAIN_TROOP_WEIGHT * s.br.tp + R.BRITAIN_CUSTOMS_WEIGHT * (cust / N);
+    return clamp(b, 0, 100);
+  }
+  function colonialDefense(s) { return clamp(avg(s, "def"), 0, 100); }
+
+  // How a colony would vote on independence right now (computers by their personality; humans by their choice).
+  function voteOf(s, i, humanVotes) {
+    var c = s.c[i], id = R.COLONIES[i].id;
+    if (isHuman(s, id) && humanVotes && own(humanVotes, id) && (humanVotes[id] === "yes" || humanVotes[id] === "no" || humanVotes[id] === "abstain")) return humanVotes[id];
+    var bias = isHuman(s, id) ? 0 : R.PERSONALITIES[s.pers[i]].voteBias;
+    if (c.st && c.path === 2) bias -= 25; else if (c.st && c.path === 1) bias += 8;
+    var score = c.pat - R.VOTE_FAVOR_WEIGHT * c.fav + bias;
+    if (score >= R.VOTE_LINE) return "yes";
+    if (score >= R.VOTE_LINE - R.VOTE_ABSTAIN_BAND) return "abstain";
+    return "no";
+  }
+
+  function endingOf(yes, U, D, B) {
+    var S = (U + D) / 2;
+    if (yes >= R.VOTE_YES_LINE && U >= R.DECLARATION_UNITY && D >= R.DECLARATION_DEFENSE && S >= B + R.DECLARATION_MARGIN) return "declaration";
+    if (yes >= R.VOTE_YES_LINE) return "divided";
+    if (B >= S + R.PEACE_MARGIN) return "peace";
+    return "olive";
+  }
+
+  function tally(s, humanVotes) {
+    var votes = [], yes = 0;
+    for (var i = 0; i < N; i++) { var v = voteOf(s, i, humanVotes); votes.push(v); if (v === "yes") yes++; }
+    var U = s.un, D = colonialDefense(s), B = britainStrength(s);
+    return { votes: votes, yes: yes, unity: U, defense: D, britain: B, strength: (U + D) / 2, ending: endingOf(yes, U, D, B) };
+  }
+
+  // The Forecast Bar: which ending the game leans toward right now, with margins in plain words.
+  function forecast(state) {
+    var t = tally(state, null), notes = [];
+    var S = t.strength;
+    if (t.yes < R.VOTE_YES_LINE) notes.push((R.VOTE_YES_LINE - t.yes) + " more yes vote" + (R.VOTE_YES_LINE - t.yes === 1 ? "" : "s") + " needed to pass independence");
+    else {
+      if (t.unity < R.DECLARATION_UNITY) notes.push("Unity is " + r2(R.DECLARATION_UNITY - t.unity) + " short of Declaration Day");
+      if (t.defense < R.DECLARATION_DEFENSE) notes.push("Defense is " + r2(R.DECLARATION_DEFENSE - t.defense) + " short of Declaration Day");
+      if (S < t.britain + R.DECLARATION_MARGIN) notes.push("Colonial Strength must beat Britain by " + R.DECLARATION_MARGIN + " (now " + r2(S - t.britain) + ")");
+    }
+    if (t.yes < R.VOTE_YES_LINE) {
+      var gap = t.britain - S;
+      notes.push(gap >= R.PEACE_MARGIN ? "Britain leads by " + r2(gap) + ": the King's Peace is near" : "Britain is " + r2(R.PEACE_MARGIN - gap) + " points from the King's Peace");
+    }
+    return { ending: t.ending, endingName: R.ENDINGS[t.ending].name, yes: t.yes, votes: t.votes, unity: r2(t.unity), defense: r2(t.defense),
+      strength: r2(S), britain: r2(t.britain), notes: notes };
+  }
+
+  function missionOK(s, i) {
+    var c = s.c[i], m = R.COLONIES[i].missions[c.mi], ch = m.check, k = ch[0];
+    if (c.ms < R.MISSION_STEPS) return false;
+    if (k === "sector") return c.s[SECTOR_IDX[ch[1]]] >= ch[2];
+    if (k === "leaders") return c.ldr >= ch[1];
+    if (k === "service") return c.svc >= ch[1];
+    if (k === "popGrowth") return c.pop >= c.p0 * ch[1];
+    if (k === "defense") return c.def >= ch[1];
+    if (k === "boycott") return c.ys >= ch[1];
+    return false;
+  }
+
+  // ==========================================================================================================
+  // 5. ORDERS: costs, what is legal, validation, and the computer planner
+  // ==========================================================================================================
+  function investCost(s, c, k) {
+    var sec = R.SECTORS[k], mult = 1 + R.COST_GROWTH * c.s[k], goods = [], missingCoin = 0, g, size = labour(c), relief = rebuilding(c) ? R.RELIEF_COST : 1;
+    for (g = 0; g < GN; g++) {
+      var need = Math.ceil(sec.goods[g] * mult * size * relief - 1e-9);
+      goods.push(need);
+      if (need > c.g[g]) missingCoin += (need - c.g[g]) * buyPriceNow(s, g);
+    }
+    var coin = sec.cost * mult * size * R.COST_SCALE * relief;   // a big colony pays more, because its sectors also produce more
+    return { coin: r2(coin), goods: goods, total: r2(coin + missingCoin), nominal: r2(sec.cost * mult * size * R.COST_SCALE) };
+  }
+  function boycottBlocks(s, c, year) { return isBoycottYear(year) && c.pol[P_BOYCOTT] === 1; }
+
+  // One entry of the legal list: {legal, why}. The UI lists these, robots pick from them.
+  function legalOrders(state, colonyId) {
+    var i = IDX[colonyId], s = state, c = s.c[i], year = s.year;
+    var blocked = boycottBlocks(s, c, year), over = s.year > R.YEAR_END;
+    var out = { colony: colonyId, year: year, slots: slotsFor(c), missionSlot: R.MISSION_SLOT, coin: r2(c.coin), goodwill: c.gw,
+      status: c.st ? "suspended" : "ok", path: c.path, boycottCalled: isBoycottYear(year), policies: {}, invest: [], recruit: null,
+      aid: [], sympathy: [], muster: null, petition: null, deals: [], mission: null, paths: [], gameOver: over };
+    PK.forEach(function (key) { out.policies[key] = { options: R.POLICY_NAMES[key].slice(), current: R.POLICY_NAMES[key][c.pol[PK.indexOf(key)]] }; });
+    var k;
+    for (k = 0; k < SN; k++) {
+      var ic = investCost(s, c, k), why = "";
+      if (c.s[k] >= R.SECTOR_MAX_LEVEL) why = "already at the top level";
+      else if (ic.total > c.coin) why = "not enough Coin";
+      else if (blocked && ic.goods[IMP] > c.g[IMP]) why = "the boycott blocks buying Imported Goods";
+      out.invest.push({ type: "invest", sector: R.SECTORS[k].id, level: c.s[k], cost: ic.total, coin: ic.coin, goods: ic.goods, legal: why === "", why: why });
+    }
+    var rc = orderCoin(c, R.RECRUIT_COIN), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
+    out.recruit = { type: "recruit", cost: rc, goodwill: R.RECRUIT_GOODWILL, legal: c.ldr < R.LEADER_MAX && c.coin >= rc && c.gw >= R.RECRUIT_GOODWILL,
+      why: c.ldr >= R.LEADER_MAX ? "no room for more leaders" : c.gw < R.RECRUIT_GOODWILL ? "needs Goodwill" : c.coin < rc ? "not enough Coin" : "" };
+    R.AID_AMOUNTS.forEach(function (amt) { out.aid.push({ type: "aid", to: "common", amount: amt, cost: amt, legal: c.coin >= amt, why: c.coin >= amt ? "" : "not enough Coin" }); });
+    for (var j = 0; j < N; j++) if (j !== i && s.c[j].st) {
+      R.AID_AMOUNTS.forEach(function (amt) { out.sympathy.push({ type: "aid", to: R.COLONIES[j].id, amount: amt, cost: amt, legal: c.coin >= amt, why: c.coin >= amt ? "" : "not enough Coin" }); });
+    }
+    out.muster = { type: "muster", cost: mc, legal: c.coin >= mc, why: c.coin >= mc ? "" : "not enough Coin" };
+    out.petition = { type: "petition", cost: 0, legal: true, why: "" };
+    // Trade deals: one suggestion per partner, swapping my biggest surplus for their biggest surplus.
+    for (j = 0; j < N; j++) {
+      if (j === i) continue;
+      var give = -1, get = -1, gs = 2.9, ts = 2.9, g;
+      for (g = 0; g < GN; g++) {
+        if (c.g[g] - R.GOODS[g].keep > gs) { gs = c.g[g] - R.GOODS[g].keep; give = g; }
+      }
+      for (g = 0; g < GN; g++) {
+        if (g !== give && s.c[j].g[g] - R.GOODS[g].keep > ts) { ts = s.c[j].g[g] - R.GOODS[g].keep; get = g; }
+      }
+      if (give >= 0 && get >= 0) {
+        var n = Math.min(R.DEAL_MAX_UNITS, Math.floor(gs), Math.floor(ts));
+        out.deals.push({ type: "deal", with: R.COLONIES[j].id, give: { good: R.GOODS[give].id, amount: n }, get: { good: R.GOODS[get].id, amount: n }, legal: n > 0 && !(blocked && get === IMP), why: "" });
+      }
+    }
+    var ml = c.ms < R.MISSION_STEPS && c.coin >= sc;
+    out.mission = { type: "mission", cost: sc, steps: c.ms, stepsNeeded: R.MISSION_STEPS, text: R.COLONIES[i].missions[c.mi].text, legal: ml,
+      why: c.ms >= R.MISSION_STEPS ? "Mission steps all done" : ml ? "" : "not enough Coin" };
+    if (c.st && !c.pu && !c.path) out.paths = ["shadow", "loyalist"];
+    return out;
+  }
+
+  // Safety check for anything a player (or, later, another device) sends. Returns {ok, errors, cost}.
+  var ORDER_TYPES = ["invest", "recruit", "aid", "muster", "petition", "deal", "mission"];
+  function validateOrders(state, colonyId, orders) {
+    var errors = [], cost = 0;
+    function bad(msg) { errors.push(msg); }
+    if (!state || typeof state !== "object" || !own(IDX, colonyId)) return { ok: false, errors: ["unknown colony"], cost: 0 };
+    var i = IDX[colonyId], c = state.c[i];
+    if (!orders || typeof orders !== "object" || Array.isArray(orders)) return { ok: false, errors: ["orders must be an object"], cost: 0 };
+    var allowedTop = { pol: 1, list: 1, path: 1 };
+    Object.keys(orders).forEach(function (key) { if (!own(allowedTop, key)) bad("unknown field: " + String(key).slice(0, 20)); });
+    if (own(orders, "pol")) {
+      var pol = orders.pol;
+      if (!pol || typeof pol !== "object" || Array.isArray(pol)) bad("pol must be an object");
+      else Object.keys(pol).forEach(function (key) {
+        if (!own(R.POLICY_NAMES, key)) bad("unknown policy: " + String(key).slice(0, 20));
+        else if (R.POLICY_NAMES[key].indexOf(pol[key]) < 0) bad("bad value for policy " + key);
+      });
+    }
+    if (own(orders, "path")) {
+      if (orders.path !== "shadow" && orders.path !== "loyalist") bad("unknown comeback path");
+      else if (!c.st) bad("only a suspended colony can choose a comeback path");
+      else if (c.pu || c.path) bad("a comeback path can be used once per game");
+    }
+    var list = own(orders, "list") ? orders.list : [];
+    if (!Array.isArray(list)) { bad("list must be an array"); return { ok: false, errors: errors, cost: 0 }; }
+    var slots = slotsFor(c), normal = 0, mission = 0, seen = {}, aidN = 0, dealN = 0, goodsLeft = c.g.slice();
+    if (list.length > 12) { bad("too many orders"); return { ok: false, errors: errors, cost: 0 }; }
+    list.forEach(function (o, n) {
+      var tag = "order " + (n + 1) + ": ";
+      if (!o || typeof o !== "object" || Array.isArray(o)) return bad(tag + "not an object");
+      if (ORDER_TYPES.indexOf(o.type) < 0) return bad(tag + "unknown type");
+      if (o.type === "mission") { mission++; } else normal++;
+      var allowedKeys = { type: 1 };
+      if (o.type === "invest") allowedKeys.sector = 1;
+      if (o.type === "aid") { allowedKeys.to = 1; allowedKeys.amount = 1; }
+      if (o.type === "deal") { allowedKeys.with = 1; allowedKeys.give = 1; allowedKeys.get = 1; }
+      Object.keys(o).forEach(function (key) { if (!own(allowedKeys, key)) bad(tag + "unknown field"); });
+      if (o.type === "invest") {
+        if (typeof o.sector !== "string" || !own(SECTOR_IDX, o.sector)) return bad(tag + "unknown sector");
+        var k = SECTOR_IDX[o.sector];
+        if (seen["i" + k]) return bad(tag + "same sector twice");
+        seen["i" + k] = 1;
+        if (c.s[k] >= R.SECTOR_MAX_LEVEL) return bad(tag + "sector already at top level");
+        var ic = investCost(state, c, k);
+        cost += ic.total;
+      } else if (o.type === "recruit") {
+        if (seen.r) return bad(tag + "only one leader a year"); seen.r = 1;
+        if (c.ldr >= R.LEADER_MAX) return bad(tag + "no room for more leaders");
+        if (c.gw < R.RECRUIT_GOODWILL) return bad(tag + "not enough Goodwill");
+        cost += orderCoin(c, R.RECRUIT_COIN);
+      } else if (o.type === "aid") {
+        aidN++;
+        if (aidN > R.AID_MAX_PER_YEAR) return bad(tag + "too many aid orders");
+        if (R.AID_AMOUNTS.indexOf(o.amount) < 0) return bad(tag + "bad aid amount");
+        if (o.to !== "common") {
+          if (typeof o.to !== "string" || !own(IDX, o.to)) return bad(tag + "unknown colony");
+          if (o.to === colonyId) return bad(tag + "cannot aid yourself");
+          if (!state.c[IDX[o.to]].st) return bad(tag + "Sympathy Aid goes only to a suspended colony");
+        }
+        cost += o.amount;
+      } else if (o.type === "muster") {
+        if (seen.m) return bad(tag + "only one muster a year"); seen.m = 1;
+        cost += orderCoin(c, R.MUSTER_COIN);
+      } else if (o.type === "petition") {
+        if (seen.p) return bad(tag + "only one petition a year"); seen.p = 1;
+      } else if (o.type === "deal") {
+        dealN++;
+        if (dealN > R.DEAL_MAX_PER_YEAR) return bad(tag + "too many deals");
+        if (typeof o.with !== "string" || !own(IDX, o.with) || o.with === colonyId) return bad(tag + "bad deal partner");
+        if (seen["d" + o.with]) return bad(tag + "two deals with the same colony"); seen["d" + o.with] = 1;
+        var sides = [o.give, o.get], okSides = true;
+        sides.forEach(function (sd) {
+          if (!sd || typeof sd !== "object" || typeof sd.good !== "string" || !own(GOOD_IDX, sd.good) || !isInt(sd.amount) || sd.amount < 1 || sd.amount > R.DEAL_MAX_UNITS) okSides = false;
+        });
+        if (!okSides) return bad(tag + "bad deal terms");
+        if (o.give.good === o.get.good) return bad(tag + "a deal needs something going each way (different goods)");
+        var gi = GOOD_IDX[o.give.good];
+        goodsLeft[gi] -= o.give.amount;
+        if (goodsLeft[gi] < 0) return bad(tag + "not enough of the good to give");
+        if (GOOD_IDX[o.get.good] === IMP && boycottBlocks(state, c, state.year)) return bad(tag + "the boycott blocks Imported Goods");
+      } else if (o.type === "mission") {
+        if (seen.ms) return bad(tag + "only one Mission step a year"); seen.ms = 1;
+        if (c.ms >= R.MISSION_STEPS) return bad(tag + "Mission steps all done");
+        cost += orderCoin(c, R.MISSION_COIN);
+      }
+      if (o.type === "invest" && blocksImports(state, c, o.sector)) bad(tag + "the boycott blocks buying Imported Goods");
+    });
+    if (normal > slots) bad("too many orders: " + normal + " but only " + slots + " allowed");
+    if (mission > R.MISSION_SLOT) bad("only one Mission step a year");
+    if (cost > Math.max(0, c.coin) + 1e-9) bad("cannot afford: costs " + r2(cost) + " Coin, have " + r2(c.coin));
+    return { ok: errors.length === 0, errors: errors, cost: r2(cost) };
+  }
+  function blocksImports(s, c, sectorId) {
+    if (!boycottBlocks(s, c, s.year)) return false;
+    var k = SECTOR_IDX[sectorId], ic = investCost(s, c, k);
+    return ic.goods[IMP] > c.g[IMP];
+  }
+
+  // The planner: turns "preferences" into a legal list of orders. Computer colonies use their personality as the
+  // preferences; test robots use other preference sets. No randomness: ties go to the lower sector number.
+  function planOrders(state, colonyId, P) {
+    var s = state, i = IDX[colonyId], c = s.c[i], year = s.year, d = R.COLONIES[i];
+    var L = legalOrders(s, colonyId), early = year < 1773;
+    var pol = {}, stance = Array.isArray(P.stance) ? P.stance[early ? 0 : 1] : P.stance;
+    pol.stance = stance; pol.tax = c.coin < 0 ? "normal" : P.tax; pol.land = P.land; pol.tol = P.tol; pol.west = P.west;
+    var smug = P.smuggle; if (c.sus > 75) smug = 0;
+    pol.trade = R.POLICY_NAMES.trade[smug];
+    var join = 0;
+    if (P.boycott === "always") join = 1;
+    else if (P.boycott === "follow") join = (s.br.jl >= P.followN || c.pat >= P.joinPat) ? 1 : 0;
+    pol.boycott = join ? "join" : "no";
+    if (c.st && c.pu === 0 && !c.path) { /* choose a comeback path below */ }
+
+    var budget = Math.max(0, c.coin - P.reserve), cand = [], k, hunger = c.hg > 0 ? 1 : 0;
+    var wantMission = P.mission > 0 && L.mission.legal && budget >= L.mission.cost;
+    if (wantMission) budget -= L.mission.cost;      // set the Mission step's Coin aside first so other orders cannot crowd it out
+    var joined = isBoycottYear(year) && join === 1;
+    for (k = 0; k < SN; k++) {
+      var e = L.invest[k]; if (!e.legal) continue;
+      var w = P.invest[k] * 10 / (1 + c.s[k]);
+      if (k === F_FARMS) w *= (0.7 + 0.12 * d.land[PROV]) * (1 + 3 * hunger);
+      if (k === F_PLANT) w *= d.land[CASH] > 0 ? 1 : 0.2;
+      if (k === F_LUMBER) w *= d.land[TIMB] > 0 ? 1 : 0.4;
+      if (joined && e.goods[IMP] > c.g[IMP]) continue;
+      cand.push({ score: w - k * 0.001, order: { type: "invest", sector: e.sector }, cost: e.cost });
+    }
+    if (P.aid > 0) cand.push({ score: 4 * P.aid, order: { type: "aid", to: "common", amount: P.aidAmount }, cost: P.aidAmount });
+    if (P.muster > 0 && c.def < 90) cand.push({ score: P.muster * (3 + (c.def < 30 ? 2 : 0) + (year >= 1773 ? 3 : 0)), order: { type: "muster" }, cost: L.muster.cost });
+    if (P.petition > 0) cand.push({ score: P.petition * 3 * (early ? 1.3 : 0.8), order: { type: "petition" }, cost: 0 });
+    if (P.leader > 0 && L.recruit.legal) cand.push({ score: P.leader * 3.5, order: { type: "recruit" }, cost: L.recruit.cost });
+    if (P.sympathy > 0 && L.sympathy.length) {
+      var first = L.sympathy[0];
+      cand.push({ score: P.sympathy * 5, order: { type: "aid", to: first.to, amount: P.aidAmount }, cost: P.aidAmount });
+    }
+    if (P.deals > 0 && L.deals.length) {
+      var best = L.deals[0], bestV = -1;
+      L.deals.forEach(function (dl) { var v = dl.give.amount; if (v > bestV && dl.legal) { bestV = v; best = dl; } });
+      if (bestV > 0) cand.push({ score: P.deals * 3, order: { type: "deal", with: best.with, give: best.give, get: best.get }, cost: 0 });
+    }
+    cand.sort(function (a, b) { return b.score - a.score; });
+    var list = [], slots = L.slots, spent = 0, usedSector = {}, usedOnce = {}, aidCount = 0;
+    for (k = 0; k < cand.length && list.length < slots; k++) {
+      var cd = cand[k], o = cd.order;
+      if (cd.score <= 0) continue;
+      if (spent + cd.cost > budget + 1e-9) continue;
+      if (o.type === "invest") { if (usedSector[o.sector]) continue; usedSector[o.sector] = 1; }
+      else if (o.type === "aid") { if (aidCount >= R.AID_MAX_PER_YEAR) continue; if (usedOnce["a" + o.to]) continue; usedOnce["a" + o.to] = 1; aidCount++; }
+      else if (o.type === "deal") { if (usedOnce.deal) continue; usedOnce.deal = 1; }
+      else if (usedOnce[o.type]) continue; else usedOnce[o.type] = 1;
+      list.push(o); spent += cd.cost;
+    }
+    if (wantMission) list.push({ type: "mission" });
+    var orders = { pol: pol, list: list };
+    if (c.st && !c.pu && !c.path && P.path) orders.path = P.path;
+    // Make sure the planner never hands back something invalid (it falls back to just the policies).
+    var v = validateOrders(s, colonyId, orders);
+    if (!v.ok) orders = { pol: pol, list: [] };
+    return orders;
+  }
+  function computerOrders(state, colonyId) {
+    var i = IDX[colonyId];
+    return planOrders(state, colonyId, R.PERSONALITIES[state.pers[i]]);
+  }
+
+  // ==========================================================================================================
+  // 6. RESOLVING A YEAR (the fixed published order)
+  // ==========================================================================================================
+  // Order of events (the same every year, nothing depends on who clicked first):
+  //   a. Policies and comeback paths take effect          b. Britain's schedule for the year (Acts, repeals)
+  //   c. Orders, in this order: deals, aid, investments, leaders, muster, petitions, Mission steps
+  //      (colonies take turns in "market order": smaller population first, then north to south; this favours the underdog)
+  //   d. Production, upkeep, duties, smuggling, then buying and selling in market order
+  //   e. Population moves and growth   f. Meters   g. Boycott and Congress results, Unity, Britain, Charter Suspended
+  function marketOrder(s) {
+    var ids = []; for (var i = 0; i < N; i++) ids.push(i);
+    ids.sort(function (a, b) { return (s.c[a].pop - s.c[b].pop) || (a - b); });
+    return ids;
+  }
+  function note(ev, i, text) { ev[R.COLONIES[i].id].push(text); }
+
+  function resolveYear(state, ordersBy) {
+    var s = clone(state), ev = {}, i, k, g;
+    R.COLONIES.forEach(function (d) { ev[d.id] = []; });
+    if (s.year > R.YEAR_END) return { state: s, events: ev, error: "the game is over" };
+    var year = s.year, called = isBoycottYear(year), br = s.br;
+    var start = []; for (i = 0; i < N; i++) start.push({ coin: s.c[i].coin, pop: s.c[i].pop, pat: s.c[i].pat, sus: s.c[i].sus, con: s.c[i].con });
+
+    // a. orders in, policies and comeback paths take effect
+    var ords = [];
+    for (i = 0; i < N; i++) {
+      var id = R.COLONIES[i].id, o = ordersBy && own(ordersBy, id) ? ordersBy[id] : null;
+      if (o) {
+        var v = validateOrders(state, id, o);
+        if (!v.ok) { note(ev, i, "Your orders were not accepted (" + v.errors[0] + "), so only the policies stayed as they were."); o = isHuman(s, id) ? { list: [] } : computerOrders(state, id); }
+      } else o = isHuman(s, id) ? { list: [] } : computerOrders(state, id);
+      ords.push(o);
+      var c0 = s.c[i];
+      if (o.pol) PK.forEach(function (key, pi) { if (own(o.pol, key)) c0.pol[pi] = R.POLICY_NAMES[key].indexOf(o.pol[key]); });
+      if (o.path) {
+        c0.path = o.path === "shadow" ? 1 : 2; c0.pu = 1;
+        note(ev, i, o.path === "shadow" ? "Your assembly goes underground: a Shadow Assembly." : "You make peace with the Crown: the Loyalist Turn.");
+      }
+    }
+    var card = R.NEWS_CARDS[s.deck[year - R.YEAR_START] % R.NEWS_CARDS.length];
+
+    // b. Britain's schedule
+    var m = strengthMult(s), pwChange = R.RESOLVE_PER_YEAR + (card.pw || 0), cardUnity = card.un || 0;
+    var worked = br.bw.indexOf(year - 1) >= 0;
+    var allNote = [];   // lines every colony reads in its year-end review
+    if (year === 1763) allNote.push("The Royal Proclamation draws a Line along the mountains: settling west of it angers Britain.");
+    if (year === 1764) { br.su = 1; allNote.push("Parliament passes the Sugar Act: new duties on rum and molasses."); }
+    if (year === 1765) { br.st = 1; allNote.push("The Stamp Act taxes paper. A boycott (Non-Importation) is called, and the Stamp Act Congress meets."); }
+    if (year === 1766 && br.st === 1) {
+      if (worked) { br.st = 2; pwChange -= R.REPEAL_RESOLVE; allNote.push("The boycott worked: the Stamp Act is repealed."); giveRepealCredit(s, ev, 1765); }
+      else allNote.push("Not enough colonies boycotted: Parliament holds firm and the Stamp Act stays.");
+    }
+    if (year >= 1767 && br.st === 1 && year >= R.STAMP_LAST_YEAR_IF_FAILED) { br.st = 2; allNote.push("The Stamp Act quietly fades away."); }
+    if (year === 1767) { br.tw = 1; allNote.push("The Townshend duties tax imported goods, and customs officers multiply. A boycott is called."); }
+    if (year === 1767) {
+      var worst = -1, ws = R.RESTRAIN_LINE;
+      for (i = 0; i < N; i++) if (s.c[i].sus >= ws && !s.c[i].st) { ws = s.c[i].sus; worst = i; }
+      if (worst >= 0) { s.c[worst].st = 2; allNote.push(R.COLONIES[worst].name + "'s assembly is suspended by the Restraining Act."); }
+    }
+    if (year === 1770 && br.tw === 1) {
+      var good = 0; [1767, 1768, 1769].forEach(function (y) { if (br.bw.indexOf(y) >= 0) good++; });
+      if (good >= 1) { br.tw = 2; pwChange -= R.REPEAL_RESOLVE; allNote.push("The boycott worked: most Townshend duties are repealed (the tea duty stays)."); giveRepealCredit(s, ev, 1769); }
+      else allNote.push("The Townshend duties stay in force.");
+    }
+    if (year === 1773) { br.te = 1; allNote.push("The Tea Act: cheap legal tea for those who comply, a choice for those who will not."); }
+    if (year === 1774) { br.co = 1; allNote.push("The Coercive (Intolerable) Acts punish the most defiant colony and send more troops. The First Continental Congress meets."); }
+    if (year === 1775) { br.wa = 1; allNote.push("Fighting begins. Defense matters now. The Second Continental Congress meets."); }
+    if (card.region) allNote.push("News: " + card.name + (card.region === "all" ? "." : " (" + card.region + " colonies)."));
+    for (i = 0; i < N; i++) allNote.forEach(function (t) { note(ev, i, t); });
+
+    // Duty rate this year (share of enumerated goods that Britain takes) and the strength of each Act in force
+    var duty = R.DUTY_BASE + (br.su ? R.DUTY_SUGAR : 0) + (br.tw === 1 ? R.DUTY_TOWNSHEND : br.tw === 2 ? R.DUTY_TOWNSHEND_LEFT : 0);
+    duty *= m;
+    var richest = 0, rv = -1e9;
+    for (i = 0; i < N; i++) { var wv = wealthValue(s.c[i]); if (wv > rv) { rv = wv; richest = i; } }
+
+    var order = marketOrder(s);
+    var T = []; for (i = 0; i < N; i++) T.push({ passed: 0, aid: 0, pet: 0, deals: 0, seized: 0, paid: 0, hungry: 0, short: 0, sym: 0, income: 0, joined: 0, congress: 0, spent: 0 });
+
+    // c. orders, phase by phase
+    var c;
+    function eachOrder(type, fn) {
+      order.forEach(function (ci) {
+        (ords[ci].list || []).forEach(function (o) { if (o.type === type) fn(ci, o); });
+      });
+    }
+    // deals: need both sides to agree (a human target must send the mirror deal; a computer accepts by a fixed rule)
+    var dealDone = {};
+    eachOrder("deal", function (ci, o) {
+      var cj = IDX[o.with], key = ci < cj ? ci + "-" + cj : cj + "-" + ci;
+      if (dealDone[key]) return;
+      var a = s.c[ci], b = s.c[cj], gi = GOOD_IDX[o.give.good], gt = GOOD_IDX[o.get.good];
+      var agreed = false, mirror = null;
+      (ords[cj].list || []).forEach(function (q) { if (q.type === "deal" && q.with === R.COLONIES[ci].id) mirror = q; });
+      if (isHuman(s, R.COLONIES[cj].id)) {
+        agreed = !!mirror && mirror.give.good === o.get.good && mirror.give.amount === o.get.amount && mirror.get.good === o.give.good && mirror.get.amount === o.give.amount;
+      } else {
+        // a computer accepts if it has the goods and gets at least as much value as it gives
+        agreed = (mirror ? mirror.give.good === o.get.good && mirror.give.amount === o.get.amount : true) &&
+          b.g[gt] >= o.get.amount && o.give.amount * R.GOODS[gi].basePrice >= o.get.amount * R.GOODS[gt].basePrice * 0.95;
+      }
+      if (!agreed) { note(ev, ci, R.COLONIES[cj].name + " did not agree to your trade."); return; }
+      if (a.g[gi] < o.give.amount || b.g[gt] < o.get.amount) { note(ev, ci, "The trade with " + R.COLONIES[cj].name + " fell through: not enough goods."); return; }
+      if (gt === IMP && boycottBlocks(s, a, year)) return;
+      if (gi === IMP && boycottBlocks(s, b, year)) return;
+      dealDone[key] = 1;
+      a.g[gi] -= o.give.amount; b.g[gi] += o.give.amount; b.g[gt] -= o.get.amount; a.g[gt] += o.get.amount;
+      [ci, cj].forEach(function (x) { s.c[x].gw += R.DEAL_GOODWILL; addInfluence(s.c[x], R.DEAL_INFLUENCE); T[x].deals++; });
+      note(ev, ci, "Trade with " + R.COLONIES[cj].name + ": gave " + o.give.amount + " " + R.GOODS[gi].name + ", got " + o.get.amount + " " + R.GOODS[gt].name + ".");
+      note(ev, cj, "Trade with " + R.COLONIES[ci].name + ": got " + o.give.amount + " " + R.GOODS[gi].name + ", gave " + o.get.amount + " " + R.GOODS[gt].name + ".");
+    });
+    eachOrder("aid", function (ci, o) {
+      c = s.c[ci]; if (c.coin < o.amount) return;
+      if (o.to === "common") {
+        c.coin -= o.amount; c.au += o.amount; T[ci].aid += o.amount; addService(c, o.amount * R.AID_SERVICE / labour(c)); c.gw += 0.5;
+        note(ev, ci, "Sent " + o.amount + " Coin to the common cause.");
+      } else {
+        var rj = IDX[o.to]; if (!s.c[rj].st) return;
+        if (T[rj].sym + o.amount * R.SYMPATHY_EFFECT > R.SYMPATHY_CAP + 1e-9) { note(ev, ci, R.COLONIES[rj].name + " already has all the Sympathy Aid it can use this year; your Coin stays home."); return; }
+        T[rj].sym += o.amount * R.SYMPATHY_EFFECT;
+        c.coin -= o.amount; s.c[rj].coin += o.amount * R.SYMPATHY_EFFECT; T[ci].aid += o.amount * 0.5; addService(c, o.amount * R.SYMPATHY_SERVICE / labour(c)); c.gw += 1;
+        note(ev, ci, "Sympathy Aid: sent " + o.amount + " Coin to " + R.COLONIES[rj].name + ".");
+        note(ev, rj, R.COLONIES[ci].name + " sent Sympathy Aid: " + r2(o.amount * R.SYMPATHY_EFFECT) + " Coin.");
+      }
+    });
+    eachOrder("invest", function (ci, o) {
+      c = s.c[ci]; k = SECTOR_IDX[o.sector];
+      if (c.s[k] >= R.SECTOR_MAX_LEVEL) return;
+      var ic = investCost(s, c, k);
+      if (ic.total > c.coin + 1e-9) { note(ev, ci, "Could not afford " + R.SECTORS[k].name + "."); return; }
+      if (boycottBlocks(s, c, year) && ic.goods[IMP] > c.g[IMP]) { note(ev, ci, "The boycott blocked the Imported Goods " + R.SECTORS[k].name + " needed."); return; }
+      var paid = ic.coin;
+      for (g = 0; g < GN; g++) {
+        var missing = ic.goods[g] - c.g[g];
+        if (missing > 0) { paid += buyUnits(s, g, missing); c.g[g] = 0; } else c.g[g] -= ic.goods[g];
+      }
+      c.coin -= paid; c.inv += Math.max(paid, ic.nominal); c.s[k]++;      // a rebuilding colony's cheaper price still builds the full level T[ci].spent += paid;
+      note(ev, ci, R.SECTORS[k].name + " grew to level " + c.s[k] + " (cost " + r2(paid) + " Coin).");
+    });
+    eachOrder("recruit", function (ci) {
+      c = s.c[ci]; var rcost = orderCoin(c, R.RECRUIT_COIN); if (c.ldr >= R.LEADER_MAX || c.coin < rcost || c.gw < R.RECRUIT_GOODWILL) return;
+      c.coin -= rcost; c.gw -= R.RECRUIT_GOODWILL; c.ldr++; addInfluence(c, R.LEADER_INFLUENCE);
+      note(ev, ci, "A new leader rises (now " + c.ldr + ").");
+    });
+    eachOrder("muster", function (ci) {
+      c = s.c[ci]; var mcost = orderCoin(c, R.MUSTER_COIN); if (c.coin < mcost) return;
+      c.coin -= mcost; c.def = Math.min(100, c.def + R.MUSTER_DEFENSE); c.sus += R.MUSTER_SUSPICION; addService(c, R.MUSTER_SERVICE);
+      note(ev, ci, "The militia musters and drills: Defense rises.");
+    });
+    eachOrder("petition", function (ci) {
+      c = s.c[ci]; c.sus = Math.max(0, c.sus + R.PETITION_SUSPICION); c.fav += R.PETITION_FAVOR; T[ci].pet++;
+      note(ev, ci, "A petition goes to the Crown: Suspicion falls.");
+    });
+    eachOrder("mission", function (ci) {
+      c = s.c[ci]; var scost = orderCoin(c, R.MISSION_COIN); if (c.coin < scost || c.ms >= R.MISSION_STEPS) return;
+      c.coin -= scost; c.ms++;
+      note(ev, ci, "Mission step " + c.ms + " of " + R.MISSION_STEPS + ": " + R.COLONIES[ci].missions[c.mi].text + ".");
+    });
+
+    // d. the economy, colony by colony
+    var stampOn = br.st === 1, hasWar = br.wa === 1;
+    order.forEach(function (ci) {
+      c = s.c[ci]; var d = R.COLONIES[ci], t = T[ci], lab = labour(c), L = Math.sqrt(c.pop);
+      var coinBefore = c.coin, conF = 0.6 + 0.4 * c.con / 100, prod = [0, 0, 0, 0, 0, 0], coinIn = 0, tradeCoin = 0, joined = called && c.pol[P_BOYCOTT] === 1;
+      t.joined = joined ? 1 : 0;
+      for (g = 0; g < GN; g++) prod[g] = d.land[g] * L * R.LAND_YIELD * conF;
+      var upkeep = 0;
+      for (k = 0; k < SN; k++) {
+        var lvl = c.s[k]; if (!lvl) continue;
+        var sec = R.SECTORS[k], cur = CURVE[lvl], ratio = 1;
+        upkeep += sec.upkeep * lvl;
+        // sectors that burn goods (shipyards burn Timber) work only as far as they have the goods
+        for (g = 0; g < GN; g++) if (sec.needs[g] > 0) {
+          var need = sec.needs[g] * cur; var have = c.g[g] + prod[g];
+          ratio = Math.min(ratio, need > 0 ? Math.min(1, have / need) : 1);
+          var use = need * ratio; var fromStock = Math.min(c.g[g], use); c.g[g] -= fromStock; prod[g] -= (use - fromStock);
+        }
+        for (g = 0; g < GN; g++) if (sec.out[g] > 0) prod[g] += sec.out[g] * cur * lab * conF * ratio;
+        var sc = sec.coin * cur * lab * conF * ratio;
+        if (k === F_TRADE) tradeCoin += sc; else coinIn += sc;
+      }
+      if (joined) tradeCoin *= 1 - R.BOYCOTT_TRADE_LOSS;
+      coinIn += tradeCoin;
+      // news card
+      if (card.region === "all" || (ci >= R.NEWS_REGIONS[card.region][0] && ci < R.NEWS_REGIONS[card.region][1])) {
+        if (card.goodMult) prod[GOOD_IDX[card.goodMult[0]]] *= card.goodMult[1];
+        if (card.coin) coinIn += card.coin;
+        if (card.con) c.con = clamp(c.con + card.con, 0, 100);
+        if (card.popPct) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 + card.popPct / 100));
+        if (card.pat) c.pat = clamp(c.pat + card.pat, 0, 100);
+      }
+      // taxes and land sales
+      coinIn += L * (R.TAX_RATE[c.pol[P_TAX]] + R.LAND_INCOME[c.pol[P_LAND]] + (c.pol[P_WEST] ? R.WEST_COIN : 0));
+      // the Crown's burdens
+      var burden = 0;
+      if (stampOn) burden += L * R.STAMP_RATE * m;
+      if (br.te && c.pol[P_STANCE] === 0) coinIn += L * R.TEA_COMPLY_COIN;
+      // Navigation Acts: the Crown's cut of enumerated goods (and rum under the Sugar Act) unless smuggled
+      var enumUnits = prod[CASH] + prod[TIMB] + prod[FURS] + (br.su ? prod[RUM] : 0);
+      var wantSmug = R.SMUGGLE_FRACTION[c.pol[P_TRADE]] * enumUnits;
+      var cust = br.cs[ci] * enumUnits;
+      var stopped = Math.min(wantSmug, cust), passed = wantSmug - stopped;
+      var rate = duty * (ci === richest ? R.DUTY_RICHEST : 1);
+      var legalShare = enumUnits > 0 ? (enumUnits - wantSmug) / enumUnits : 0;
+      var dutyUnits = enumUnits * legalShare * rate;
+      // take proportional shares out of each enumerated good
+      var enumGoods = [CASH, TIMB, FURS].concat(br.su ? [RUM] : []);
+      var passedValue = 0;
+      if (enumUnits > 0) {
+        enumGoods.forEach(function (gg) {
+          var share = prod[gg] / enumUnits;
+          prod[gg] -= share * (stopped + passed + dutyUnits);
+          passedValue += share * passed * R.GOODS[gg].basePrice;
+        });
+      }
+      coinIn += passedValue * R.SMUGGLE_PRICE;
+      t.seized = stopped; t.passed = passed; t.paid = dutyUnits; c.sm = r2(wantSmug);
+      if (wantSmug > 0) note(ev, ci, "Smuggling: " + r2(passed) + " units got through, " + r2(stopped) + " units were seized by customs.");
+      if (burden > 0) note(ev, ci, "The Stamp Act cost " + r2(burden) + " Coin.");
+      // suspended colonies pay Britain extra
+      if (c.st) { var extra = Math.max(0, coinIn) * R.SUSPENDED_TAX; burden += extra; note(ev, ci, "Charter Suspended: Britain takes " + r2(extra) + " extra Coin."); }
+      coinIn -= burden;
+      coinIn -= upkeep;
+      // eat
+      var foodNeed = c.pop * R.FOOD_NEED, eat = Math.min(foodNeed, c.g[PROV] + prod[PROV]);
+      var fromS = Math.min(c.g[PROV], eat); c.g[PROV] -= fromS; prod[PROV] -= (eat - fromS);
+      var foodShort = foodNeed - eat;
+      for (g = 0; g < GN; g++) c.g[g] += Math.max(0, prod[g]);
+      if (rebuilding(c)) { coinIn += orderCoin(c, R.RELIEF_GRANT); note(ev, ci, "Rebuilding: a relief grant of " + orderCoin(c, R.RELIEF_GRANT) + " Coin arrives and investments cost less."); }
+      c.coin += coinIn; t.income = coinIn;
+      // the market, in market order
+      if (foodShort > 1e-9) { var bc = buyUnits(s, PROV, foodShort); c.coin -= bc; foodShort = 0; }
+      var impNeed = c.pop * R.IMPORT_NEED, impShort = 0;
+      if (joined) { var useI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= useI; impShort = (impNeed - useI) / Math.max(impNeed, 1e-9); }
+      else { var haveI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= haveI; var needBuy = impNeed - haveI; if (needBuy > 0) { var cost = buyUnits(s, IMP, needBuy); c.coin -= cost * (br.tw === 1 ? 1.25 : 1); } }
+      t.short = impShort;
+      for (g = 0; g < GN; g++) {
+        var keep = g === PROV ? foodNeed * 0.7 : R.GOODS[g].keep;
+        var cap = R.GOODS[g].cap * (0.5 + R.STORAGE_PER_LABOUR * L / 20);
+        var sell = c.g[g] - keep;
+        if (sell > 0) { c.coin += sellUnits(s, g, sell); c.g[g] -= sell; }
+        if (c.g[g] > cap) c.g[g] = cap;
+      }
+      // the boycott hurts: a joiner keeps less of what it earned this year (stopping British imports hurts all trade a little)
+      if (joined && c.coin > coinBefore) c.coin -= (c.coin - coinBefore) * R.BOYCOTT_INCOME_LOSS;
+    });
+
+    // Debt grows with interest but has a floor, so a broke colony always keeps playing. A colony deep in debt
+    // cannot feed everyone well: that is hunger (0 to 1), which hurts Contentment and growth.
+    for (i = 0; i < N; i++) {
+      c = s.c[i];
+      if (c.coin < 0) c.coin *= 1 + R.DEBT_INTEREST;
+      c.coin = Math.max(R.DEBT_FLOOR, c.coin);
+      c.hg = c.coin < R.HUNGER_DEBT_START ? clamp((R.HUNGER_DEBT_START - c.coin) / R.HUNGER_DEBT_SPAN, 0, 1) : 0;
+    }
+
+    // e. appeal, migration and growth
+    var totPop = 0, meanA = 0, sumImm = 0, imm = [], newPop = [];
+    for (i = 0; i < N; i++) {
+      c = s.c[i];
+      var A = R.APPEAL_BASE + R.TAX_APPEAL[c.pol[P_TAX]] + R.LAND_APPEAL[c.pol[P_LAND]] + R.TOL_APPEAL[c.pol[P_TOL]] + (c.pol[P_WEST] ? R.WEST_APPEAL : 0) +
+        0.1 * (c.def - 30) + 0.15 * (c.con - 50) - 20 * c.hg - (c.st ? 6 : 0);
+      c.ap = A; totPop += c.pop; meanA += A * c.pop;
+    }
+    meanA /= totPop;
+    var flows = [], flowSum = 0;
+    for (i = 0; i < N; i++) { c = s.c[i]; var fl = c.pop * R.MIGRATION_RATE * (c.ap - meanA) / 10; flows.push(fl); flowSum += fl; }
+    for (i = 0; i < N; i++) { var w = s.c[i].pop * (rebuilding(s.c[i]) ? R.RELIEF_IMMIGRANTS : 1) * Math.pow(Math.max(1, s.c[i].ap - 25), R.IMMIGRANT_POWER); imm.push(w); sumImm += w; }   // newcomers go where Appeal is high, in proportion to room
+    for (i = 0; i < N; i++) {
+      c = s.c[i];
+      var growth = R.GROWTH_BASE + R.GROWTH_CONTENT * (c.con - 50) + R.SCHOOL_GROWTH * CURVE[c.s[F_SCHOOL]] - R.GROWTH_HUNGER * c.hg + (rebuilding(c) ? R.RELIEF_GROWTH : 0);
+      var np = c.pop * (1 + growth) + (flows[i] - flowSum * c.pop / totPop) + R.IMMIGRANTS * imm[i] / sumImm;
+      if (hasWar && c.def < R.WAR_DEFENSE_LINE) np *= 1 - R.WAR_POP_LOSS;
+      newPop.push(Math.max(c.p0 * R.POP_FLOOR, np));
+    }
+    for (i = 0; i < N; i++) {
+      var dp = newPop[i] - s.c[i].pop; s.c[i].pop = newPop[i];
+      note(ev, i, "People: " + r2(start[i].pop) + "k to " + r2(newPop[i]) + "k (" + (dp >= 0 ? "+" : "") + r2(dp) + "k).");
+    }
+
+    // f. meters: Patriot sentiment, Contentment, Crown Suspicion, Crown Favor, Defense
+    var avgPat = avg(s, "pat"), joinCount = 0, congressCount = 0, aidTotal = 0, petTotal = 0, dealTotal = 0;
+    for (i = 0; i < N; i++) { joinCount += T[i].joined; aidTotal += T[i].aid; petTotal += T[i].pet; dealTotal += T[i].deals; }
+    var bw = called && joinCount >= R.BOYCOTT_NEEDED;
+    var actPat = 0, actCon = 0;
+    if (br.su) { actPat += R.ACT_PATRIOT.sugar; actCon += R.ACT_CONTENT.sugar; }
+    if (stampOn) { actPat += R.ACT_PATRIOT.stamp; actCon += R.ACT_CONTENT.stamp; }
+    if (br.tw === 1) { actPat += R.ACT_PATRIOT.townshend; actCon += R.ACT_CONTENT.townshend; }
+    else if (br.tw === 2) { actPat += R.ACT_PATRIOT.townshend * 0.3; }
+    if (br.te) { actPat += R.ACT_PATRIOT.tea; actCon += R.ACT_CONTENT.tea; }
+    if (hasWar) actPat += R.ACT_PATRIOT.war;
+    var attends = [];
+    for (i = 0; i < N; i++) {
+      c = s.c[i]; var t2 = T[i], stance = c.pol[P_STANCE];
+      var congress = R.CONGRESS_YEARS.indexOf(year) >= 0 && (stance !== 0 || (c.st && c.path === 1)) && c.path !== 2;
+      attends.push(congress); if (congress) congressCount++;
+      // Patriot sentiment
+      var dpat = actPat * m + R.STANCE_PATRIOT[stance] + (t2.joined ? R.PATRIOT_BOYCOTT : 0) + c.ldr * R.LEADER_PATRIOT * 0.25 + CURVE[c.s[F_SCHOOL]] * R.SCHOOL_PATRIOT +
+        R.PATRIOT_DRIFT * (avgPat - c.pat) - R.PATRIOT_DECAY * (c.pat - R.PATRIOT_REST) - R.PATRIOT_FAVOR * c.fav + (c.st && c.path === 1 ? R.SHADOW_PATRIOT : 0) + (c.st && c.path === 2 ? R.LOYALIST_PATRIOT : 0);
+      if (year === 1774) dpat += R.COERCIVE_BACKLASH * m;
+      if (br.te && stance === 2 && year === 1773) dpat += R.TEA_DEFY_PATRIOT;
+      var troopsHere = c.sus > R.TROOPS_LINE ? 1 : 0;
+      dpat += troopsHere * 0.8;
+      c.pat = clamp(c.pat + dpat, 0, 100);
+      // Crown Suspicion and Crown Favor
+      var dsus = R.STANCE_SUSPICION[stance] + (t2.joined ? R.SUSPICION_BOYCOTT : 0) + (t2.seized * R.SUSPICION_SMUGGLE_SEIZED + t2.passed * R.SUSPICION_SMUGGLE_PASSED) / labour(c) + R.COLONIES[i].crownWatch + (c.pol[P_WEST] ? R.WEST_SUSPICION : 0) +
+        (br.te && year === 1773 && stance === 2 ? R.TEA_DEFY_SUSPICION : 0) + (c.st && c.path === 2 ? R.LOYALIST_SUSPICION : 0);
+      c.sus = clamp(c.sus * R.SUSPICION_KEEP + dsus, 0, 100);
+      var dfav = R.STANCE_FAVOR[stance] + (t2.paid > 0 ? 0.5 : 0) + (called && !t2.joined ? 1 : 0) + (br.te && year === 1773 && stance === 0 ? R.TEA_COMPLY_FAVOR : 0) + (c.st && c.path === 2 ? R.LOYALIST_FAVOR : 0);
+      c.fav = clamp(c.fav * R.FAVOR_KEEP + dfav, 0, 100);
+      // Contentment
+      var match = stance === 2 ? (c.pat >= 55 ? 1 : c.pat < 30 ? -1 : 0) : stance === 0 ? (c.pat < 30 ? 1 : c.pat >= 55 ? -1 : 0) : 0;
+      var target = R.CONTENT_TARGET + R.TAX_CONTENT[c.pol[P_TAX]] + match * R.STANCE_CONTENT_MATCH - R.CONTENT_HUNGER * c.hg - R.CONTENT_IMPORT_SHORT * t2.short -
+        actCon * m - R.CONTENT_FAVOR * c.fav - troopsHere * R.CONTENT_TROOPS - (c.pol[P_TOL] === 0 ? R.TOL_FRICTION * R.COLONIES[i].faithTight : 0) - (c.st ? 4 : 0) +
+        (c.pol[P_LAND] === 0 ? 2 : 0);
+      if (hasWar && c.def < R.WAR_DEFENSE_LINE) target -= R.WAR_CONTENT_LOSS;
+      c.con = clamp(c.con + (target - c.con) * R.CONTENT_SPEED, 0, 100);
+      // Defense
+      c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] - (c.pol[P_WEST] ? R.WEST_DEFENSE : 0), 0, 100);
+      // Legacy from boycott and congress
+      if (t2.joined) { addService(c, R.BOYCOTT_SERVICE); c.gw += R.BOYCOTT_GOODWILL; c.ys++; note(ev, i, "You joined the boycott (" + joinCount + " of " + N + " joined)."); }
+      if (congress) { addService(c, R.CONGRESS_SERVICE); addInfluence(c, R.CONGRESS_INFLUENCE); c.cn++; }
+    }
+    if (called) {
+      br.bj = []; for (i = 0; i < N; i++) br.bj.push(T[i].joined);
+      br.jl = joinCount;
+      if (bw) br.bw.push(year);
+      else pwChange += R.RESOLVE_FAILED_BOYCOTT;
+      if (bw) for (i = 0; i < N; i++) if (!T[i].joined) { s.c[i].gw = Math.max(0, s.c[i].gw + R.FREE_RIDER_GOODWILL); note(ev, i, "Free-rider: the boycott worked without you. Goodwill falls."); }
+    }
+    br.np = petTotal;
+    if (R.CONGRESS_YEARS.indexOf(year) >= 0) {
+      var host = -1, hv = -1e9;
+      // the host is the attendee with the most Influence among those who have hosted the fewest times (so hosting rotates)
+      for (i = 0; i < N; i++) if (attends[i]) {
+        if (host < 0 || s.c[i].hs < s.c[host].hs || (s.c[i].hs === s.c[host].hs && s.c[i].inf > hv)) { hv = s.c[i].inf; host = i; }
+      }
+      if (host >= 0) { s.c[host].hs++; addInfluence(s.c[host], R.CONGRESS_HOST_INFLUENCE); note(ev, host, "You hosted the Congress."); }
+    }
+
+    // g. Unity, Britain, Charter Suspended, cleanup
+    var un = s.un * R.UNITY_KEEP;
+    if (called) un += R.UNITY_BOYCOTT * joinCount / N;
+    if (R.CONGRESS_YEARS.indexOf(year) >= 0) un += R.CONGRESS_UNITY * congressCount / N;
+    for (i = 0; i < N; i++) un += T[i].aid * R.AID_UNITY;
+    un += petTotal * R.PETITION_UNITY + dealTotal * R.DEAL_UNITY * 0.5;
+    un += R.UNITY_PEER * (avgPat - 30);
+    if (year === 1774) un += R.UNITY_COERCIVE;
+    if (called && bw) { var fr = N - joinCount; un -= fr * R.FREE_RIDER_UNITY * 0.3; }
+    un += cardUnity;
+    s.un = clamp(un, 0, 100);
+
+    // Britain's troops go where the trouble is; its resolve moves with the year's events
+    var troublemakers = 0; for (i = 0; i < N; i++) if (s.c[i].sus > R.TROOPS_LINE) troublemakers++;
+    br.tp += R.TROOPS_PER_YEAR + troublemakers * R.TROOPS_STEP + (year === 1774 ? R.COERCIVE_TROOPS : 0);
+    br.pw = clamp(br.pw + pwChange, 0, 100);
+    // customs follow the money
+    for (i = 0; i < N; i++) {
+      var sm = s.c[i].sm;
+      var share = R.CUSTOMS_BASE + R.CUSTOMS_SUSPICION * s.c[i].sus + (br.tw === 1 ? R.CUSTOMS_TOWNSHEND : br.tw === 2 ? R.CUSTOMS_TOWNSHEND * 0.4 : 0) + (sm > 0 ? R.CUSTOMS_SMUGGLED * Math.min(1, sm / Math.max(1, sm + 6)) : 0);
+      br.cs[i] = clamp(share, 0, R.CUSTOMS_MAX);
+    }
+    // Coercive Acts 1774: the most suspected colony loses its charter (ties go north to south)
+    if (year === 1774) {
+      var tgt = -1, tv = -1;
+      for (i = 0; i < N; i++) if (!s.c[i].st && s.c[i].sus > tv) { tv = s.c[i].sus; tgt = i; }
+      if (tgt >= 0) { s.c[tgt].st = 1; note(ev, tgt, "CHARTER SUSPENDED. Britain takes over your government. Choose a comeback path: Shadow Assembly or Loyalist Turn."); for (i = 0; i < N; i++) if (i !== tgt) note(ev, i, R.COLONIES[tgt].name + "'s charter is suspended. Sympathy Aid can help."); }
+    }
+    for (i = 0; i < N; i++) if (s.c[i].st === 2) s.c[i].st = 1;
+    // prices drift back toward their start
+    for (g = 0; g < GN; g++) {
+      var diff = R.PRICE_START_STEP - s.pr[g];
+      s.pr[g] = Math.abs(diff) <= R.PRICE_REFILL ? R.PRICE_START_STEP : s.pr[g] + (diff > 0 ? R.PRICE_REFILL : -R.PRICE_REFILL);
+    }
+    // end-of-year report and rounding (keeps the state small and identical everywhere)
+    for (i = 0; i < N; i++) {
+      c = s.c[i];
+      note(ev, i, "Coin: " + r2(start[i].coin) + " to " + r2(c.coin) + " (" + (c.coin - start[i].coin >= 0 ? "+" : "") + r2(c.coin - start[i].coin) + ").");
+      var shift = [];
+      if (Math.abs(c.pat - start[i].pat) >= 3) shift.push("Patriot feeling " + (c.pat > start[i].pat ? "rose" : "fell"));
+      if (Math.abs(c.sus - start[i].sus) >= 5) shift.push("Crown Suspicion " + (c.sus > start[i].sus ? "rose" : "fell"));
+      if (Math.abs(c.con - start[i].con) >= 4) shift.push("Contentment " + (c.con > start[i].con ? "rose" : "fell"));
+      if (shift.length) note(ev, i, shift.join("; ") + ".");
+      ["pop", "coin", "gw", "pat", "con", "def", "sus", "fav", "svc", "inf", "inv", "ap", "hg", "sm"].forEach(function (key) { c[key] = r2(c[key]); });
+      for (g = 0; g < GN; g++) c.g[g] = r2(c.g[g]);
+    }
+    s.un = r2(s.un); br.tp = r2(br.tp); br.pw = r2(br.pw);
+    for (i = 0; i < N; i++) br.cs[i] = r2(br.cs[i]);
+    for (g = 0; g < GN; g++) s.pr[g] = r2(s.pr[g]);
+    s.year = year + 1;
+    return { state: s, events: ev };
+  }
+
+  function giveRepealCredit(s, ev, boycottYear) {
+    // everyone who joined the boycott that worked earns Service and Influence
+    for (var i = 0; i < N; i++) {
+      var c = s.c[i];
+      if (c.ys > 0 && s.br.bj[i] === 1) { addService(c, R.BOYCOTT_REPEAL_SERVICE); addInfluence(c, R.BOYCOTT_REPEAL_INFLUENCE); note(ev, i, "Your boycott helped force the repeal: Service and Influence rise."); }
+    }
+  }
+
+  // ==========================================================================================================
+  // 7. THE VOTE, THE ENDINGS AND THE FINAL RANKING
+  // ==========================================================================================================
+  // finalVote: roll call north to south. Humans pass their vote; computers vote by personality and feeling.
+  function finalVote(state, humanVotes) {
+    var t = tally(state, humanVotes);
+    var s = clone(state);
+    s.res = { e: t.ending, y: t.yes, u: r2(t.unity), d: r2(t.defense), b: r2(t.britain), v: t.votes.map(function (x) { return x[0]; }).join("") };
+    var votes = {}; for (var i = 0; i < N; i++) votes[R.COLONIES[i].id] = t.votes[i];
+    return { state: s, votes: votes, yes: t.yes, unity: r2(t.unity), defense: r2(t.defense), britain: r2(t.britain), strength: r2(t.strength),
+      ending: t.ending, endingName: R.ENDINGS[t.ending].name };
+  }
+
+  function legacyOf(s, i, ending) {
+    var c = s.c[i], L = R.LEGACY, E = R.ENDINGS[ending];
+    var wealth = L.wealthPts * Math.pow(Math.max(0, wealthValue(c)) / c.w0, L.wealthExponent) + L.absoluteWealth * Math.max(0, wealthValue(c));
+    var people = L.peoplePts * Math.pow(c.pop / c.p0, L.popExponent) + L.schoolPts * CURVE[c.s[F_SCHOOL]];
+    var service = c.svc, influence = c.inf + L.goodwillInfluence * c.gw + L.schoolInfluence * CURVE[c.s[F_SCHOOL]];
+    var mission = c.ms * R.MISSION_STEP_POINTS + (missionOK(s, i) ? R.MISSION_POINTS : 0);
+    var favor = 0;
+    if (E.favor) favor = L.favorPts * c.fav * E.favor;
+    if (c.st && c.path === 2) favor = Math.max(favor, Math.min(R.COMEBACK_CAP, R.LOYALIST_FAVOR_MULT) * L.favorPts * c.fav);
+    var defenseBonus = E.defenseBonus ? L.defenseBonusPts * c.def : 0;
+    var total = wealth * E.mult.wealth + people * E.mult.people + service * E.mult.service + influence * E.mult.influence + mission * E.mult.mission + favor + defenseBonus;
+    return { wealth: r2(wealth), people: r2(people), service: r2(service), influence: r2(influence), mission: r2(mission), favor: r2(favor), defenseBonus: r2(defenseBonus), total: r2(total) };
+  }
+
+  // Ranking 1 to 13. Ties: fewer towns first, then smaller population, then lower Legacy, then map order (north to south).
+  function finalScores(state) {
+    var s = state.res ? state : finalVote(state, null).state;
+    var ending = s.res.e, rows = [];
+    for (var i = 0; i < N; i++) {
+      var lg = legacyOf(s, i, ending);
+      rows.push({ id: R.COLONIES[i].id, name: R.COLONIES[i].name, index: i, human: isHuman(s, R.COLONIES[i].id), towns: towns(s.c[i]), pop: s.c[i].pop,
+        wealth: lg.wealth, people: lg.people, service: lg.service, influence: lg.influence, mission: lg.mission, favor: lg.favor, defenseBonus: lg.defenseBonus, total: lg.total });
+    }
+    rows.sort(function (a, b) {
+      return (b.total - a.total) || (a.towns - b.towns) || (a.pop - b.pop) || (a.index - b.index);
+    });
+    rows.forEach(function (r, n) { r.rank = n + 1; });
+    return { ending: ending, endingName: R.ENDINGS[ending].name, yes: s.res.y, unity: s.res.u, defense: s.res.d, britain: s.res.b, scores: rows };
+  }
+
+  // A compact string for saving or sending. Everything in the state is already rounded to 2 decimals.
+  function snapshot(state) { return JSON.stringify(state); }
+  function restore(text) { return JSON.parse(text); }
+
+  return {
+    rules: R,
+    newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
+    validateOrders: validateOrders, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore,
+    ids: R.COLONIES.map(function (c) { return c.id; }), slotsFor: slotsFor, towns: towns, wealthValue: wealthValue
+  };
+})();

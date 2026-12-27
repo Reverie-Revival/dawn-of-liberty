@@ -1,0 +1,118 @@
+/* DAWN OF LIBERTY: gold-and-ink chrome around the map. The map itself is painted on the canvas. */
+:root {
+  --ink: #17202b; --ink2: #222e3b; --gold: #c9a24b; --gold2: #8a6a2e; --paper: #f3e6c4; --paper2: #d9c999;
+  --serif: "Baskerville", "Hoefler Text", "Georgia", serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #1d4a58; overflow: hidden; font-family: var(--serif); color: var(--paper); }
+canvas#map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+canvas#map:active { cursor: grabbing; }
+[hidden] { display: none !important; }
+
+/* Shared look for panels and buttons */
+button { font-family: var(--serif); cursor: pointer; }
+#topbar button, #panel button, #zoomBtns button, #title .card, .jumpwrap button {
+  background: linear-gradient(#26323f, #1a2430); color: var(--paper); border: 1px solid var(--gold);
+  border-radius: 5px; padding: 7px 12px; font-size: 14px; letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.4);
+}
+#topbar button:hover, #panel button:hover, #zoomBtns button:hover, #title .card:hover, .jumpwrap button:hover { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; }
+#topbar button.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
+#topbar button:focus-visible, #panel button:focus-visible, #zoomBtns button:focus-visible, #title .card:focus-visible { outline: 2px solid #fff3c4; outline-offset: 2px; }
+
+/* Top bar */
+#topbar {
+  position: fixed; top: 0; left: 0; right: 0; height: 54px; padding: 6px 12px; display: flex; align-items: center; gap: 10px; z-index: 5;
+  background: linear-gradient(rgba(23,32,43,0.96), rgba(23,32,43,0.9)); border-bottom: 2px solid var(--gold);
+  box-shadow: 0 3px 12px rgba(0,0,0,0.45), inset 0 -1px 0 rgba(0,0,0,0.5);
+}
+#topbar .spacer { flex: 1; }
+.chip { display: flex; align-items: center; gap: 8px; padding: 3px 12px; border: 1px solid var(--gold2); border-radius: 5px; background: rgba(0,0,0,0.25); line-height: 1.05; }
+.chip small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--paper2); opacity: 0.8; }
+.chip b { font-size: 17px; color: #fff1c4; }
+.chip.year b { font-size: 22px; letter-spacing: 0.04em; }
+.dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--gold); background: #888; flex: none; box-shadow: 0 0 6px rgba(255,214,110,0.6); }
+.zoomgroup { display: flex; gap: 0; margin-left: 6px; }
+.zoomgroup button { border-radius: 0; margin-left: -1px; }
+.zoomgroup button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.zoomgroup button:last-child { border-radius: 0 5px 5px 0; }
+.jumpwrap { position: relative; }
+#jumpList {
+  position: absolute; right: 0; top: 40px; width: 230px; max-height: 70vh; overflow-y: auto; padding: 6px; z-index: 9;
+  background: rgba(23,32,43,0.97); border: 1px solid var(--gold); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+}
+#jumpList button { display: flex; width: 100%; align-items: center; gap: 9px; margin: 2px 0; text-align: left; }
+#jumpList .sw { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--gold); flex: none; }
+
+/* Side panel */
+#panel {
+  position: fixed; top: 66px; right: 12px; width: 318px; max-height: calc(100vh - 150px); overflow-y: auto; padding: 16px 18px 16px; z-index: 4;
+  background: linear-gradient(rgba(30,42,56,0.96), rgba(20,28,38,0.97)); border: 1px solid var(--gold); border-radius: 8px;
+  box-shadow: 0 8px 26px rgba(0,0,0,0.5), inset 0 0 0 4px rgba(23,32,43,1), inset 0 0 0 5px rgba(201,162,75,0.55);
+}
+#panelClose { position: absolute; top: 10px; right: 12px; width: 30px; height: 30px; padding: 0 !important; font-size: 20px !important; line-height: 1; }
+#panel h3 { margin: 0 34px 2px 0; font-size: 22px; color: #fff1c4; letter-spacing: 0.02em; }
+#panel .sub { margin: 0 0 10px; font-style: italic; color: var(--paper2); font-size: 13px; }
+#panel dl { margin: 10px 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
+#panel dt { color: var(--gold); font-variant: small-caps; letter-spacing: 0.08em; }
+#panel dd { margin: 0; }
+#panel .dyk { margin: 12px 0; padding: 9px 11px; border-left: 3px solid var(--gold); background: rgba(0,0,0,0.25); font-size: 14px; line-height: 1.4; }
+#panel .dyk b { display: block; color: var(--gold); font-variant: small-caps; letter-spacing: 0.08em; margin-bottom: 2px; }
+#panel .townlist { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 10px; }
+#panel .townlist button { padding: 3px 8px; font-size: 12.5px; }
+#panel .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#panel .swatch { display: inline-block; width: 13px; height: 13px; border-radius: 50%; border: 1px solid var(--gold); vertical-align: -1px; margin-right: 6px; }
+#panel .fine { font-size: 11.5px; color: var(--paper2); opacity: 0.85; margin-top: 10px; }
+
+/* Floating zoom buttons (handy on touch screens) */
+#zoomBtns { position: fixed; right: 14px; bottom: 44px; display: flex; flex-direction: column; gap: 6px; z-index: 3; }
+#zoomBtns button { width: 40px; height: 40px; padding: 0; font-size: 22px; line-height: 1; }
+
+/* Title screen */
+#title {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 44vw); padding: 22px 22px 14px; display: flex; flex-direction: column; z-index: 6; text-align: center;
+  background: linear-gradient(90deg, rgba(23,32,43,0), rgba(23,32,43,0.86) 14%, rgba(20,28,38,0.96));
+}
+#title h1 { margin: 6px 0 0; font-size: clamp(28px, 5.4vh, 44px); letter-spacing: 0.16em; padding-left: 0.16em; color: #fff1c4; text-shadow: 0 2px 0 #7a5a1f, 0 4px 14px rgba(0,0,0,0.6); font-weight: 400; text-transform: uppercase; }
+#title h2 { margin: 2px 0 2px; font-size: clamp(15px, 2.6vh, 21px); font-style: italic; font-weight: 400; color: var(--gold); letter-spacing: 0.1em; }
+#title .tagline { margin: 0 0 8px; font-size: 13px; font-style: italic; letter-spacing: 0.18em; color: var(--paper2); opacity: 0.85; }#title .intro { margin: 0 0 10px; font-size: 14.5px; line-height: 1.4; color: var(--paper2); }
+#cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; align-content: start; padding: 2px 4px 6px 2px; }
+#title .card { display: flex; align-items: center; gap: 9px; text-align: left; padding: 8px 10px; border-radius: 6px; }
+#title .card .sw { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--gold); flex: none; }
+#title .card b { display: block; font-size: 15px; line-height: 1.1; }
+#title .card small { display: block; font-size: 11.5px; opacity: 0.75; line-height: 1.2; }
+#title .card.last { box-shadow: 0 0 0 2px #fff1c4, 0 0 12px rgba(255,214,110,0.7); }
+#title .note { margin: 8px 0 0; font-size: 12px; color: var(--paper2); opacity: 0.8; font-style: italic; }
+body:not([data-state="title"]) #title { display: none; }
+
+.help { position: fixed; left: 14px; bottom: 10px; margin: 0; z-index: 2; font-size: 12px; font-style: italic; color: #f6ecce; text-shadow: 0 1px 3px rgba(0,0,0,0.8), 0 0 8px rgba(0,0,0,0.6); }
+.help a { color: #ffe08a; }
+
+/* Smaller screens: iPad portrait, phones sideways */
+@media (max-width: 1000px) {
+  #topbar { gap: 6px; padding: 6px 8px; }
+  #topbar button { padding: 6px 8px; font-size: 13px; }
+  .chip { padding: 3px 8px; } .chip b { font-size: 15px; } .chip.year b { font-size: 18px; }
+}
+@media (max-width: 820px) {
+  .chip small { display: none; }
+  #btnGrow { font-size: 12px; padding: 6px 7px; }
+  #title { width: min(400px, 52vw); }
+}
+@media (max-height: 520px) {
+  #topbar { height: 46px; } .chip { padding: 1px 8px; } .chip small { display: none; }
+  #panel { top: 54px; width: 270px; max-height: calc(100vh - 80px); padding: 10px 14px; }
+  #panel h3 { font-size: 18px; }
+  #title { padding: 8px 12px 6px; width: min(440px, 50vw); }
+  #title h1 { font-size: 30px; letter-spacing: 0.2em; margin: 0; } #title h2 { font-size: 13px; margin: 0 0 4px; } #title .intro { font-size: 12.5px; margin-bottom: 5px; }
+  #title .card { padding: 4px 8px; } #title .card .sw { width: 16px; height: 16px; } #title .card small { display: none; } #title .card b { font-size: 13px; }
+  #title .note { display: none; }
+  .help { font-size: 10.5px; bottom: 4px; }
+  #zoomBtns { bottom: 26px; right: 8px; } #zoomBtns button { width: 34px; height: 34px; }
+}
+@media (max-width: 560px) { #title { width: 62vw; } #cards { grid-template-columns: 1fr; } }
+
+/* Small name tag that follows the mouse over towns, colonies and buildings */
+#tip { position: fixed; z-index: 8; pointer-events: none; padding: 4px 9px; font-size: 13px; color: #fff1c4; background: rgba(23,32,43,0.94); border: 1px solid var(--gold); border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.5); white-space: nowrap; }
+
+#panel .fogcard { margin: 10px 0; padding: 10px 12px; font-style: italic; font-size: 14px; line-height: 1.4; color: #3a2a14; background: linear-gradient(#efe3bd, #e0d0a0); border: 1px solid #8a6a2e; border-radius: 4px; box-shadow: inset 0 0 12px rgba(120,90,40,0.25); }

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dawn of Liberty: The Thirteen Colonies</title>
+  <!-- Home-screen app: icon, name and full-screen settings for "Add to Home Screen" on iPads and phones -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Dawn of Liberty">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0b1830">
+  <link rel="stylesheet" href="style.css?v=aa45e0d4">
+  <script src="shared/app-update.js?v=7907ccd7"></script>
+</head>
+<body data-state="title">
+  <!-- The whole map is drawn on this canvas (map.js). Everything else is the gold-and-ink control chrome. -->
+  <canvas id="map" aria-label="Map of the thirteen colonies in 1763"></canvas>
+
+  <header id="topbar" hidden>
+    <div class="chip year"><small>Year</small><b id="yearLabel">1763</b></div>
+    <div class="chip badge"><i id="colonyDot" class="dot"></i><span><small>Your colony</small><b id="colonyName"></b></span></div>
+    <nav class="zoomgroup" aria-label="Zoom level">
+      <button data-level="1">The Colonies</button>
+      <button data-level="2">Colony</button>
+      <button data-level="3">Town</button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="jumpwrap">
+      <button id="btnJump" aria-haspopup="true">Colonies &#9662;</button>
+      <div id="jumpList" hidden></div>
+    </div>
+    <button id="btnFog" title="Test switch: hide what you have not seen (your colony seen, neighbours rumoured, the rest only known)">Fog of war: OFF</button>
+    <button id="btnGrow" title="Test button: every town in your colony grows about 8 percent and the year moves on">Grow one year (test)</button>
+  </header>
+
+  <aside id="panel" hidden>
+    <button id="panelClose" aria-label="Close">&times;</button>
+    <div id="panelBody"></div>
+  </aside>
+
+  <div id="zoomBtns" hidden>
+    <button id="zoomIn" aria-label="Zoom in">+</button>
+    <button id="zoomOut" aria-label="Zoom out">&minus;</button>
+  </div>
+
+  <section id="title">
+    <h1>Dawn of Liberty</h1>
+    <h2>The Thirteen Colonies</h2>
+    <p class="tagline">The Road to 1776</p>
+    <p class="intro">It is 1763. Pick one of the thirteen colonies and the map will fly you there.</p>
+    <div id="cards"></div>
+    <p class="note">Early preview: the map and growing towns. The game itself is still being built.</p>
+  </section>
+
+  <div id="tip" hidden></div>
+
+  <p class="help">Drag to move &middot; scroll or pinch to zoom &middot; double-click or double-tap to zoom in &middot; keys + &minus; 1 2 3 &middot; Esc zooms out &middot; Dawn of Liberty &middot; Map data: Made with <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a></p>
+
+  <script src="shared/game-kit.js?v=93293bed"></script>
+  <script src="src/data.js?v=ee3705dc"></script>
+  <script src="src/ne-geo.js?v=59a4bce3"></script>
+  <script src="src/geo.js?v=1c57d1d2"></script>
+  <script src="src/town.js?v=7ab194c7"></script>
+  <script src="src/map.js?v=034eafe6"></script>
+  <script src="src/game.js?v=ddaaad73"></script>
+</body>
+</html>

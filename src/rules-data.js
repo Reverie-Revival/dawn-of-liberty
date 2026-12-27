@@ -1,0 +1,426 @@
+// DAWN OF LIBERTY: RULES DATA. Every number the rules use lives in this one file, so tuning the game after a robot run or a
+// playtest is a one-number change. sim.js reads this table and never invents a number of its own.
+//
+// Plain script (no modules): it makes one global, `DolRules`, which works in a browser page and in the
+// terminal test (macOS jsc).
+//
+// HISTORY NOTE: every historical figure, date and number below is "approximate, verify". They are first guesses to make
+// the game feel right, and have not been checked against sources yet (see design doc, section 23).
+//
+// How to read the numbers:
+//   Coin is money. Goodwill is trust earned by helping and keeping deals. Goods come in six kinds.
+//   Population is in thousands of people. Meters (Patriot sentiment, Contentment, Defense, Crown Suspicion,
+//   Crown Favor) run roughly 0 to 100.
+var DolRules = (function () {
+  "use strict";
+  var R = {};
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 1. THE CALENDAR
+  // ---------------------------------------------------------------------------------------------------------
+  R.YEAR_START = 1763;      // the first year anyone plays
+  R.YEAR_END = 1775;        // the last year that is played out; the vote is held in 1776
+  R.VOTE_YEAR = 1776;
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 2. GOODS, PRICE TRACKS AND THE WEST INDIES
+  // ---------------------------------------------------------------------------------------------------------
+  // Six kinds of goods, always in this order. basePrice is the middle price in Coin per unit.
+  // "enumerated" goods must be shipped through Britain (the Navigation Acts, approximate, verify):
+  // that is where the Crown takes its cut unless the goods are smuggled.
+  R.GOODS = [
+    { id: "provisions", name: "Provisions", basePrice: 2.0, enumerated: 0, keep: 0, cap: 40 },
+    { id: "cash",       name: "Cash Crops", basePrice: 5.0, enumerated: 1, keep: 0, cap: 40 },
+    { id: "timber",     name: "Timber and Naval Stores", basePrice: 3.0, enumerated: 1, keep: 6, cap: 40 },
+    { id: "furs",       name: "Furs", basePrice: 6.0, enumerated: 1, keep: 0, cap: 30 },
+    { id: "rum",        name: "Rum and Molasses", basePrice: 4.0, enumerated: 0, keep: 4, cap: 30 },
+    { id: "imports",    name: "Imported Goods", basePrice: 5.0, enumerated: 0, keep: 4, cap: 30 }
+  ];
+  // Power-Grid-style fixed price ladder shared by all thirteen colonies: eight steps, each a share of basePrice.
+  // Buying moves a good's price UP the ladder, selling moves it DOWN; every year it drifts back toward the start.
+  R.PRICE_STEPS = [0.45, 0.6, 0.75, 0.9, 1.05, 1.25, 1.5, 1.8];
+  R.PRICE_START_STEP = 3;          // every good starts at this rung
+  R.UNITS_PER_STEP = 40;           // units bought or sold (by everyone) to move one rung
+  R.PRICE_REFILL = 1.5;            // rungs the price drifts back toward its start each year
+  R.BUY_MARKUP = 1.1;              // buying costs 10% more than the posted price (the merchant's cut)
+  // The West Indies always buy or sell anything at a fixed, worse price, so nobody can corner a good.
+  R.WEST_INDIES_SELL = 0.4;        // you sell there for 40% of basePrice
+  R.WEST_INDIES_BUY = 1.7;         // you buy there for 170% of basePrice
+  R.STORAGE_PER_LABOUR = 1.5;      // storage cap = good's cap x (0.5 + this x sqrt(pop)/20), stops hoarding
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 3. SECTORS (the nine things a colony can build up)
+  // ---------------------------------------------------------------------------------------------------------
+  // out: units of each good per level [provisions, cash, timber, furs, rum, imports]; coin: Coin per level.
+  // upkeep: Coin per level each year. cost: Coin for the next level = coin x (1 + COST_GROWTH x level).
+  // goods: goods needed for the next level (also scaled up with level). Missing goods are bought at market price.
+  // needs: goods used up each year to keep the sector running (a shipyard burns Timber).
+  R.SECTOR_MAX_LEVEL = 5;
+  R.DIMINISHING = 0.8;             // each extra level adds 80% of the one before (diminishing returns)
+  R.COST_SCALE = 1.8;              // one knob that makes every investment dearer or cheaper
+  R.COST_GROWTH = 0.55;
+  R.SECTORS = [
+    { id: "farms",       name: "Farms",                 out: [3.0, 0, 0, 0, 0, 0], coin: 0.0, upkeep: 0.4, cost: 7,  goods: [0, 0, 0, 0, 0, 0], needs: [0, 0, 0, 0, 0, 0] },
+    { id: "plantations", name: "Plantations",           out: [0, 3.0, 0, 0, 0, 0], coin: 0.0, upkeep: 0.5, cost: 12, goods: [0, 0, 0, 0, 0, 0], needs: [0, 0, 0, 0, 0, 0] },
+    { id: "fisheries",   name: "Fisheries",             out: [1.5, 0, 0, 0, 0, 0], coin: 1.2, upkeep: 0.4, cost: 8,  goods: [0, 0, 1, 0, 0, 0], needs: [0, 0, 0, 0, 0, 0] },
+    { id: "lumber",      name: "Lumber",                out: [0, 0, 3.0, 0, 0, 0], coin: 0.0, upkeep: 0.3, cost: 7,  goods: [0, 0, 0, 0, 0, 0], needs: [0, 0, 0, 0, 0, 0] },
+    { id: "shipyards",   name: "Shipyards",             out: [0, 0, 0, 0, 0, 0],   coin: 3.4, upkeep: 0.7, cost: 11, goods: [0, 0, 4, 0, 0, 0], needs: [0, 0, 1.5, 0, 0, 0] },
+    { id: "mills",       name: "Mills and Distilleries", out: [0, 0, 0, 0, 2.5, 0], coin: 0.6, upkeep: 0.5, cost: 9,  goods: [0, 0, 0, 0, 4, 0], needs: [0, 0, 0, 0, 0, 0] },
+    { id: "trading",     name: "Trading Houses",        out: [0, 0, 0, 0, 0, 1.0], coin: 2.6, upkeep: 0.4, cost: 10, goods: [0, 0, 0, 0, 0, 2], needs: [0, 0, 0, 0, 0, 0] },
+    { id: "schools",     name: "Schools and Press",     out: [0, 0, 0, 0, 0, 0],   coin: 0.0, upkeep: 0.4, cost: 8,  goods: [0, 0, 0, 0, 0, 3], needs: [0, 0, 0, 0, 0, 0] },
+    { id: "militia",     name: "Militia",               out: [0, 0, 0, 0, 0, 0],   coin: 0.0, upkeep: 0.8, cost: 8,  goods: [0, 0, 0, 0, 0, 1], needs: [0, 0, 0, 0, 0, 0] }
+  ];
+  R.LAND_YIELD = 0.12;             // units a colony's land makes = strength x sqrt(pop) x this
+  R.LABOUR_MIN = 0.3;              // sector output scales with sqrt(pop)/10, kept between these two numbers
+  R.LABOUR_MAX = 2.2;
+  R.SCHOOL_GROWTH = 0.0025;        // extra yearly population growth per curve-level of Schools and Press
+  R.SCHOOL_PATRIOT = 0.3;         // Patriot sentiment each curve-level of Schools adds per year (printed pamphlets)
+  R.MILITIA_DEFENSE = 2.0;         // Defense a curve-level of Militia adds per year
+  R.DEFENSE_KEEP = 0.9;            // Defense fades to 90% each year without drill
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 4. POLICIES (free to set, last all year)
+  // ---------------------------------------------------------------------------------------------------------
+  R.POLICY_KEYS = ["tax", "land", "tol", "stance", "west", "trade", "boycott"];
+  R.POLICY_NAMES = {
+    tax: ["low", "normal", "high"],
+    land: ["cheap", "normal", "strict"],
+    tol: ["open", "main"],                       // tolerance: open to other faiths, or only the main faith
+    stance: ["comply", "petition", "defy"],      // how the colony answers Britain
+    west: ["honour", "push"],                    // honour the Proclamation Line, or push west
+    trade: ["legal", "smuggleLittle", "smuggleLot"],
+    boycott: ["no", "join"]
+  };
+  R.POLICY_DEFAULT = { tax: 1, land: 1, tol: 1, stance: 1, west: 0, trade: 0, boycott: 0 };
+  // Effects, in the same order as the names above.
+  R.TAX_RATE = [0.1, 0.6, 1.05];                  // Coin per "labour unit" (square root of the population in thousands)
+  R.TAX_CONTENT = [4, 0, -9];                      // Contentment target change
+  R.TAX_APPEAL = [7, 0, -7];
+  R.LAND_INCOME = [0.0, 0.4, 0.7];                // Coin per labour unit from selling land
+  R.LAND_APPEAL = [8, 0, -5];
+  R.TOL_APPEAL = [5, 0];
+  R.TOL_FRICTION = 1.6;                            // open tolerance costs Contentment x the colony's faith tightness
+  R.STANCE_SUSPICION = [-2, 0.5, 4.5];             // Crown Suspicion added each year
+  R.STANCE_FAVOR = [3, 0.5, -1];                   // Crown Favor added each year
+  R.STANCE_PATRIOT = [-1.2, 0, 1];               // Patriot sentiment added each year
+  R.STANCE_CONTENT_MATCH = 4;                      // Contentment +/-: policy matches (or fights) what the people feel
+  R.WEST_APPEAL = 6;
+  R.WEST_SUSPICION = 3;
+  R.WEST_DEFENSE = 3;                              // frontier raids: Defense lost each year pushing west
+  R.WEST_COIN = 0.15;                              // Coin per labour unit from frontier land sold
+  R.SMUGGLE_FRACTION = [0, 0.25, 0.6];             // share of enumerated goods a colony tries to smuggle
+  R.APPEAL_BASE = 50;
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 5. ORDERS
+  // ---------------------------------------------------------------------------------------------------------
+  R.ORDERS_BASE = 4;               // orders a year
+  R.ORDERS_MAX = 6;
+  R.ORDERS_GROWTH_BONUS = 1.25;    // +1 order when the colony's population is this many times what it started with
+  R.ORDERS_INFLUENCE_BONUS = 10;   // +1 order at this much Influence
+  R.ORDERS_MIN = 2;                // never fewer than this (Charter Suspended and Shadow Assembly cost orders)
+  R.MISSION_SLOT = 1;              // a Mission step is always an EXTRA order
+  R.AID_AMOUNTS = [5, 10, 15, 20]; // Coin sizes allowed for aid
+  R.AID_MAX_PER_YEAR = 2;
+  R.DEAL_MAX_UNITS = 10;
+  R.DEAL_MAX_PER_YEAR = 2;
+  R.AID_SERVICE = 0.05;             // Service per Coin sent to the common cause
+  R.AID_UNITY = 0.04;              // Unity per Coin sent
+  R.SYMPATHY_SERVICE = 0.1;       // Service per Coin of Sympathy Aid (better than common aid)
+  R.SYMPATHY_CAP = 20;             // a suspended colony can use at most this much Sympathy Aid a year (no windfalls)
+  R.SYMPATHY_EFFECT = 0.8;         // the suspended colony gets 80% of the Coin
+  R.RECRUIT_COIN = 8;
+  R.RECRUIT_GOODWILL = 1;
+  R.LEADER_MAX = 4;
+  R.LEADER_INFLUENCE = 1.6;        // Influence earned per leader
+  R.LEADER_PATRIOT = 1.2;          // Patriot sentiment per leader each year
+  R.MUSTER_COIN = 6;
+  R.MUSTER_DEFENSE = 7;
+  R.MUSTER_SUSPICION = 1;
+  R.MUSTER_SERVICE = 0.3;
+  R.PETITION_SUSPICION = -4;
+  R.PETITION_FAVOR = 1;
+  R.PETITION_UNITY = 0.3;
+  R.DEAL_GOODWILL = 1;
+  R.DEAL_UNITY = 0.35;
+  R.DEAL_INFLUENCE = 0.4;
+  R.MISSION_COIN = 5;
+  R.MISSION_STEPS = 4;             // steps to finish a Mission
+  R.MISSION_POINTS = 8;            // Legacy for a finished Mission
+  R.MISSION_STEP_POINTS = 0.5;     // Legacy for each step even if the final check fails
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 6. THE COLONY ECONOMY EACH YEAR
+  // ---------------------------------------------------------------------------------------------------------
+  R.FOOD_NEED = 0.02;              // Provisions per thousand people
+  R.IMPORT_NEED = 0.012;           // Imported Goods per thousand people
+  R.DEBT_INTEREST = 0.10;          // negative Coin grows 10% a year
+  R.HUNGER_DEBT_START = -20;       // deeper debt than this means people go hungry
+  R.HUNGER_DEBT_SPAN = 60;         // ...fully hungry this much deeper
+  R.DEBT_FLOOR = -80;              // Coin never falls below this (everyone keeps playing)
+  R.GROWTH_BASE = 0.019;           // natural yearly population growth
+  R.GROWTH_CONTENT = 0.00025;      // growth change per Contentment point above 50
+  R.GROWTH_HUNGER = 0.06;          // growth lost at full hunger
+  R.IMMIGRANTS = 6;                // thousands of newcomers a year from Europe, shared out by Appeal
+  R.IMMIGRANT_POWER = 1.5;           // bigger = Appeal matters more for newcomers
+  R.MIGRATION_RATE = 0.003;       // share of people willing to move between colonies, per Appeal point difference / 10
+  R.RELIEF_POP_LINE = 1.0;        // underdog help: below this share of starting population...
+  R.RELIEF_DEBT_LINE = -20;        // ...or deeper in debt than this, a colony is "rebuilding"
+  R.RELIEF_COST = 0.3;            // rebuilding colonies pay this share of the normal investment cost
+  R.RELIEF_IMMIGRANTS = 2.5;       // and newcomers choose them this many times more often
+  R.RELIEF_GRANT = 25;             // a yearly relief grant (scaled by colony size like other fixed costs)
+  R.RELIEF_GROWTH = 0.09;          // and their people grow this much faster each year (settlers return)
+  R.POP_FLOOR = 0.4;               // population never falls below 40% of its start (Assembly in the Field, simplified)
+  R.TOWN_BASE = 3;                 // towns = this + population / TOWN_PER_POP, at most TOWN_MAX
+  R.TOWN_PER_POP = 70;
+  R.TOWN_MAX = 8;
+  R.CONTENT_TARGET = 56;
+  R.CONTENT_SPEED = 0.4;
+  R.CONTENT_HUNGER = 30;
+  R.CONTENT_IMPORT_SHORT = 6;
+  R.CONTENT_FAVOR = 0.04;          // each Crown Favor point costs a little Contentment (siding with Britain is unpopular)
+  R.CONTENT_TROOPS = 4;            // troops quartered on a colony
+  R.SUSPICION_KEEP = 0.8;
+  R.FAVOR_KEEP = 0.85;
+  R.SUSPICION_BOYCOTT = 1.5;
+  R.SUSPICION_SMUGGLE_SEIZED = 0.8;  // per seized unit (shared out by colony size)
+  R.SUSPICION_SMUGGLE_PASSED = 0.2;  // per smuggled unit that got through (rumours travel)
+  R.SUSPICION_ACT_DEFY = 1;
+  R.PATRIOT_DRIFT = 0.1;           // colonies pull toward the national average sentiment
+  R.START_MOOD_NATIONAL = 10;      // setup only: the whole land starts this much more or less restless (seeded)
+  R.START_MOOD_SPREAD = 7;         // setup only: each colony's own swing
+  R.PATRIOT_DECAY = 0.05;          // feeling cools toward a resting level when nothing is happening
+  R.PATRIOT_REST = 30;
+  R.PATRIOT_FAVOR = 0.06;          // Crown Favor cools Patriot feeling
+  R.PATRIOT_BOYCOTT = 0.5;
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 7. BRITAIN: NAVIGATION ACTS, CUSTOMS AND THE TIMELINE (approximate, verify all)
+  // ---------------------------------------------------------------------------------------------------------
+  R.DUTY_BASE = 0.07;              // share of enumerated goods the Crown takes
+  R.DUTY_SUGAR = 0.03;
+  R.DUTY_TOWNSHEND = 0.05;
+  R.DUTY_TOWNSHEND_LEFT = 0.015;   // what is left after the 1770 partial repeal (the tea duty)
+  R.DUTY_RICHEST = 1.5;            // the richest colony pays 150% of the rate
+  R.CUSTOMS_BASE = 0.10;           // share of a colony's enumerated goods customs can stop
+  R.CUSTOMS_SUSPICION = 0.0030;    // more per point of Crown Suspicion
+  R.CUSTOMS_TOWNSHEND = 0.10;
+  R.CUSTOMS_SMUGGLED = 0.2;       // follow the money: plus a share of last year's smuggling
+  R.CUSTOMS_MAX = 0.6;
+  R.SMUGGLE_PRICE = 1.05;          // smuggled goods sell for slightly more than the posted price
+  R.STAMP_RATE = 0.8;              // Stamp Act: Coin per labour unit each year it is in force
+  R.TEA_COMPLY_COIN = 0.25;        // Tea Act: cheap legal tea pays those who comply
+  R.TEA_COMPLY_FAVOR = 3;
+  R.TEA_DEFY_PATRIOT = 4;
+  R.TEA_DEFY_SUSPICION = 6;
+  R.COERCIVE_BACKLASH = 5;         // every colony's Patriot sentiment rises (times Act strength)
+  R.COERCIVE_TROOPS = 6;
+  R.RESTRAIN_LINE = 90;            // Crown Suspicion that earns a first suspension in 1767 (rare)
+  R.PROCLAMATION_PUSH_SUSPICION = 1;
+  R.ACT_PATRIOT = { sugar: 0.5, stamp: 1.2, townshend: 0.9, tea: 0.6, war: 1.2 };   // backlash per year in force, times strength
+  R.ACT_CONTENT = { sugar: 0.5, stamp: 2.0, townshend: 1.0, tea: 0.5, war: 0 };   // Contentment lost, times strength
+  // The strength multiplier: bigger when the colonies are defiant, smaller when they comply.
+  R.STRENGTH_MIN = 0.6;
+  R.STRENGTH_MAX = 1.6;
+  R.STRENGTH_SCALE = 90;           // (average Suspicion - average Favor) / this is added to 1
+  R.TROOPS_START = 8;
+  R.TROOPS_PER_YEAR = 0.8;
+  R.TROOPS_LINE = 55;              // a colony above this Crown Suspicion draws troops
+  R.TROOPS_STEP = 0.6;
+  R.BOYCOTT_YEARS = [1765, 1767, 1768, 1769, 1774, 1775];  // years a Non-Importation boycott is called
+  R.BOYCOTT_NEEDED = 7;            // colonies that must join for it to work (draft 7 of 13)
+  R.BOYCOTT_TRADE_LOSS = 0.5;      // joiners lose this share of trade income
+  R.BOYCOTT_INCOME_LOSS = 0.15;   // joiners also lose this share of all their income
+  R.BOYCOTT_GOODWILL = 1;
+  R.BOYCOTT_SERVICE = 0.9;         // Service for each year joined
+  R.BOYCOTT_REPEAL_SERVICE = 2;
+  R.BOYCOTT_REPEAL_INFLUENCE = 1.5;
+  R.FREE_RIDER_GOODWILL = -2;
+  R.FREE_RIDER_UNITY = 1.2;        // Unity lost per free-rider when the boycott worked
+  R.STAMP_LAST_YEAR_IF_FAILED = 1768;
+  R.REPEAL_RESOLVE = 7;            // Parliament's resolve drops by this when it backs down
+  R.RESOLVE_START = 4; 
+  R.RESOLVE_PER_YEAR = 2.0;        // resolve grows each year Britain gets its way
+  R.RESOLVE_FAILED_BOYCOTT = 2.5;
+  R.BRITAIN_FAVOR_WEIGHT = 0.5;
+  R.BRITAIN_TROOP_WEIGHT = 0.5;
+  R.BRITAIN_CUSTOMS_WEIGHT = 25;   // x average customs share
+  R.WAR_DEFENSE_LINE = 32;         // 1775: fighting; colonies below this Defense suffer
+  R.WAR_POP_LOSS = 0.03;
+  R.WAR_CONTENT_LOSS = 6;
+
+  // Congresses (attend if your stance is not "comply", or you are in a Shadow Assembly).
+  R.CONGRESS_YEARS = [1765, 1774, 1775];
+  R.CONGRESS_SERVICE = 1.0;
+  R.CONGRESS_INFLUENCE = 0.8;
+  R.CONGRESS_HOST_INFLUENCE = 2.5;
+  R.CONGRESS_UNITY = 5;            // Unity if everybody attends (scaled by turnout)
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 8. UNITY AND THE ENDING (draft formula, design doc 10.2)
+  // ---------------------------------------------------------------------------------------------------------
+  R.UNITY_START = 24;
+  R.UNITY_KEEP = 0.86;             // Unity fades 14% a year unless refreshed
+  R.UNITY_BOYCOTT = 9;            // x share of colonies that joined, in a boycott year
+  R.UNITY_COERCIVE = 7;
+  R.UNITY_PEER = 0.05;             // Unity grows with the average Patriot sentiment above 30
+  R.DEFENSE_START_MIN = 6;
+  R.VOTE_YES_LINE = 9;             // yes votes needed
+  R.DECLARATION_UNITY = 60;
+  R.DECLARATION_DEFENSE = 46;
+  R.DECLARATION_MARGIN = 8;        // S must beat B by this
+  R.PEACE_MARGIN = 12;             // B must beat S by this for the King's Peace
+  R.VOTE_LINE = 43;                // sentiment (after Favor) that makes a colony vote yes
+  R.VOTE_ABSTAIN_BAND = 10;        // within this below the line, a colony abstains
+  R.VOTE_FAVOR_WEIGHT = 0.35;
+
+  // Legacy: five categories and how each ending changes them (design doc 10.1).
+  R.LEGACY = { wealthPts: 9.6, peoplePts: 16, wealthRef: 90, absoluteWealth: 0, popExponent: 1.3, wealthExponent: 1.0,
+               schoolPts: 1.5, goodwillInfluence: 0.35, schoolInfluence: 0.8, favorPts: 0.4, defensePts: 0.15, defenseBonusPts: 0.25 };
+  R.ENDINGS = {
+    declaration: { name: "Declaration Day",   mult: { wealth: 1, people: 1, service: 1.5, influence: 1.5, mission: 1 }, favor: 0, defenseBonus: 0 },
+    divided:     { name: "A House Divided",   mult: { wealth: 1, people: 1, service: 2,   influence: 1,   mission: 1 }, favor: 0, defenseBonus: 1 },
+    olive:       { name: "The Olive Branch",  mult: { wealth: 1.5, people: 1.5, service: 0.5, influence: 1, mission: 1 }, favor: 0, defenseBonus: 0 },
+    peace:       { name: "The King's Peace",  mult: { wealth: 1, people: 1, service: 1,   influence: 1,   mission: 1 }, favor: 2, defenseBonus: 0 }
+  };
+  R.LOYALIST_FAVOR_MULT = 1;       // Loyalist Turn colonies score Crown Favor at this weight in every ending (then capped)
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 9. CHARTER SUSPENDED AND THE COMEBACK PATHS
+  // ---------------------------------------------------------------------------------------------------------
+  R.SUSPENDED_TAX = 0.2;          // share of income Britain takes from a suspended colony
+  R.SUSPENDED_ORDERS_LOST = 1;     // the forced Royal Order
+  R.SHADOW_ORDERS_LOST = 1;        // Shadow Assembly: fewer orders
+  R.COMEBACK_PLAIN = 0.6;          // Service and Influence gains while suspended, no path chosen
+  R.COMEBACK_SHADOW_RAW = 1.5;     // what Shadow Assembly tries to give...
+  R.COMEBACK_CAP = 0.8;            // ...but never more than 80% of a healthy colony's gain (safeguard)
+  R.LOYALIST_FAVOR = 5;            // Crown Favor per year on the Loyalist Turn
+  R.LOYALIST_PATRIOT = -5;
+  R.LOYALIST_SUSPICION = -6;
+  R.SHADOW_PATRIOT = 2;
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 10. THE THIRTEEN COLONIES, north to south (approximate 1763 values, verify)
+  // ---------------------------------------------------------------------------------------------------------
+  // pop: thousands. land: strength 0-9 for [provisions, cash crops, timber, furs, rum and molasses, imports].
+  // sectors: starting levels in the order of R.SECTORS. pat: Patriot sentiment. con: Contentment.
+  // yardstick: balance number found by robot runs; Legacy Wealth is judged against start x this, so each colony's richer or
+  //   poorer land is fair (1 = average; a colony with easy money has a higher number). Change it when land numbers change.
+  // crownWatch: extra Crown Suspicion each year from how closely Britain watches this colony (Boston was the famous trouble spot).
+  // faithTight: how much open tolerance rubs (0 easy, 2 tight). personality: how the computer plays.
+  // missions: two draft secret Missions (the seed picks one). check = what must be true at the end:
+  //   ["sector", id, level] | ["leaders", n] | ["service", points] | ["popGrowth", ratio] | ["defense", n] | ["boycott", years]
+  R.COLONIES = [
+    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 0.903, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
+      sectors: [1, 0, 1, 2, 1, 0, 0, 0, 1], pat: 32, con: 58, sus: 8, faith: "Congregational", faithTight: 2, personality: "Moderate",
+      missions: [{ text: "Supply the masts and spars of the fleet", check: ["sector", "lumber", 3] },
+                 { text: "Found a school the whole colony can use", check: ["sector", "schools", 2] }] },
+    { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.126, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
+      sectors: [1, 0, 2, 1, 2, 2, 2, 1, 1], pat: 42, con: 54, sus: 14, faith: "Congregational", faithTight: 2, personality: "Radical",
+      missions: [{ text: "Be the voice of the town meetings: gather three leaders", check: ["leaders", 3] },
+                 { text: "Lead the Congress with the most Service", check: ["service", 30] }] },
+    { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 1.272, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
+      sectors: [1, 0, 2, 0, 2, 2, 2, 0, 0], pat: 42, con: 56, sus: 14, faith: "Baptist and many faiths", faithTight: 0, personality: "Radical",
+      missions: [{ text: "Make Newport the busiest port", check: ["sector", "trading", 3] },
+                 { text: "Distill the best rum on the coast", check: ["sector", "mills", 3] }] },
+    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 0.892, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
+      sectors: [3, 0, 1, 1, 1, 1, 1, 1, 1], pat: 34, con: 60, sus: 6, faith: "Congregational", faithTight: 2, personality: "Moderate",
+      missions: [{ text: "Fill the valley with farms", check: ["sector", "farms", 4] },
+                 { text: "Raise the colony's people by a third", check: ["popGrowth", 1.35] }] },
+    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 0.982, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
+      sectors: [2, 0, 0, 1, 1, 0, 3, 1, 0], pat: 24, con: 56, sus: 6, faith: "Dutch Reformed and Anglican", faithTight: 1, personality: "Merchant",
+      missions: [{ text: "Make New York the hub of the colonies", check: ["sector", "trading", 4] },
+                 { text: "Grow the colony by a third", check: ["popGrowth", 1.35] }] },
+    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 0.827, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
+      sectors: [3, 0, 0, 1, 0, 0, 1, 1, 1], pat: 26, con: 60, sus: 4, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
+      missions: [{ text: "Bridge the two big cities: grow trade and farms", check: ["sector", "trading", 3] },
+                 { text: "Keep the militia ready", check: ["defense", 55] }] },
+    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 0.892, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
+      sectors: [3, 0, 0, 1, 1, 0, 2, 2, 0], pat: 20, con: 62, sus: 4, faith: "Quaker and many faiths", faithTight: 0, personality: "Cautious",
+      missions: [{ text: "Print the news for all colonies", check: ["sector", "schools", 3] },
+                 { text: "Welcome the most newcomers", check: ["popGrowth", 1.35] }] },
+    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.705, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
+      sectors: [2, 0, 0, 0, 0, 1, 1, 0, 1], pat: 22, con: 60, sus: 3, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
+      missions: [{ text: "Be the steady friend of every colony", check: ["service", 28] },
+                 { text: "Build a school and a press", check: ["sector", "schools", 2] }] },
+    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.11, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
+      sectors: [1, 2, 0, 1, 1, 0, 1, 0, 1], pat: 28, con: 58, sus: 6, faith: "Anglican and Catholic", faithTight: 1, personality: "Moderate",
+      missions: [{ text: "Keep the tobacco fields growing", check: ["sector", "plantations", 3] },
+                 { text: "Gather three leaders", check: ["leaders", 3] }] },
+    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.084, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
+      sectors: [1, 3, 0, 1, 1, 0, 1, 1, 1], pat: 40, con: 56, sus: 14, faith: "Anglican", faithTight: 2, personality: "Radical",
+      missions: [{ text: "Host the Congress with the most Influence", check: ["leaders", 3] },
+                 { text: "Give the most Service to the common cause", check: ["service", 28] }] },
+    { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 1.105, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
+      sectors: [2, 1, 0, 2, 0, 0, 0, 0, 1], pat: 32, con: 56, sus: 8, faith: "Mixed faiths", faithTight: 0, personality: "Moderate",
+      missions: [{ text: "Ship pitch, tar and turpentine", check: ["sector", "lumber", 4] },
+                 { text: "Settle the backcountry", check: ["popGrowth", 1.35] }] },
+    { id: "southcarolina", name: "South Carolina", pop: 95, coin: 29, goodwill: 3, yardstick: 1.263, crownWatch: 0, land: [2, 4, 3, 1, 0, 0],
+      sectors: [1, 2, 0, 1, 0, 0, 1, 1, 0], pat: 30, con: 58, sus: 6, faith: "Anglican", faithTight: 1, personality: "Merchant",
+      missions: [{ text: "Make Charles Town a rich port", check: ["sector", "trading", 3] },
+                 { text: "Gather three leaders", check: ["leaders", 3] }] },
+    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.794, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
+      sectors: [1, 1, 0, 1, 0, 0, 0, 0, 1], pat: 12, con: 56, sus: 2, faith: "Anglican", faithTight: 1, personality: "Loyal-leaning",
+      missions: [{ text: "Grow the youngest colony", check: ["popGrowth", 1.6] },
+                 { text: "Build up the militia on the frontier", check: ["defense", 50] }] }
+  ];
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 11. COMPUTER PERSONALITIES (plain written rules; no AI)
+  // ---------------------------------------------------------------------------------------------------------
+  // stance: [until 1772, from 1773]. boycott: "always" | "follow" (join if enough joined last time, or Patriot feeling
+  // high) | "never". smuggle 0-2. Other numbers are how much the computer likes each kind of order.
+  // invest: how much it likes each sector (same order as R.SECTORS).
+  // voteBias: added to its Patriot sentiment on the final vote.
+  R.PERSONALITIES = {
+    "Radical": { stance: ["defy", "defy"], boycott: "always", smuggle: 0, tax: "normal", land: "normal", tol: "main", west: "honour",
+      aid: 1.0, aidAmount: 10, muster: 1.0, petition: 0.2, leader: 1.0, mission: 1, deals: 0.6, sympathy: 1.0, reserve: 6, path: "shadow",
+      invest: [1.2, 1.2, 1.0, 0.8, 1.0, 1.0, 1.1, 0.9, 0.8], voteBias: 14, followN: 0, joinPat: 0 },
+    "Moderate": { stance: ["petition", "defy"], boycott: "follow", smuggle: 0, tax: "normal", land: "normal", tol: "main", west: "honour",
+      aid: 0.8, aidAmount: 10, muster: 0.8, petition: 1.0, leader: 0.9, mission: 1, deals: 0.8, sympathy: 0.8, reserve: 8, path: "shadow",
+      invest: [1.1, 1.0, 0.9, 0.8, 0.9, 0.9, 1.0, 1.0, 0.9], voteBias: 4, followN: 4, joinPat: 38 },
+    "Cautious": { stance: ["petition", "petition"], boycott: "follow", smuggle: 0, tax: "normal", land: "normal", tol: "open", west: "honour",
+      aid: 0.5, aidAmount: 5, muster: 0.5, petition: 1.3, leader: 0.6, mission: 1, deals: 1.0, sympathy: 0.6, reserve: 10, path: "shadow",
+      invest: [1.2, 1.0, 0.9, 0.8, 0.9, 1.0, 1.1, 1.0, 0.6], voteBias: -6, followN: 6, joinPat: 55 },
+    "Merchant": { stance: ["petition", "petition"], boycott: "follow", smuggle: 0, tax: "normal", land: "normal", tol: "open", west: "honour",
+      aid: 0.6, aidAmount: 5, muster: 0.4, petition: 0.8, leader: 1.0, mission: 1, deals: 1.4, sympathy: 0.4, reserve: 8, path: "loyalist",
+      invest: [0.8, 0.9, 0.9, 0.7, 1.4, 1.2, 1.5, 0.9, 0.5], voteBias: -4, followN: 4, joinPat: 48 },
+    "Loyal-leaning": { stance: ["comply", "comply"], boycott: "never", smuggle: 0, tax: "normal", land: "strict", tol: "main", west: "honour",
+      aid: 0.7, aidAmount: 5, muster: 0.5, petition: 0.9, leader: 1.0, mission: 1, deals: 1.2, sympathy: 0.2, reserve: 10, path: "loyalist",
+      invest: [1.0, 1.0, 0.8, 0.9, 0.9, 0.8, 0.9, 0.7, 0.4], voteBias: -14, followN: 99, joinPat: 99 }
+  };
+
+  // ---------------------------------------------------------------------------------------------------------
+  // 12. SMALL NEWS CARDS (a seeded shuffle at setup picks the order; one card per year)
+  // ---------------------------------------------------------------------------------------------------------
+  // region: "north" (New Hampshire to Connecticut), "middle" (New York to Delaware), "south" (Maryland to Georgia), "all".
+  // Effects: goodMult [good id, factor] changes that year's output; coin and con are added; popPct is a percent change.
+  R.NEWS_REGIONS = { north: [0, 4], middle: [4, 8], south: [8, 12] };   // index ranges (first to last)
+  R.NEWS_CARDS = [
+    { id: "bumper", name: "A bumper harvest", region: "middle", goodMult: ["provisions", 1.3] },
+    { id: "hardwinter", name: "A hard winter", region: "north", con: -3, goodMult: ["provisions", 0.85] },
+    { id: "fever", name: "Fever along the coast", region: "south", popPct: -0.8 },
+    { id: "shipping", name: "A busy year for shipping", region: "north", coin: 6 },
+    { id: "indigo", name: "High prices for rice and indigo", region: "south", coin: 7 },
+    { id: "furs", name: "A good year for furs", region: "all", goodMult: ["furs", 1.3] },
+    { id: "smallpox", name: "A smallpox scare", region: "all", popPct: -0.4 },
+    { id: "blight", name: "Blight in the wheat", region: "middle", goodMult: ["provisions", 0.75] },
+    { id: "settlers", name: "New settlers arrive from Europe", region: "middle", popPct: 0.8 },
+    { id: "quiet", name: "A quiet year", region: "all" },
+    { id: "fire", name: "Fire in the port towns", region: "north", coin: -5 },
+    { id: "drought", name: "A dry summer", region: "south", goodMult: ["cash", 0.8] },
+    { id: "fair", name: "Fair weather and good roads", region: "all", con: 2 },
+    // Political cards: these are why two games with the same colonies still play out differently.
+    // pw: Parliament's resolve; un: Unity; pat: Patriot sentiment in the region.
+    { id: "friendlyminister", name: "A friendly minister takes office in London", region: "all", pw: -4 },
+    { id: "hardliner", name: "A hard-line minister takes office in London", region: "all", pw: 4 },
+    { id: "merchants", name: "London merchants complain about lost trade", region: "all", pw: -3 },
+    { id: "pamphlets", name: "Pamphlets about liberty spread through the towns", region: "all", pat: 2.5 },
+    { id: "loyalpress", name: "Loyal newspapers win new readers", region: "all", pat: -2.5 },
+    { id: "sermon", name: "A famous sermon stirs the northern colonies", region: "north", pat: 4 },
+    { id: "borderquarrel", name: "A quarrel over borders divides neighbours", region: "all", un: -6 },
+    { id: "festival", name: "Colonies share a harvest feast", region: "all", un: 4 }
+  ];
+
+  return R;
+})();
