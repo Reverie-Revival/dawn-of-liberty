@@ -907,14 +907,28 @@
       if (!b || !Object.keys(b).length) return t.buildings;
       return Object.assign({}, t.buildings || {}, { built: b });
     }
+    // Lots show once the street view is big enough to click buildings (the same zoom that allows picking), and only for towns you may see.
+    function lotsShown(detail, t) { return detail.s >= 0.12 && (detail.alpha[t.id] || 0) >= 0.9; }
+    function drawHoverOverlay() {
+      const h = view.hover;
+      if (!h || (h.type !== "building" && h.type !== "lot")) return;
+      const detail = townDetails(anchor()), d = detail.list.filter(function (e) { return e.town.id === h.town; })[0];
+      if (!d || !lotsShown(detail, d.town)) return;
+      const plan = Town.planFor(d.town, T13.colonyById[d.town.colony], true);
+      if (!plan) return;
+      const sl = Town.slice(plan, view.pops[d.town.id] || d.town.pop, withBuilt(d.town));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      Town.drawOverlay(ctx, plan, sl, { x: d.x, y: d.y, s: detail.s, hoverOrder: h.type === "building" ? h.order : null, hoverLot: h.type === "lot" ? h.sector : null });
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
     function drawTownDetails(c, detail) {
       if (!detail.list.length) return;
       detail.list.forEach(function (d) {
         const t = d.town, colony = T13.colonyById[t.colony];
         const plan = Town.planFor(t, colony), pop = view.pops[t.id] || t.pop;
         const sl = Town.slice(plan, pop, withBuilt(t));
-        const hb = view.hover && view.hover.type === "building" && view.hover.town === t.id ? view.hover.order : null;
-        Town.draw(c, plan, sl, { x: d.x, y: d.y, s: detail.s, W: width, H: height, alpha: detail.alpha[t.id], highlight: hb });
+        // Hovering a building or lot is drawn on top of the finished picture (drawHoverOverlay), so it never repaints the whole map.
+        Town.draw(c, plan, sl, { x: d.x, y: d.y, s: detail.s, W: width, H: height, alpha: detail.alpha[t.id], lots: lotsShown(detail, t) ? Town.lots(plan, sl) : null });
       });
     }
     function drawTownBanner(c, detail) {
@@ -1044,6 +1058,11 @@
           const dx = (sx - detail.focusPos.x) / s, dy = (sy - detail.focusPos.y) / s, u = dx * ct + dy * st, v = -dx * st + dy * ct;
           const pad = Math.max(2, (touch ? 22 : 10) / s), lift = 2.2; // buildings are drawn a little "up the screen", so allow for that
           const up = [-st, -ct];
+          const lots = Town.lots(plan, sl);
+          for (let i = 0; i < lots.length; i++) {   // empty lots first: they never overlap a building
+            const lt = lots[i], lu = u - up[0] * 1.5, lv = v - up[1] * 1.5;
+            if (Math.abs(lu - lt.u) <= lt.w / 2 + pad * 0.5 && Math.abs(lv - lt.v) <= lt.d / 2 + pad * 0.5) return { type: "lot", id: t.id + ":lot:" + lt.sector, town: t.id, sector: lt.sector, kind: lt.kind, name: "Empty lot: build here" };
+          }
           for (let i = sl.specials.length - 1; i >= 0; i--) {
             const sp = sl.specials[i];
             const lu = u - up[0] * lift, lv = v - up[1] * lift;
@@ -1078,7 +1097,7 @@
     // ---- 10. Frame loop and public API -----------------------------------------------------------------------------------------------
     function baseKey() {
       return [width, height, dpr, cam.x.toFixed(7), cam.y.toFixed(7), cam.z.toFixed(4), insets.l | 0, insets.r | 0, insets.t | 0, insets.b | 0, view.version,
-        view.selected ? view.selected.type + view.selected.id : "", view.hover ? view.hover.type + view.hover.id : "", view.player || "", view.focus || "", view.titleMode ? 1 : 0, lowQ ? 1 : 0, fogK.toFixed(2), fogDrift.toFixed(2)].join("|");
+        view.selected ? view.selected.type + view.selected.id : "", view.hover && view.hover.type !== "building" && view.hover.type !== "lot" ? view.hover.type + view.hover.id : "", view.player || "", view.focus || "", view.titleMode ? 1 : 0, lowQ ? 1 : 0, fogK.toFixed(2), fogDrift.toFixed(2)].join("|");
     }
     function frame(now) {
       rafId = 0;
@@ -1096,6 +1115,7 @@
       if (key !== lastBaseKey) { const t0 = performance.now(); renderBase(); lastBaseKey = key; document.body.dataset.renderMs = (performance.now() - t0).toFixed(1); }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(baseCanvas, 0, 0);
+      drawHoverOverlay();
       document.body.dataset.state = view.titleMode ? "title" : "map";
       // Tell anything floating over the map (town badges) that the camera moved: only when it really did, so no constant loop.
       const camKey = [cam.x, cam.y, cam.z, width, height, insets.l, insets.r, insets.t, insets.b].join("|");

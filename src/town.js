@@ -525,6 +525,56 @@
 
   // ---- 5. Painting a town at street level --------------------------------------------------------------------------
   // view: { x, y (screen position of the town centre, pixels), s (pixels per metre), W, H (canvas size), alpha (0 to 1) }
+  // Empty lots in a slice: for each kind of building the town has room for, the next spot that has nothing built on it
+  // (built things take the spots in order, see slice). Capped so a town shows "a few", not a field of plus signs.
+  const MAX_LOTS = 7;
+  Town.lots = function (plan, sl) {
+    if (sl._lots) return sl._lots;
+    const taken = {};
+    sl.specials.forEach(function (sp) { if (sp.built && sp.sector) taken[sp.sector] = (taken[sp.sector] || 0) + 1; });
+    const out = [];
+    Object.keys(BUILT).forEach(function (sector) {
+      const slots = plan.builtSlots && plan.builtSlots[sector], n = taken[sector] || 0;
+      if (!slots || n >= slots.length || out.length >= MAX_LOTS) return;
+      const sl0 = slots[n];
+      out.push({ sector: sector, kind: sl0.kind, u: sl0.u, v: sl0.v, w: sl0.w, d: sl0.d, name: BUILT[sector].name });
+    });
+    sl._lots = out;
+    return out;
+  };
+
+  // Drawn on top of the finished map picture each time the pointer moves: the hovered building lifts a little and gets a
+  // soft gold glow. Cheap (one building), so the whole map is not repainted for a hover. view: { x, y, s, hoverOrder }.
+  Town.drawOverlay = function (ctx, plan, sl, view) {
+    if (view.hoverOrder == null && !view.hoverLot) return;
+    const s = view.s, th = plan.theta, ct = Math.cos(th), st = Math.sin(th);
+    const upU = -st, upV = -ct, sunU = 0.55 * ct + 0.8 * st, sunV = -0.55 * st + 0.8 * ct;
+    const lightSide = function (nu, nv) { return nu * -sunU + nv * -sunV; };
+    const px = 1 / s;
+    (view.hoverLot ? Town.lots(plan, sl) : []).forEach(function (lot) {   // an empty lot under the pointer: warmer fill, solid gold edge
+      if (lot.sector !== view.hoverLot) return;
+      ctx.save();
+      ctx.translate(view.x, view.y); ctx.rotate(th); ctx.scale(s, s);
+      const x = lot.u - lot.w / 2, y = lot.v - lot.d / 2 + upV * 1.5;
+      ctx.fillStyle = "rgba(255,226,120,0.42)"; ctx.fillRect(x, y, lot.w, lot.d);
+      ctx.shadowColor = "rgba(255,214,90,0.95)"; ctx.shadowBlur = 9;
+      ctx.strokeStyle = "#e0a820"; ctx.lineWidth = Math.max(2 * px, 0.8); ctx.strokeRect(x, y, lot.w, lot.d);
+      ctx.restore();
+    });
+    sl.specials.forEach(function (sp) {
+      if (sp.order !== view.hoverOrder) return;
+      ctx.save();
+      ctx.translate(view.x, view.y); ctx.rotate(th); ctx.scale(s, s);
+      ctx.lineJoin = "round"; ctx.lineCap = "round";
+      const wharf = sp.kind === "wharf", top = wharf ? sp.shoreV - 6 : sp.v - sp.d / 2, len = wharf ? sp.len + 6 : sp.d;
+      if (!wharf) { ctx.translate(upU * 2.2, upV * 2.2); drawSpecial(ctx, sp, upU, upV, sunU, sunV, lightSide, s * 8, px); }   // the lift
+      ctx.shadowColor = "rgba(255,214,90,0.95)"; ctx.shadowBlur = 9;
+      ctx.strokeStyle = "rgba(255,226,120,0.95)"; ctx.lineWidth = Math.max(1.6 * px, 0.6);
+      ctx.strokeRect(sp.u - sp.w / 2 - 1.5, top - 1.5 + upV * 3.5, sp.w + 3, len + 3);
+      ctx.restore();
+    });
+  };
+
   Town.draw = function (ctx, plan, sl, view) {
     const s = view.s, alpha = view.alpha == null ? 1 : view.alpha;
     if (alpha <= 0.01) return;
@@ -768,6 +818,25 @@
       });
     }
 
+    // -- empty lots: reserved building spots with nothing on them yet. A faint dashed outline and a small "+" say "you can build here".
+    if (view.lots) {
+      ctx.save();
+      view.lots.forEach(function (lot) {
+        if (lot.u + 60 < u0 || lot.u - 60 > u1 || lot.v + 60 < v0 || lot.v - 60 > v1) return;
+        const hot = false, x = lot.u - lot.w / 2, y = lot.v - lot.d / 2 + upV * 1.5;
+        ctx.globalAlpha = alpha * (hot ? 0.95 : 0.9);
+        ctx.fillStyle = hot ? "rgba(255,238,170,0.38)" : "rgba(255,248,220,0.3)"; ctx.fillRect(x, y, lot.w, lot.d);
+        ctx.strokeStyle = hot ? "#c8921c" : "rgba(92,66,30,0.75)"; ctx.lineWidth = Math.max(hot ? 2 : 1.2, 1.4 * px);
+        ctx.setLineDash([5 * Math.max(px, 0.5) * 2, 4 * Math.max(px, 0.5) * 2]); ctx.strokeRect(x, y, lot.w, lot.d); ctx.setLineDash([]);
+        const arm = clamp(Math.min(lot.w, lot.d) * 0.16, 3, 9);
+        ctx.lineWidth = Math.max(1.4, 2 * px); ctx.beginPath();
+        // the "+" is drawn along the screen's up and right (not the town's rotated frame), so it always reads as a plus
+        const cx = lot.u, cy = lot.v + upV * 1.5, rU = -upV, rV = upU;
+        ctx.moveTo(cx - rU * arm, cy - rV * arm); ctx.lineTo(cx + rU * arm, cy + rV * arm); ctx.moveTo(cx - upU * arm, cy - upV * arm); ctx.lineTo(cx + upU * arm, cy + upV * arm); ctx.stroke();
+      });
+      ctx.restore();
+    }
+
     // -- ships
     sl.ships.forEach(function (sh) {
       if (sh.u + 40 < u0 || sh.u - 40 > u1 || sh.v + 40 < v0 || sh.v - 40 > v1) return;
@@ -829,6 +898,11 @@
       const cx = upU * (t + 2.2), cy = upV * (t + 2.2);
       ctx.fillStyle = "#f3ecd8"; ctx.fillRect(cx - 1.8, cy - 1.8, 3.6, 3.6);
       ctx.fillStyle = "#6a7580"; ctx.beginPath(); ctx.moveTo(cx - 2.3, cy - 2.3); ctx.lineTo(cx + 2.3, cy - 2.3); ctx.lineTo(cx + upU * 3, cy + upV * 3 + 2.3); ctx.lineTo(cx - 2.3, cy + 2.3); ctx.closePath(); ctx.fill();
+      // A small flag on top says "this is the town hall": it is where local choices are made, and clicking it opens the town card.
+      const fu = upU * (t + 2.2 + 9), fv = upV * (t + 2.2 + 9), ru = -upV, rv = upU;   // pole top, and "screen right" in this frame
+      ctx.strokeStyle = "#4a3523"; ctx.lineWidth = Math.max(0.5, 0.7 * px);
+      ctx.beginPath(); ctx.moveTo(cx + upU * 3, cy + upV * 3); ctx.lineTo(fu, fv); ctx.stroke();
+      ctx.fillStyle = "#b8372b"; ctx.beginPath(); ctx.moveTo(fu, fv); ctx.lineTo(fu + ru * 6 - upU * 1.6, fv + rv * 6 - upV * 1.6); ctx.lineTo(fu - upU * 3.4, fv - upV * 3.4); ctx.closePath(); ctx.fill();
     }
     if (sp.tower) { // the steeple: a square tower topped by a four-sided spire
       const bx = hw - 3, by = 0, tw = 5.2;

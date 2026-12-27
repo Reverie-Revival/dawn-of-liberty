@@ -552,6 +552,10 @@ var DolSim = (function () {
     for (i = 0; i < N; i++) { var wv = wealthValue(s.c[i]); if (wv > rv) { rv = wv; richest = i; } }
 
     var order = marketOrder(s);
+    // THE REPORT (Phase 0): a plain record of the Coin and goods lines the year already computes, per colony. It is
+    // only ever WRITTEN to below, never read by any rule, so it cannot change a number in the state (the tests play
+    // full games and compare). The screens use it for the Treasury ledger and the storehouse.
+    var REP = []; for (i = 0; i < N; i++) REP.push(newReport());
     var T = []; for (i = 0; i < N; i++) T.push({ passed: 0, aid: 0, pet: 0, deals: 0, seized: 0, paid: 0, hungry: 0, short: 0, sym: 0, income: 0, joined: 0, congress: 0, spent: 0 });
 
     // c. orders, phase by phase
@@ -589,13 +593,13 @@ var DolSim = (function () {
     eachOrder("aid", function (ci, o) {
       c = s.c[ci]; if (c.coin < o.amount) return;
       if (o.to === "common") {
-        c.coin -= o.amount; c.au += o.amount; T[ci].aid += o.amount; addService(c, o.amount * R.AID_SERVICE / labour(c)); c.gw += 0.5;
+        REP[ci].orders += o.amount; c.coin -= o.amount; c.au += o.amount; T[ci].aid += o.amount; addService(c, o.amount * R.AID_SERVICE / labour(c)); c.gw += 0.5;
         note(ev, ci, "Sent " + o.amount + " Coin to the common cause.");
       } else {
         var rj = IDX[o.to]; if (!s.c[rj].st) return;
         if (T[rj].sym + o.amount * R.SYMPATHY_EFFECT > R.SYMPATHY_CAP + 1e-9) { note(ev, ci, R.COLONIES[rj].name + " already has all the Sympathy Aid it can use this year; your Coin stays home."); return; }
         T[rj].sym += o.amount * R.SYMPATHY_EFFECT;
-        c.coin -= o.amount; s.c[rj].coin += o.amount * R.SYMPATHY_EFFECT; T[ci].aid += o.amount * 0.5; addService(c, o.amount * R.SYMPATHY_SERVICE / labour(c)); c.gw += 1;
+        REP[ci].orders += o.amount; REP[rj].aidIn += o.amount * R.SYMPATHY_EFFECT; c.coin -= o.amount; s.c[rj].coin += o.amount * R.SYMPATHY_EFFECT; T[ci].aid += o.amount * 0.5; addService(c, o.amount * R.SYMPATHY_SERVICE / labour(c)); c.gw += 1;
         note(ev, ci, "Sympathy Aid: sent " + o.amount + " Coin to " + R.COLONIES[rj].name + ".");
         note(ev, rj, R.COLONIES[ci].name + " sent Sympathy Aid: " + r2(o.amount * R.SYMPATHY_EFFECT) + " Coin.");
       }
@@ -609,19 +613,21 @@ var DolSim = (function () {
       var paid = ic.coin;
       for (g = 0; g < GN; g++) {
         var missing = ic.goods[g] - c.g[g];
+        REP[ci].used[g] += Math.min(ic.goods[g], c.g[g]); if (missing > 0) REP[ci].bought[g] += missing;
         if (missing > 0) { paid += buyUnits(s, g, missing); c.g[g] = 0; } else c.g[g] -= ic.goods[g];
       }
+      REP[ci].orders += paid;
       c.coin -= paid; c.inv += Math.max(paid, ic.nominal); c.s[k]++;      // a rebuilding colony's cheaper price still builds the full level T[ci].spent += paid;
       note(ev, ci, R.SECTORS[k].name + " grew to level " + c.s[k] + " (cost " + r2(paid) + " Coin).");
     });
     eachOrder("recruit", function (ci) {
       c = s.c[ci]; var rcost = orderCoin(c, R.RECRUIT_COIN); if (c.ldr >= R.LEADER_MAX || c.coin < rcost || c.gw < R.RECRUIT_GOODWILL) return;
-      c.coin -= rcost; c.gw -= R.RECRUIT_GOODWILL; c.ldr++; addInfluence(c, R.LEADER_INFLUENCE);
+      REP[ci].orders += rcost; c.coin -= rcost; c.gw -= R.RECRUIT_GOODWILL; c.ldr++; addInfluence(c, R.LEADER_INFLUENCE);
       note(ev, ci, "A new leader rises (now " + c.ldr + ").");
     });
     eachOrder("muster", function (ci) {
       c = s.c[ci]; var mcost = orderCoin(c, R.MUSTER_COIN); if (c.coin < mcost) return;
-      c.coin -= mcost; c.def = Math.min(100, c.def + R.MUSTER_DEFENSE); c.sus += R.MUSTER_SUSPICION; addService(c, R.MUSTER_SERVICE);
+      REP[ci].orders += mcost; c.coin -= mcost; c.def = Math.min(100, c.def + R.MUSTER_DEFENSE); c.sus += R.MUSTER_SUSPICION; addService(c, R.MUSTER_SERVICE);
       note(ev, ci, "The militia musters and drills: Defense rises.");
     });
     eachOrder("petition", function (ci) {
@@ -630,14 +636,15 @@ var DolSim = (function () {
     });
     eachOrder("mission", function (ci) {
       c = s.c[ci]; var scost = orderCoin(c, R.MISSION_COIN); if (c.coin < scost || c.ms >= R.MISSION_STEPS) return;
-      c.coin -= scost; c.ms++;
+      REP[ci].orders += scost; c.coin -= scost; c.ms++;
       note(ev, ci, "Mission step " + c.ms + " of " + R.MISSION_STEPS + ": " + R.COLONIES[ci].missions[c.mi].text + ".");
     });
 
     // d. the economy, colony by colony
     var stampOn = br.st === 1, hasWar = br.wa === 1;
     order.forEach(function (ci) {
-      c = s.c[ci]; var d = R.COLONIES[ci], t = T[ci], lab = labour(c), L = Math.sqrt(c.pop);
+      c = s.c[ci]; var d = R.COLONIES[ci], t = T[ci], lab = labour(c), L = Math.sqrt(c.pop), rp = REP[ci], burnFromProd = [0, 0, 0, 0, 0, 0];
+      rp.coinStart = c.coin;
       var coinBefore = c.coin, conF = 0.6 + 0.4 * c.con / 100, prod = [0, 0, 0, 0, 0, 0], coinIn = 0, tradeCoin = 0, joined = called && c.pol[P_BOYCOTT] === 1;
       t.joined = joined ? 1 : 0;
       for (g = 0; g < GN; g++) prod[g] = d.land[g] * L * R.LAND_YIELD * conF;
@@ -651,27 +658,31 @@ var DolSim = (function () {
           var need = sec.needs[g] * cur; var have = c.g[g] + prod[g];
           ratio = Math.min(ratio, need > 0 ? Math.min(1, have / need) : 1);
           var use = need * ratio; var fromStock = Math.min(c.g[g], use); c.g[g] -= fromStock; prod[g] -= (use - fromStock);
+          rp.used[g] += use; burnFromProd[g] += use - fromStock;
         }
         for (g = 0; g < GN; g++) if (sec.out[g] > 0) prod[g] += sec.out[g] * cur * lab * conF * ratio;
         var sc = sec.coin * cur * lab * conF * ratio;
+        rp.buildings += sc;
         if (k === F_TRADE) tradeCoin += sc; else coinIn += sc;
       }
-      if (joined) tradeCoin *= 1 - R.BOYCOTT_TRADE_LOSS;
+      if (joined) { rp.buildings -= tradeCoin * R.BOYCOTT_TRADE_LOSS; tradeCoin *= 1 - R.BOYCOTT_TRADE_LOSS; }
       coinIn += tradeCoin;
       // news card
       if (card.region === "all" || (ci >= R.NEWS_REGIONS[card.region][0] && ci < R.NEWS_REGIONS[card.region][1])) {
         if (card.goodMult) prod[GOOD_IDX[card.goodMult[0]]] *= card.goodMult[1];
-        if (card.coin) coinIn += card.coin;
+        if (card.coin) { coinIn += card.coin; rp.news += card.coin; }
         if (card.con) c.con = clamp(c.con + card.con, 0, 100);
         if (card.popPct) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 + card.popPct / 100));
         if (card.pat) c.pat = clamp(c.pat + card.pat, 0, 100);
       }
       // taxes and land sales
+      for (g = 0; g < GN; g++) rp.made[g] = prod[g] + burnFromProd[g];     // made this year, before the news card's change is counted twice
+      rp.taxes = L * R.TAX_RATE[c.pol[P_TAX]]; rp.land = L * R.LAND_INCOME[c.pol[P_LAND]]; rp.frontier = c.pol[P_WEST] ? L * R.WEST_COIN : 0;
       coinIn += L * (R.TAX_RATE[c.pol[P_TAX]] + R.LAND_INCOME[c.pol[P_LAND]] + (c.pol[P_WEST] ? R.WEST_COIN : 0));
       // the Crown's burdens
       var burden = 0;
-      if (stampOn) burden += L * R.STAMP_RATE * m;
-      if (br.te && c.pol[P_STANCE] === 0) coinIn += L * R.TEA_COMPLY_COIN;
+      if (stampOn) { burden += L * R.STAMP_RATE * m; rp.stamp = L * R.STAMP_RATE * m; }
+      if (br.te && c.pol[P_STANCE] === 0) { coinIn += L * R.TEA_COMPLY_COIN; rp.tea = L * R.TEA_COMPLY_COIN; }
       // Navigation Acts: the Crown's cut of enumerated goods (and rum under the Sugar Act) unless smuggled
       var enumUnits = prod[CASH] + prod[TIMB] + prod[FURS] + (br.su ? prod[RUM] : 0);
       var wantSmug = R.SMUGGLE_FRACTION[c.pol[P_TRADE]] * enumUnits;
@@ -688,45 +699,50 @@ var DolSim = (function () {
           var share = prod[gg] / enumUnits;
           prod[gg] -= share * (stopped + passed + dutyUnits);
           passedValue += share * passed * R.GOODS[gg].basePrice;
+          rp.dutyGoods += share * dutyUnits * R.GOODS[gg].basePrice;      // the value of the goods Britain takes (they never reach the market)
+          rp.dutyUnits[gg] += share * (stopped + passed + dutyUnits);
         });
       }
-      coinIn += passedValue * R.SMUGGLE_PRICE;
+      coinIn += passedValue * R.SMUGGLE_PRICE; rp.smuggled = passedValue * R.SMUGGLE_PRICE;
       t.seized = stopped; t.passed = passed; t.paid = dutyUnits; c.sm = r2(wantSmug);
       if (wantSmug > 0) note(ev, ci, "Smuggling: " + r2(passed) + " units got through, " + r2(stopped) + " units were seized by customs.");
       if (burden > 0) note(ev, ci, "The Stamp Act cost " + r2(burden) + " Coin.");
       // suspended colonies pay Britain extra
-      if (c.st) { var extra = Math.max(0, coinIn) * R.SUSPENDED_TAX; burden += extra; note(ev, ci, "Charter Suspended: Britain takes " + r2(extra) + " extra Coin."); }
+      if (c.st) { var extra = Math.max(0, coinIn) * R.SUSPENDED_TAX; burden += extra; rp.suspended = extra; note(ev, ci, "Charter Suspended: Britain takes " + r2(extra) + " extra Coin."); }
       coinIn -= burden;
-      coinIn -= upkeep;
+      coinIn -= upkeep; rp.upkeep = upkeep;
       // eat
       var foodNeed = c.pop * R.FOOD_NEED, eat = Math.min(foodNeed, c.g[PROV] + prod[PROV]);
       var fromS = Math.min(c.g[PROV], eat); c.g[PROV] -= fromS; prod[PROV] -= (eat - fromS);
+      rp.used[PROV] += eat;
       var foodShort = foodNeed - eat;
       for (g = 0; g < GN; g++) c.g[g] += Math.max(0, prod[g]);
-      if (rebuilding(c)) { coinIn += orderCoin(c, R.RELIEF_GRANT); note(ev, ci, "Rebuilding: a relief grant of " + orderCoin(c, R.RELIEF_GRANT) + " Coin arrives and investments cost less."); }
+      if (rebuilding(c)) { rp.relief += orderCoin(c, R.RELIEF_GRANT); coinIn += orderCoin(c, R.RELIEF_GRANT); note(ev, ci, "Rebuilding: a relief grant of " + orderCoin(c, R.RELIEF_GRANT) + " Coin arrives and investments cost less."); }
       c.coin += coinIn; t.income = coinIn;
       // the market, in market order
-      if (foodShort > 1e-9) { var bc = buyUnits(s, PROV, foodShort); c.coin -= bc; foodShort = 0; }
+      if (foodShort > 1e-9) { rp.bought[PROV] += foodShort; var bc = buyUnits(s, PROV, foodShort); rp.foodBought = bc; c.coin -= bc; foodShort = 0; }
       var impNeed = c.pop * R.IMPORT_NEED, impShort = 0;
+      rp.used[IMP] += Math.min(c.g[IMP], impNeed);
       if (joined) { var useI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= useI; impShort = (impNeed - useI) / Math.max(impNeed, 1e-9); }
-      else { var haveI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= haveI; var needBuy = impNeed - haveI; if (needBuy > 0) { var cost = buyUnits(s, IMP, needBuy); c.coin -= cost * (br.tw === 1 ? 1.25 : 1); } }
+      else { var haveI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= haveI; var needBuy = impNeed - haveI; if (needBuy > 0) { var cost = buyUnits(s, IMP, needBuy); c.coin -= cost * (br.tw === 1 ? 1.25 : 1); rp.importsBought = cost * (br.tw === 1 ? 1.25 : 1); rp.bought[IMP] += needBuy; } }
       t.short = impShort;
       for (g = 0; g < GN; g++) {
         var keep = g === PROV ? foodNeed * 0.7 : R.GOODS[g].keep;
         var cap = R.GOODS[g].cap * (0.5 + R.STORAGE_PER_LABOUR * L / 20);
         var sell = c.g[g] - keep;
-        if (sell > 0) { c.coin += sellUnits(s, g, sell); c.g[g] -= sell; }
+        if (sell > 0) { var rev = sellUnits(s, g, sell); c.coin += rev; c.g[g] -= sell; rp.sold += rev; rp.soldUnits[g] += sell; }
         if (c.g[g] > cap) c.g[g] = cap;
       }
       // the boycott hurts: a joiner keeps less of what it earned this year (stopping British imports hurts all trade a little)
-      if (joined && c.coin > coinBefore) c.coin -= (c.coin - coinBefore) * R.BOYCOTT_INCOME_LOSS;
+      if (joined && c.coin > coinBefore) { rp.boycottLoss = (c.coin - coinBefore) * R.BOYCOTT_INCOME_LOSS; c.coin -= (c.coin - coinBefore) * R.BOYCOTT_INCOME_LOSS; }
     });
 
     // Debt grows with interest but has a floor, so a broke colony always keeps playing. A colony deep in debt
     // cannot feed everyone well: that is hunger (0 to 1), which hurts Contentment and growth.
     for (i = 0; i < N; i++) {
       c = s.c[i];
-      if (c.coin < 0) c.coin *= 1 + R.DEBT_INTEREST;
+      if (c.coin < 0) { REP[i].interest = c.coin * R.DEBT_INTEREST; c.coin *= 1 + R.DEBT_INTEREST; }
+      if (c.coin < R.DEBT_FLOOR) REP[i].relief += R.DEBT_FLOOR - c.coin;
       c.coin = Math.max(R.DEBT_FLOOR, c.coin);
       c.hg = c.coin < R.HUNGER_DEBT_START ? clamp((R.HUNGER_DEBT_START - c.coin) / R.HUNGER_DEBT_SPAN, 0, 1) : 0;
     }
@@ -865,7 +881,46 @@ var DolSim = (function () {
     for (i = 0; i < N; i++) br.cs[i] = r2(br.cs[i]);
     for (g = 0; g < GN; g++) s.pr[g] = r2(s.pr[g]);
     s.year = year + 1;
-    return { state: s, events: ev };
+    var report = {};
+    for (i = 0; i < N; i++) report[R.COLONIES[i].id] = finishReport(REP[i], start[i].coin, s.c[i].coin);
+    return { state: s, events: ev, report: report };
+  }
+
+  // THE REPORT'S SHAPE. One per colony per year. Coin amounts are signed (income +, spending -). Goods are units.
+  function newReport() {
+    var z = function () { return [0, 0, 0, 0, 0, 0]; };
+    return { taxes: 0, land: 0, frontier: 0, buildings: 0, news: 0, tea: 0, smuggled: 0, sold: 0, foodBought: 0, importsBought: 0, upkeep: 0, stamp: 0, suspended: 0,
+      dutyGoods: 0, orders: 0, interest: 0, relief: 0, aidIn: 0, boycottLoss: 0, coinStart: 0, made: z(), used: z(), bought: z(), soldUnits: z(), dutyUnits: z() };
+  }
+  // Turns the raw numbers into ledger lines (rounded to 2 places, like the state) plus per-good made/used. Lines that
+  // are not Coin (the goods Britain takes) say coin:false and are not in the total. "other" is whatever small Coin
+  // movement is left (for example a boycott's income loss and the rounding), so the lines always add up to the change.
+  function finishReport(r, coinStart, coinEnd) {
+    var lines = [
+      { key: "taxes", label: "Taxes", amount: r.taxes },
+      { key: "land", label: "Land sales", amount: r.land },
+      { key: "frontier", label: "Frontier land", amount: r.frontier },
+      { key: "buildings", label: "Income from buildings", amount: r.buildings },
+      { key: "news", label: "News of the year", amount: r.news },
+      { key: "tea", label: "Tea Act reward", amount: r.tea },
+      { key: "smuggled", label: "Smuggled goods sold", amount: r.smuggled },
+      { key: "sold", label: "Goods sold at market", amount: r.sold },
+      { key: "relief", label: "Relief", amount: r.relief + r.aidIn },
+      { key: "foodBought", label: "Food bought (shortfall)", amount: -r.foodBought },
+      { key: "importsBought", label: "Imported Goods bought", amount: -r.importsBought },
+      { key: "upkeep", label: "Upkeep of buildings", amount: -r.upkeep },
+      { key: "britain", label: "Duties to Britain", amount: -(r.stamp + r.suspended) },
+      { key: "orders", label: "Orders", amount: -r.orders },
+      { key: "interest", label: "Debt interest", amount: r.interest }
+    ];
+    var sum = 0; lines.forEach(function (l) { sum += l.amount; });
+    var other = (coinEnd - coinStart) - sum;
+    if (Math.abs(other) > 0.005) lines.push({ key: "other", label: "Other", amount: other });
+    lines.forEach(function (l) { l.amount = r2(l.amount); l.coin = true; });
+    lines.push({ key: "dutyGoods", label: "Goods taken by Britain's duties (worth about)", amount: -r2(r.dutyGoods), coin: false });
+    var goods = {};
+    R.GOODS.forEach(function (gd, g) { goods[gd.id] = { made: r2(r.made[g]), used: r2(r.used[g]), sold: r2(r.soldUnits[g]), bought: r2(r.bought[g]), taken: r2(r.dutyUnits[g]) }; });
+    return { coinStart: r2(coinStart), coinEnd: r2(coinEnd), lines: lines, goods: goods };
   }
 
   function giveRepealCredit(s, ev, boycottYear) {

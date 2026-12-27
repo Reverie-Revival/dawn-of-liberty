@@ -136,6 +136,24 @@ var DolCards = (function () {
     return p.cv;
   }
 
+  // ---- 3b. Linking a button to the action catalogue ------------------------------------------------------------------------------
+  // A button built the old way (from DolPlay) is matched to its DolActions entry, if that exists, so it can show the written
+  // "what", the full cost and the Pros · Cons · Next year fold-out. Entries nothing matched (a town hall choice, a job for a
+  // Council member) get their own button, so new kinds of actions appear without any change here.
+  function withAct(a, level, ctx) {
+    const act = findAction(level, ctx, a.order, a.policy);
+    if (act) { a.act = act; a.ctx = ctx; a.what = act.what || a.hint; a.costLine = costText(act); }
+    return a;
+  }
+  function moreActions(card, level, ctx, afterText) {
+    const shown = card.actions.map(function (x) { return x.act; }).filter(Boolean);
+    actionsFor(level, ctx).forEach(function (act) {
+      if (shown.indexOf(act) >= 0 || (!act.order && !act.policy)) return;
+      card.actions.push({ label: act.label + (coinOf(act) > 0 ? ", " + fmt(coinOf(act)) + " Coin" : ""), legal: act.legal !== false, why: act.why, order: act.order, policy: act.policy,
+        act: act, ctx: ctx, what: act.what, costLine: costText(act), after: afterText || "Added to your orders: " + act.label.toLowerCase() + "." });
+    });
+  }
+
   // ---- 4. Card builders ----------------------------------------------------------------------------------------------
   // Each builder returns a plain description: { picture, name, role, ribbon, story: [sentences], dyk, actions: [...],
   // extras: [DOM nodes], checked }. render() turns that into the one shared layout, so all card kinds look alike.
@@ -160,6 +178,9 @@ var DolCards = (function () {
         after: "Invitation added to your orders. They join your Council when the year ends." });
     } else if (p.from > safe(function () { return D.year(); }, 0) && D) card.actions.push({ note: p.name + " only becomes active in " + p.from + "." });
     else card.actions.push({ note: "You can't invite " + p.name + " right now." });
+    const ctx = { person: p.id };
+    card.actions.forEach(function (a) { if (a.order) withAct(a, "person", ctx); });
+    if (council.indexOf(p.id) >= 0) moreActions(card, "person", ctx);   // jobs for the year, once the catalogue offers them
     return card;
   }
 
@@ -193,11 +214,15 @@ var DolCards = (function () {
     if (has(D, "townActions")) {
       const list = safe(function () { return D.townActions(id); }, []);
       list.forEach(function (a) {
-        card.actions.push({ label: a.label + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order,
-          after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + t.name + "." });
+        card.actions.push(withAct({ label: a.label + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order,
+          after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + t.name + "." }, "town", { town: id }));
       });
-      if (!list.length) card.actions.push({ note: "This town belongs to another colony, or nothing can be built here right now." });
+      moreActions(card, "town", { town: id }, "Added to your orders for " + t.name + ".");
+      if (!card.actions.length) card.actions.push({ note: "This town belongs to another colony, or nothing can be built here right now." });
     }
+    // how the people feel, with the reasons (DolPlay.townMood); drawn as a face under the card's title
+    const mood = has(D, "townMood") ? safe(function () { return D.townMood(id); }, null) : null;
+    if (mood && mood.face) card.mood = mood;
     return card;
   }
 
@@ -210,7 +235,7 @@ var DolCards = (function () {
     if (town && has(D, "townBuildings")) { const n = safe(function () { return D.townBuildings(townId)[sector] || 0; }, 0); if (n) card.extras.push(el("p", "dc-where", "You have built " + n + " here so far.")); }
     if (town && has(D, "townActions")) {
       safe(function () { return D.townActions(townId); }, []).filter(function (a) { return a.sector === sector; }).forEach(function (a) {
-        card.actions.push({ label: a.label + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." });
+        card.actions.push(withAct({ label: a.label + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
       });
     } else card.actions.push({ note: "Open a town's card to build one there." });
     return card;
@@ -244,7 +269,7 @@ var DolCards = (function () {
   }
 
 
-  // ---- 4b. The goal and the standings (spec: docs/decisions/2026-12-27-goal-and-standings.md) -------------------------
+  // ---- 4b. Shared words for Objectives (spec: docs/decisions/2026-12-27-goal-and-standings.md, now section 6 of the version 2 design) -------------------------
   // The four endings in plain words: what makes each happen (design doc section 10.2). The "what counts extra" part is NOT
   // typed here: it is worked out from the engine's own numbers (DolRules.ENDINGS), so the card can never disagree with the scoring.
   const ENDING_ORDER = ["declaration", "divided", "olive", "peace"];
@@ -299,55 +324,355 @@ var DolCards = (function () {
     return t;
   }
 
-  function buildGoal() {
-    const D = plays(), R = rulesNow();
-    const name = safe(function () { return D.colonyName(D.player()); }, "your colony");
-    const card = { picture: podiumPicture(), name: "Your goal: make " + name + " the colony history remembers best", role: "What you are playing for",
-      story: ["In July 1776 all thirteen colonies are ranked 1 to 13 by their Legacy: Wealth, People, Service to the common cause, Influence, and your secret Mission. Every colony is racing you, and they all decide at the same time you do.",
-        "But you also decide America's fate. In 1776 the colonies vote on independence. How that vote goes picks one of four endings, and each ending changes what counts most. So you race the others while steering where all thirteen are heading."],
-      dyk: "", actions: [], extras: [], checked: true };
-    if (R && R.ENDINGS) {
-      const rows = ENDING_ORDER.filter(function (k) { return R.ENDINGS[k]; }).map(function (k) { return { cells: [R.ENDINGS[k].name, ENDING_HOW[k], countsText(R.ENDINGS[k])] }; });
-      const tbl = plainTable("dc-table dc-endings", ["Ending", "What makes it happen", "What counts"], rows); tbl.dataset.tut = "endings-table";
-      card.extras.push(el("p", "dc-label", "The four endings")); card.extras.push(tbl);
+  // ---- 4c. The economy views (phase 1): goods, the Treasury, the Storehouse, and the numbers behind every "next year" ------------
+  // All numbers come from DolPlay.preview() (next year on a copy of the game, with your orders so far) and DolPlay.lastLedger()
+  // (what really happened last year). Nothing here changes the game. Every call is guarded, so before those functions exist
+  // the screens still open and say "not available yet" instead of breaking.
+  // `keys` lists the names the engine side may use for a good; the first one found in the preview wins.
+  const GOOD_DEFS = [
+    { id: "food",    name: "Food",             keys: ["food", "provisions"],                    icon: "food",    tip: "Your people eat it. A shortfall is bought with Coin; a surplus is sold." },
+    { id: "tobacco", name: "Tobacco",          keys: ["tobacco", "cash", "cashcrops", "cash_crops"], icon: "tobacco", tip: "Your cash crop, sold overseas for Coin." },
+    { id: "timber",  name: "Timber",           keys: ["timber", "naval"],                       icon: "timber",  tip: "Needed to build ships and mills, and to run a shipyard." },
+    { id: "furs",    name: "Furs",             keys: ["furs"],                                  icon: "furs",    tip: "Traded from the frontier; sells well in Britain." },
+    { id: "rum",     name: "Rum",              keys: ["rum", "molasses"],                       icon: "rum",     tip: "Made in mills and distilleries; a popular trade good." },
+    { id: "imports", name: "Imported Goods",   keys: ["imports", "imported", "importedgoods"],  icon: "imports", tip: "Cloth, tools and glass from Britain; schools and trading houses need them." }
+  ];
+  const TOBACCO_COLONIES = { virginia: 1, maryland: 1, "north-carolina": 1 };   // elsewhere the cash crop is rice, indigo or grain
+  function goodName(def) { return def.id === "tobacco" && !TOBACCO_COLONIES[safe(function () { return plays().player(); }, "virginia")] ? "Cash crops" : def.name; }
+  function n0(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
+  // "12", "12.5", "-3" (never "12.0000001")
+  function fmt(v) { v = n0(v); return Math.abs(v - Math.round(v)) < 0.05 ? NUM_FMT.format(Math.round(v)) : (Math.round(v * 10) / 10).toString(); }
+  function sgn(v) { v = n0(v); return (v > 0.04 ? "+" : v < -0.04 ? "−" : "") + fmt(Math.abs(v)); }
+  function pickGood(table, def) {
+    if (!table || typeof table !== "object") return null;
+    if (Array.isArray(table)) { for (let i = 0; i < table.length; i++) { const k = String(table[i].id || table[i].key || table[i].name || "").toLowerCase().replace(/[^a-z]/g, ""); if (def.keys.indexOf(k) >= 0 || k === def.id) return table[i]; } return null; }
+    for (let i = 0; i < def.keys.length; i++) if (table[def.keys[i]] != null) return table[def.keys[i]];
+    return null;
+  }
+  // Last year's change, for the arrows. Coin and People come from the last result; goods are remembered here from year to year
+  // (a game loaded in the middle has no earlier year yet, so its goods show no arrow until the next year).
+  const hist = {};
+  function remember(year, snap) { const k = (safe(function () { return plays().player(); }, "") || "") + "|" + year; if (!hist[k]) hist[k] = snap; return hist[k]; }
+  function recalled(year) { return hist[(safe(function () { return plays().player(); }, "") || "") + "|" + year] || null; }
+  function economy() {
+    const D = plays(); if (!D) return null;
+    const m = has(D, "meters") ? safe(function () { return D.meters(); }, null) : null;
+    if (!m) return null;
+    let p = has(D, "preview") ? safe(function () { return D.preview(); }, null) : null;
+    if (p && p.ok === false) p = null;   // after 1775 the preview says "time for the vote"
+    const gs = has(D, "goods") ? safe(function () { return D.goods(); }, null) : null;
+    const chk = has(D, "check") ? safe(function () { return D.check(); }, null) : null;
+    const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
+    const year = safe(function () { return D.year(); }, 0);
+    const last = has(D, "lastResult") ? safe(function () { return D.lastResult(); }, null) : null;
+    const rows = GOOD_DEFS.map(function (def) {
+      const g = p ? pickGood(p.goods, def) : null, s = gs ? pickGood(gs, def) : null;
+      const now = g && g.now != null ? n0(g.now) : s ? n0(typeof s === "number" ? s : s.stock != null ? s.stock : s.now != null ? s.now : s.amount) : null;
+      // Goods an order of yours will use up (when the preview reports them) come off the stock shown, so it goes down as you add orders.
+      const ordered = g ? n0(g.ordered != null ? g.ordered : g.spent) : 0;
+      return { id: def.id, name: g && g.name ? g.name : goodName(def), icon: def.icon, tip: def.tip, have: !!(g || s), now: now, shown: now == null ? null : now - ordered, ordered: ordered,
+        end: g && g.end != null ? n0(g.end) : null, made: g ? n0(g.made) : null, used: g ? n0(g.used) : null, sold: g ? n0(g.sold) : null, bought: g ? n0(g.bought) : null, last: null };
+    });
+    const snap = { coin: m.coin, people: m.people }; rows.forEach(function (r) { snap[r.id] = r.now; });
+    remember(year, snap);
+    const prev = recalled(year - 1);
+    rows.forEach(function (r) { if (prev && prev[r.id] != null && r.now != null) r.last = r.now - prev[r.id]; });
+    const coinLast = last && last.before && last.after ? last.after.coin - last.before.coin : prev ? m.coin - prev.coin : null;
+    const peopleLast = last && last.before && last.after ? last.after.people - last.before.people : prev ? m.people - prev.people : null;
+    return { p: p, year: year, goods: rows, cost: cost,
+      coin: { now: m.coin, left: m.coin - cost, end: p && p.coin && p.coin.end != null ? n0(p.coin.end) : null, last: coinLast },
+      people: { now: m.people, end: p && p.people && p.people.end != null ? n0(p.people.end) : null, last: peopleLast } };
+  }
+  function makesText(e) {
+    const top = e ? e.goods.filter(function (g) { return g.made > 0.4; }).sort(function (a, b) { return b.made - a.made; }).slice(0, 3).map(function (g) { return g.name; }) : [];
+    return top.length ? joinWords(top) : "food, timber and the goods of its ports";
+  }
+
+  // ---- The fold-out: "Pros · Cons · Next year" ----------------------------------------------------------------------
+  // Each order or law shows its "what" and cost at once. The numbers are computed ONLY when someone opens the fold-out (asking
+  // the preview for every button at once would make a light laptop crawl). `acts` is one DolActions entry, or a list (a law with
+  // several options shows each option's block). `ctx` names the town or person it is about, for the "people in the town" line.
+  function actionsApi() { return typeof DolActions !== "undefined" && DolActions && typeof DolActions.list === "function" ? DolActions : null; }
+  let actCache = {};   // lists asked for during this draw only
+  function actionsFor(level, ctx) {
+    const A = actionsApi(); if (!A) return [];
+    ctx = ctx || {};
+    const key = level + ":" + (ctx.town || "") + ":" + (ctx.person || "");
+    if (!actCache[key]) actCache[key] = safe(function () { return A.list({ level: level, town: ctx.town, person: ctx.person }) || []; }, []);
+    return actCache[key];
+  }
+  function sameJson(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  // Find the catalogue entry for an order (or a law choice). Extra fields on the order (cost, why) are ignored.
+  function findAction(level, ctx, order, policy) {
+    const list = actionsFor(level, ctx);
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (policy) { if (a.policy && a.policy.key === policy.key && a.policy.value === policy.value) return a; continue; }
+      if (!order || !a.order || a.order.type !== order.type) continue;
+      const ks = Object.keys(a.order).filter(function (k) { return k !== "cost" && k !== "why" && k !== "legal"; });
+      if (ks.every(function (k) { return sameJson(a.order[k], order[k]); })) return a;
     }
-    const m = safe(function () { return D.mission(); }, null);
-    card.extras.push(el("p", "dc-label", "Your secret Mission"));
-    card.extras.push(el("p", "dc-where", m ? m.text + " (" + m.done + " of " + m.needed + " steps done). Only you know it." : "Only you know it."));
-    card.extras.push(el("p", "dc-where", "Click the Standings badge under your Council any time to see how you are doing."));
+    return null;
+  }
+  function coinOf(a) { return a && a.cost ? (typeof a.cost === "number" ? a.cost : n0(a.cost.coin)) : 0; }
+  function goodsWords(goods) {
+    return goods ? Object.keys(goods).filter(function (k) { return goods[k] > 0; }).map(function (k) {
+      const def = GOOD_DEFS.filter(function (d) { return d.keys.indexOf(k) >= 0 || d.id === k; })[0];
+      return fmt(goods[k]) + " " + (def ? goodName(def) : k);
+    }) : [];
+  }
+  // "28 Coin and 1 Timber now, 0.4 Coin a year after"
+  function costText(a) {
+    const now = [], c = coinOf(a); if (c > 0) now.push(fmt(c) + " Coin");
+    goodsWords(a.cost && typeof a.cost === "object" ? a.cost.goods : null).forEach(function (w) { now.push(w); });
+    let s = now.length ? joinWords(now) + " now" : "Free";
+    const up = a.upkeep && n0(a.upkeep.coin) > 0 ? fmt(a.upkeep.coin) + " Coin a year after" : "";
+    return up ? s + ", " + up : s;
+  }
+  function rankWord(r) { return r != null ? ordinal(Math.round(r)) : "?"; }
+  // The preview of one action against "without it". Accepts a with/without pair, an absolute "with" preview (compared with
+  // today's preview), or a ready-made difference (r.delta === true). Returns [{ label, from, to, better }] or null.
+  function impactRows(act, ctx) {
+    const A = actionsApi(), D = plays();
+    if (!A || typeof A.preview !== "function") return null;
+    const r = safe(function () { return A.preview(act); }, null);
+    if (!r) return null;
+    if (r.ok === false) return { error: (r.errors && r.errors[0]) || "not available" };
+    let b = r.without || null, w = r.with || null; const isDelta = r.delta === true || r.diff === true;
+    if (!w && !isDelta) w = r;
+    if (!b && !isDelta) b = has(D, "preview") ? safe(function () { return D.preview(); }, null) : null;
+    if (!isDelta && !(b && w)) return null;
+    const rows = [];
+    function add(label, from, to, isRank, unit) {
+      if (from == null || to == null) return;
+      const d = to - from; rows.push({ label: label, from: from, to: to, better: isRank ? d < 0 : d > 0, same: Math.abs(d) < 0.05, rank: !!isRank, unit: unit || "" });
+    }
+    const pick = function (o, path) { return path.reduce(function (x, k) { return x == null ? null : x[k]; }, o); };
+    if (isDelta) {
+      const dd = function (label, v, better) { if (v != null) rows.push({ label: label, delta: n0(v), better: better ? n0(v) < 0 : n0(v) > 0, same: Math.abs(n0(v)) < 0.05 }); };
+      dd("Coin at year's end", pick(r, ["coin", "end"])); dd("Food", pick(r, ["goods", "food", "end"])); dd("People", pick(r, ["people", "end"])); dd("Your rank", pick(r, ["rank", "end"]), true);
+      return rows;
+    }
+    add("Coin at year's end", pick(b, ["coin", "end"]), pick(w, ["coin", "end"]));
+    const fd = GOOD_DEFS[0], bf = pickGood(b.goods, fd), wf = pickGood(w.goods, fd);
+    // Goods MADE in the year, not left at its end: extra goods are sold at market automatically, so a new farm's food
+    // shows up as Coin, and "Food at year's end" would look unchanged. "Made" shows what the building really does.
+    add("Food made this year", bf && n0(bf.made), wf && n0(wf.made));
+    GOOD_DEFS.slice(1).forEach(function (def) {   // other goods only when this action moves them
+      const bg = pickGood(b.goods, def), wg = pickGood(w.goods, def);
+      if (bg && wg && Math.abs(n0(wg.made) - n0(bg.made)) >= 0.5) add(goodName(def) + " made this year", n0(bg.made), n0(wg.made));
+      else if (bg && wg && Math.abs(n0(wg.end) - n0(bg.end)) >= 0.5) add(goodName(def) + " at year's end", n0(bg.end), n0(wg.end));
+    });
+    if (ctx && ctx.town && b.towns && w.towns) {
+      const bt = b.towns.filter(function (t) { return t.id === ctx.town; })[0], wt = w.towns.filter(function (t) { return t.id === ctx.town; })[0];
+      if (bt && wt) add("People in " + townLabel(ctx.town), n0(bt.end), n0(wt.end));
+    } else add("People in your colony", pick(b, ["people", "end"]), pick(w, ["people", "end"]));
+    add("Your rank", pick(b, ["rank", "end"]), pick(w, ["rank", "end"]), true);
+    return rows;
+  }
+  function townLabel(id) { const T = typeof T13 !== "undefined" ? T13 : null; return T && T.townById && T.townById[id] ? T.townById[id].name : id; }
+  function impactNode(rows) {
+    const box = el("div", "dc-numbers");
+    box.appendChild(el("b", "dc-fl", "Next year if you do this"));
+    if (!rows) { box.appendChild(el("p", "dc-note", "The numbers are not available yet.")); return box; }
+    if (rows.error) { box.appendChild(el("p", "dc-note", "No forecast for this one: " + rows.error)); return box; }
+    if (!rows.length) { box.appendChild(el("p", "dc-note", "No big change next year.")); return box; }
+    rows.forEach(function (r) {
+      const line = el("p", "dc-num" + (r.same ? "" : r.better ? " up" : " down"));
+      line.appendChild(el("span", null, r.label));
+      line.appendChild(el("em", null, r.delta != null ? sgn(r.delta) : r.rank ? rankWord(r.from) + " → " + rankWord(r.to) : fmt(r.from) + " → " + fmt(r.to)));
+      box.appendChild(line);
+    });
+    box.appendChild(el("p", "dc-est", "An estimate: the other colonies still move too."));
+    return box;
+  }
+  let proconMarked = false;   // the first fold-out on a card carries data-tut="procon" so the advisor can point at it
+  function foldout(acts, ctx, opts) {
+    const list = (Array.isArray(acts) ? acts : [acts]).filter(Boolean);
+    if (!list.length) return null;
+    const wrap = el("div", "dc-fold");
+    const tog = button("Pros · Cons · Next year", "dc-foldbtn", null);
+    tog.setAttribute("aria-expanded", "false");
+    if (!proconMarked && !(opts && opts.noTut)) { proconMarked = true; tog.dataset.tut = "procon"; }
+    const body = el("div", "dc-foldbody"); body.hidden = true;
+    let built = false;
+    tog.addEventListener("click", function () {
+      const open = body.hidden; body.hidden = !open; tog.setAttribute("aria-expanded", open ? "true" : "false"); wrap.classList.toggle("open", open);
+      if (open && !built) {
+        built = true;
+        list.forEach(function (a) {
+          const blk = el("div", "dc-foldblk");
+          if (list.length > 1) blk.appendChild(el("b", "dc-fl", a.label));
+          const cols = el("div", "dc-proscons");
+          const pros = el("ul", "dc-pros"), cons = el("ul", "dc-cons");
+          (a.pros || []).forEach(function (t) { pros.appendChild(el("li", null, t)); });
+          (a.cons || []).forEach(function (t) { cons.appendChild(el("li", null, t)); });
+          if (!pros.children.length) pros.appendChild(el("li", "none", "No pros listed yet."));
+          if (!cons.children.length) cons.appendChild(el("li", "none", "No cons listed yet."));
+          cols.appendChild(pros); cols.appendChild(cons); blk.appendChild(cols);
+          blk.appendChild(impactNode(impactRows(a, ctx)));
+          body.appendChild(blk);
+        });
+      }
+      if (open) say("procon:open", { id: list[0].id });
+    });
+    wrap.appendChild(tog); wrap.appendChild(body);
+    return wrap;
+  }
+
+  // ---- The Treasury card: this year's plan, line by line ----------------------------------------------------------------------------
+  // Lines with coin:false are goods handed over as duty, not Coin, so they stay out of a table of Coin.
+  function linesOf(x) { return (Array.isArray(x) ? x : x && Array.isArray(x.lines) ? x.lines : []).filter(function (l) { return l.coin !== false; }); }
+  function coinPicture() {
+    const p = newPicture(), c = p.c;
+    sky(c, "#d9c999", "#f3e6c4");
+    rect(c, 60, 96, 180, 36, "#8a6a2e", INK); rect(c, 60, 78, 180, 24, "#a8743a", INK); rect(c, 140, 88, 20, 20, "#e6c340", INK);
+    [[104, 62], [150, 52], [196, 64]].forEach(function (q) { disc(c, q[0], q[1], 16, "#e6c340"); c.strokeStyle = INK; c.lineWidth = 1.6; c.beginPath(); c.arc(q[0], q[1], 16, 0, 6.2832); c.stroke(); disc(c, q[0], q[1], 9, "#f3d77a"); });
+    return p.cv;
+  }
+  function storePicture() {
+    const p = newPicture(), c = p.c;
+    sky(c, "#bcdbe4", "#f3e6c4"); rect(c, 0, 112, PW, 38, "#a8c47a");
+    house(c, 80, 112, 140, 60, "#d9b38a", "#6a4a3a");
+    for (let i = 0; i < 3; i++) { c.fillStyle = "#a8743a"; c.beginPath(); c.ellipse(236 + i * 18, 128, 9, 13, 0, 0, 6.2832); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.4; c.stroke(); }
+    rect(c, 18, 112, 40, 26, "#b0824a", INK); rect(c, 30, 98, 30, 20, "#c89a5a", INK);
+    return p.cv;
+  }
+  function buildTreasury() {
+    const D = plays(), e = economy();
+    const card = { picture: coinPicture(), name: "The Treasury", role: "Your Coin, year by year", story: ["Coin comes in from taxes, land sales and goods sold; it goes out for upkeep, duties to Britain and your orders. Here is the plan for this year, line by line."], dyk: "", actions: [], extras: [], checked: true };
+    if (!e) { card.story.push("The Treasury opens once the game has begun."); return card; }
+    const plan = e.p ? linesOf(e.p.ledger) : [], last = has(D, "lastLedger") ? linesOf(safe(function () { return D.lastLedger(); }, [])) : [];
+    const box = el("div", "dc-treasury"); box.dataset.tut = "treasury";
+    box.appendChild(el("p", "dc-coinnow", "Coin in the chest now: " + fmt(e.coin.now)));
+    if (!e.p) box.appendChild(el("p", "dc-note", "This year's plan is not available yet: it needs the forecast from the rules engine."));
+    // rows: every label from the plan, then any label only last year had
+    const labels = []; plan.concat(last).forEach(function (l) { if (labels.indexOf(l.label) < 0 && Math.abs(n0(l.amount)) >= 0.05) labels.push(l.label); });   // lines that are zero both years are left out to keep the table short
+    const get = function (arr, lab) { const f = arr.filter(function (l) { return l.label === lab; })[0]; return f ? n0(f.amount) : null; };
+    const rows = labels.map(function (lab) { const a = get(plan, lab), b = get(last, lab); return { cls: (a != null ? a : b) < 0 ? "out" : "in", cells: [lab, a == null ? "" : sgn(a), b == null ? "" : sgn(b)] }; });
+    if (e.p && e.coin.end != null) rows.push({ cls: "total", cells: ["Coin at year's end (an estimate)", "about " + fmt(e.coin.end), ""] });
+    if (rows.length) {
+      const tbl = plainTable("dc-table dc-ledger", ["", "This year (plan)", "Last year (actual)"], rows);
+      box.appendChild(tbl);
+    }
+    if (e.cost > 0) box.appendChild(el("p", "dc-note", "Your orders so far cost " + fmt(e.cost) + " Coin; after them you hold " + fmt(e.coin.left) + "."));
+    // the tax law, live: change it here and the plan above changes at once
+    const pol = has(D, "legal") ? safe(function () { return D.legal().policies.tax; }, null) : null, draft = has(D, "draft") ? safe(function () { return D.draft(); }, null) : null;
+    if (pol) {
+      const chosen = draft && draft.pol && draft.pol.tax != null ? draft.pol.tax : pol.current;
+      box.appendChild(el("p", "dc-label", "The tax law"));
+      box.appendChild(el("p", "dc-where", LAWS.tax.options[chosen] || "Taxes: " + chosen));
+      const row = el("div", "dc-taxrow"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", "Taxes");
+      pol.options.forEach(function (opt) {
+        const b = button(opt.charAt(0).toUpperCase() + opt.slice(1), "dc-chip" + (opt === chosen ? " on" : ""), function () {
+          const r = safe(function () { return D.setPolicy("tax", opt); }, null);
+          if (!r || r.ok !== false) say("policy:set", { key: "tax", value: opt });
+          render({ kind: "treasury", id: "treasury" });
+        });
+        b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false"); row.appendChild(b);
+      });
+      box.appendChild(row);
+      box.appendChild(el("p", "dc-note", "You can also change it in the Assembly. High taxes bring more Coin and unhappier people."));
+    }
+    card.extras.push(box);
+    return card;
+  }
+  function buildStorehouse() {
+    const e = economy();
+    const card = { picture: storePicture(), name: "The Storehouse", role: "Everything your colony grows and makes", story: ["Goods are what your colony makes and uses besides Coin. Your people eat Food; ships and mills need Timber. A shortfall is bought with Coin and a surplus is sold at market, so this shows what is likely to happen next year."], dyk: "", actions: [], extras: [], checked: true };
+    if (!e || !e.p) { card.story.push("The yearly forecast is not available yet, so only what is in store is shown."); }
+    const tbl = plainTable("dc-table dc-store", ["Good", "In store", "Made", "Used", "Sold / bought"], e ? e.goods.map(function (g) {
+      const net = g.sold != null ? (g.sold > 0.04 ? "sold " + fmt(g.sold) : g.bought > 0.04 ? "bought " + fmt(g.bought) : "none") : "";
+      return { cells: [g.name, g.shown == null ? "" : fmt(g.shown), g.made == null ? "" : fmt(g.made), g.used == null ? "" : fmt(g.used), net] };
+    }) : []);
+    tbl.dataset.tut = "storehouse"; card.extras.push(tbl);
+    card.extras.push(el("p", "dc-note", "Made, Used and Sold or bought are for next year if you change nothing more. Choosing to hold goods back instead of selling them comes in a later version."));
     return card;
   }
 
-  function buildStandings() {
-    const D = plays(), st = has(D, "standings") ? safe(function () { return D.standings(); }, null) : null;
-    if (!st) return null;
-    const card = { picture: podiumPicture(), name: "You are " + ordinal(st.rank) + " of " + st.of, role: "Standings if the game ended today",
-      story: [st.rank === 1 ? "You lead the thirteen colonies, but a lot can change before 1776." : st.leader.name + " leads right now. A lot can change before 1776."],
-      dyk: "", actions: [], extras: [], checked: true };
-    const tbl = plainTable("dc-table dc-standings", ["", "Colony", "Legacy"], st.rows.map(function (r) {
-      return { cls: r.you ? "you" : "", cells: [String(r.rank), r.name + (r.you ? " (you)" : ""), String(Math.round(r.total))] };
-    }));
-    tbl.dataset.tut = "standings-table";
-    card.extras.push(tbl);
-    // your five parts, each with one plain tip
-    const R = rulesNow(), E = R && R.ENDINGS ? R.ENDINGS[st.ending] : null;
-    card.extras.push(el("p", "dc-label", "Your Legacy in five parts"));
-    const list = el("ul", "dc-options dc-parts");
-    Object.keys(PART_NAMES).forEach(function (k) {
-      const li = el("li", null, PART_NAMES[k] + ": " + Math.round(st.mine[k]) + (st.mult[k] !== 1 ? " (counts x" + st.mult[k] + ")" : "") + ". ");
-      li.appendChild(el("em", null, PART_TIPS[k]));
-      list.appendChild(li);
-    });
-    card.extras.push(list);
-    card.extras.push(el("p", "dc-label", "Heading for: " + st.endingName));
-    card.extras.push(el("p", "dc-where", E ? countsText(E) + " in this ending. The vote can still move: see the Forecast in Letters from London." : "The vote can still move."));
-    card.extras.push(button("Read your goal again", "dc-btn", function () { open({ kind: "goal", id: "goal" }); }));
-    card.extras.push(el("p", "dc-check", "All colonies' standings are shown for now; later, fog of war will hide some."));
+  // ---- 4d. Objectives: the book that opens the game (design section 6) -----------------------------------------------------------
+  const HOW_TO_PLAY = [
+    "Each year, read the news, then decide: build in your towns, set your laws, and use your Council.",
+    "Watch the bar at the top: Coin and goods go down as you add orders, and the Treasury shows the year's plan.",
+    "Press End the year. All thirteen colonies play out the year together, and you see how it went.",
+    "Click the Standings badge any time to come back to this page and check your rank.",
+    "Every choice has a price somewhere else: open Pros · Cons · Next year to see it before you decide."
+  ];
+  function buildObjectives() {
+    const D = plays(), R = rulesNow();
+    const name = safe(function () { return D.colonyName(D.player()); }, "your colony");
+    const st = has(D, "standings") ? safe(function () { return D.standings(); }, null) : null, e = economy();
+    const card = { picture: podiumPicture(), name: "Objectives: make " + name + " the colony history remembers best", role: "What you are playing for, and how you are doing",
+      story: [], dyk: "", actions: [], extras: [], checked: true };
+    function section(num, title) { const h = el("h4", "dc-sec"); h.appendChild(el("span", "dc-secnum", String(num))); h.appendChild(document.createTextNode(title)); card.extras.push(h); }
+    function line(text, cls) { card.extras.push(el("p", cls || "dc-where", text)); }
+    // 1. your colony, four lines
+    section(1, "Your colony");
+    const ul = el("ul", "dc-four");
+    const meters = has(D, "meters") ? safe(function () { return D.meters(); }, null) : null;
+    const pm = safe(function () { return D.player(); }, null), T = typeof T13 !== "undefined" ? T13 : null;
+    const towns = T && T.townsOf && pm ? T.townsOf(pm).map(function (t) { return t.name; }) : [];
+    const council = has(D, "council") ? safe(function () { return D.council(); }, []) : [], P = peopleMod();
+    const names = council.map(function (id) { const p = has(P, "get") ? P.get(id) : null; return p ? p.name : null; }).filter(Boolean);
+    [name + " in " + safe(function () { return D.year(); }, 1763) + (meters ? ": about " + NUM_FMT.format(Math.round(meters.people)) + " people." : "."),
+      "It makes " + makesText(e) + ".",
+      towns.length ? "Its towns: " + joinWords(towns.slice(0, 6)) + (towns.length > 6 ? " and " + (towns.length - 6) + " more" : "") + "." : "Its towns are on the map.",
+      names.length ? "Your Council: " + joinWords(names) + "." : "Your Council will grow as you invite people."].forEach(function (t) { ul.appendChild(el("li", null, t)); });
+    card.extras.push(ul);
+    // 2. main objective
+    section(2, "Main objective");
+    line("Be ranked 1st of 13 colonies in July 1776, by Score (its other name is Legacy).", "dc-story");
+    if (st) {
+      line("Right now you are " + ordinal(st.rank) + " of " + st.of + (st.rank === 1 ? ": you lead." : "; " + st.leader.name + " leads."), "dc-rankline");
+      const parts = el("ul", "dc-options dc-parts");
+      Object.keys(PART_NAMES).forEach(function (k) {
+        const li = el("li", null, PART_NAMES[k] + ": " + Math.round(st.mine[k]) + (st.mult[k] !== 1 ? " (counts x" + st.mult[k] + ")" : "") + ". ");
+        li.appendChild(el("em", null, PART_TIPS[k])); parts.appendChild(li);
+      });
+      card.extras.push(parts);
+      const tbl = plainTable("dc-table dc-standings", ["", "Colony", "Score"], st.rows.map(function (r) { return { cls: r.you ? "you" : "", cells: [String(r.rank), r.name + (r.you ? " (you)" : ""), String(Math.round(r.total))] }; }));
+      tbl.dataset.tut = "standings-table"; card.extras.push(tbl);
+      card.extras.push(el("p", "dc-check", "All colonies' standings are shown for now; later, fog of war will hide some."));
+    }
+    // 3. America's fate
+    section(3, "America's fate");
+    line("In 1776 the colonies vote on independence. How that vote goes picks one of four endings, and each ending changes what counts most. So you race the others while steering where all thirteen are heading.", "dc-story");
+    const E = st && R && R.ENDINGS ? R.ENDINGS[st.ending] : null;
+    if (st) line("Heading for: " + st.endingName + "." + (E ? " Here " + countsText(E).toLowerCase() + ". The vote can still move: see the Forecast in Letters from London." : ""), "dc-rankline");
+    if (R && R.ENDINGS) {
+      const rows = ENDING_ORDER.filter(function (k) { return R.ENDINGS[k]; }).map(function (k) { return { cells: [R.ENDINGS[k].name, ENDING_HOW[k], countsText(R.ENDINGS[k])] }; });
+      const tbl = plainTable("dc-table dc-endings", ["Ending", "What makes it happen", "What counts"], rows); tbl.dataset.tut = "endings-table"; card.extras.push(tbl);
+    }
+    // 4. the secret Mission
+    section(4, "Your secret Mission");
+    const m = has(D, "mission") ? safe(function () { return D.mission(); }, null) : null;
+    if (m) {
+      line(m.text + " Only you know it.", "dc-story");
+      const steps = el("div", "dc-steps"); steps.setAttribute("aria-label", m.done + " of " + m.needed + " steps done");
+      for (let i = 0; i < m.needed; i++) steps.appendChild(el("span", "dc-step" + (i < m.done ? " done" : ""), String(i + 1)));
+      steps.appendChild(el("em", null, m.done + " of " + m.needed + " steps done")); card.extras.push(steps);
+    } else line("Only you know it.");
+    // 5. side objectives
+    section(5, "Side objectives");
+    line("Coming soon: small public goals anyone can race for, each worth a few points. For example:", "dc-where");
+    const side = el("ul", "dc-options dc-soon"); ["First colony with a shipyard", "Feed every town for three years"].forEach(function (t) { side.appendChild(el("li", null, t)); }); card.extras.push(side);
+    // 6. how to play
+    section(6, "How to play");
+    const how = el("ol", "dc-how"); HOW_TO_PLAY.forEach(function (t) { how.appendChild(el("li", null, t)); }); card.extras.push(how);
+    if (typeof DolAdvisor !== "undefined" && DolAdvisor && typeof DolAdvisor.reset === "function") {
+      card.extras.push(button("Replay the advisor", "dc-btn dc-replay", function () { close(); DolAdvisor.reset(); }));
+    }
     return card;
   }
 
   // ---- 5. The layer: one element, rebuilt each time a card opens ----------------------------------------------------
   let layer = null, current = null, openedAt = 0;
+  const LIVE = { treasury: 1, storehouse: 1, objectives: 1 };
+  // Redraw the open card in place (scroll place kept, and an open fold-out stays closed: it is cheap to open again).
+  function redraw() {
+    if (!current || !layer) return;
+    const top = layer.scrollTop; render({ kind: current.kind, id: current.id, town: current.town }); layer.scrollTop = top;
+  }
 
   function ensureLayer() {
     if (layer) return layer;
@@ -358,13 +683,19 @@ var DolCards = (function () {
     // this closes the card, so we stop the key here and mark it handled.
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen()) { close(); e.preventDefault(); e.stopPropagation(); } });
     // Taking an order back out of the tray changes what the open card should offer (the button works again).
-    if (typeof DolBus !== "undefined" && DolBus && DolBus.on) DolBus.on("order:remove", function () { if (current) render({ kind: current.kind, id: current.id, town: current.town }); });
+    if (typeof DolBus !== "undefined" && DolBus && DolBus.on) {
+      DolBus.on("order:remove", function () { if (current) redraw(); });
+      // The money and goods screens follow the draft live: any order or law changing redraws them (keeping the scroll place).
+      ["order:add", "policy:set"].forEach(function (n) { DolBus.on(n, function () { if (current && LIVE[current.kind]) redraw(); }); });
+    }
     return layer;
   }
 
   function render(spec, message) {
+    actCache = {}; proconMarked = false;   // the catalogue is asked once per card drawn
     const card = spec.kind === "person" ? buildPerson(spec.id) : spec.kind === "town" ? buildTown(spec.id) : spec.kind === "building" ? buildBuilding(spec.id, spec.town)
-      : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "law" ? buildLaw(spec.id) : spec.kind === "goal" ? buildGoal() : spec.kind === "standings" ? buildStandings() : null;
+      : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "law" ? buildLaw(spec.id) : spec.kind === "objectives" ? buildObjectives()
+      : spec.kind === "treasury" ? buildTreasury() : spec.kind === "storehouse" ? buildStorehouse() : null;
     if (!card) return false;
     const L = ensureLayer(); L.textContent = ""; L.dataset.kind = spec.kind;
     L.appendChild(button("\u00d7", "dc-close", close)).setAttribute("aria-label", "Close card");
@@ -376,6 +707,7 @@ var DolCards = (function () {
     L.appendChild(pic);
     const body = el("div", "dc-body");
     body.appendChild(el("h3", "dc-name", card.name)); body.appendChild(el("p", "dc-role", card.role));
+    if (card.mood) body.appendChild(moodNode(card.mood));
     card.story.forEach(function (s) { body.appendChild(el("p", "dc-story", s)); });
     // The actions come right after the short story, so "what can I do here?" is on screen without scrolling (the advisor
     // points at them); the extras and the "Did you know?" follow for anyone who wants more.
@@ -393,29 +725,51 @@ var DolCards = (function () {
     return true;
   }
 
-  // One action: a button that adds an order, a greyed button with its reason, or a plain note.
+  // How the people of a town feel: a face and the reasons, in plain words.
+  function moodNode(mood) {
+    const box = el("div", "dc-mood " + mood.face); box.dataset.tut = "town-mood";
+    const M = typeof DolMarkers !== "undefined" ? DolMarkers : null;
+    if (M && M.face) box.appendChild(M.face(mood.face, 30));
+    const words = el("div", "dc-moodtext");
+    words.appendChild(el("b", null, "Mood: " + (M && M.moodWord ? M.moodWord(mood.face) : mood.face)));
+    (mood.reasons || []).slice(0, 4).forEach(function (r) { words.appendChild(el("span", null, r)); });
+    box.appendChild(words);
+    return box;
+  }
+
+  // One action: a button that adds an order or sets a law, a greyed button with its reason, or a plain note. Under the button:
+  // what it does, what it costs, and (when the catalogue knows it) the Pros · Cons · Next year fold-out.
   function actionNode(a, spec) {
     if (a.note) return el("p", "dc-note", a.note);
     const wrap = el("div", "dc-act");
     const b = button(a.label, "dc-btn", function () {
-      const D = plays(); if (!D || !has(D, "addOrder")) return;
-      const r = safe(function () { return D.addOrder(a.order); }, { ok: false, errors: ["The game isn't ready yet."] });
-      if (r && r.ok) { say("order:add", { order: r.order || a.order }); render(spec, a.after || "Added to your orders."); }
-      else render(spec, "That didn't work: " + ((r && r.errors && r.errors[0]) || "try again") + ".");
+      const D = plays(); if (!D) return;
+      let r;
+      if (a.policy && has(D, "setPolicy")) { r = safe(function () { return D.setPolicy(a.policy.key, a.policy.value); }, { ok: false, errors: ["The game isn't ready yet."] }); if (r && r.ok !== false) { say("policy:set", { key: a.policy.key, value: a.policy.value }); render(spec, a.after || "Law set."); return; } }
+      else if (has(D, "addOrder")) {
+        r = safe(function () { return D.addOrder(a.order); }, { ok: false, errors: ["The game isn't ready yet."] });
+        if (r && r.ok) { say("order:add", { order: r.order || a.order }); render(spec, a.after || "Added to your orders."); return; }
+      }
+      render(spec, "That didn't work: " + ((r && r.errors && r.errors[0]) || "try again") + ".");
     });
     if (!a.legal) { b.disabled = true; wrap.classList.add("off"); }
     wrap.appendChild(b);
-    const why = !a.legal ? (a.why ? "Not now: " + a.why + "." : "Not possible right now.") : (a.hint || "");
+    const why = !a.legal ? (a.why ? "Not now: " + a.why + "." : "Not possible right now.") : (a.what || a.hint || "");
     if (why) wrap.appendChild(el("small", null, why));
+    if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
+    if (a.act) { const f = foldout(a.act, a.ctx); if (f) wrap.appendChild(f); }
     return wrap;
   }
 
   // ---- 6. Public functions ----------------------------------------------------------------------------------------
+  // "goal" (the old goal card) and "standings" (the old table) are now one card, "objectives"; the old names still work.
+  const ALIAS = { goal: "objectives", standings: "objectives" };
   function open(spec) {
     if (!spec || !spec.kind) return false;
+    if (ALIAS[spec.kind]) spec = { kind: ALIAS[spec.kind], id: "objectives", town: spec.town };
     const was = current;
     if (!render(spec)) return false;
-    if (was && (was.kind !== spec.kind || was.id !== spec.id)) { say("card:close", { kind: was.kind, id: was.id }); if (was.kind === "goal") say("goal:close", {}); }
+    if (was && (was.kind !== spec.kind || was.id !== spec.id)) { say("card:close", { kind: was.kind, id: was.id }); if (was.kind === "objectives") say("goal:close", {}); }
     current = { kind: spec.kind, id: spec.id, town: spec.town };
     openedAt = Date.now();
     layer.classList.remove("show"); void layer.offsetWidth; layer.classList.add("show");   // restart the slide-in
@@ -428,8 +782,10 @@ var DolCards = (function () {
     const was = current; current = null;
     if (layer) { layer.hidden = true; layer.classList.remove("show"); }
     say("card:close", { kind: was.kind, id: was.id });
-    if (was.kind === "goal") say("goal:close", {});   // the game shows the 1763 news next; the advisor's "goal" step waits for this
+    if (was.kind === "objectives") say("goal:close", {});   // the game shows the 1763 news next; the advisor's "goal" step waits for this
   }
   function isOpen() { return !!current; }
-  return { open: open, close: close, isOpen: isOpen };
+  // economy() and foldout() are shared with panels.js (resource bar, Assembly, Ledger) so the numbers are worked out in one place.
+  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, foldout: foldout, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText,
+    beginDraw: function () { actCache = {}; proconMarked = false; } };
 })();

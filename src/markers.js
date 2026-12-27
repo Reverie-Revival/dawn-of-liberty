@@ -7,7 +7,7 @@
 // The badges are ordinary HTML elements laid over the map canvas. They follow the map because map.js tells us when the
 // camera moved (map.onCamera); nothing runs on a timer, so an idle map costs nothing.
 //
-// Global: DolMarkers = { init, refresh, update, setHidden, icon, iconKinds, pulse }.
+// Global: DolMarkers = { init, refresh, update, setHidden, icon, face, moodWord, iconKinds, kindName, pulse }.
 var DolMarkers = (function () {
   "use strict";
 
@@ -21,7 +21,14 @@ var DolMarkers = (function () {
   var KIND_NAMES = {
     shipyards: "Shipyard", fisheries: "Fishery", trading: "Trading house", mills: "Mill", schools: "School", militia: "Militia",
     farms: "Farms", plantations: "Plantation", lumber: "Lumber", petition: "Petition", aid: "Aid", sympathy: "Aid", muster: "Muster",
-    recruit: "Invite", deal: "Trade deal", mission: "Mission", tick: "Order placed", coin: "Coin"
+    recruit: "Invite", deal: "Trade deal", mission: "Mission", tick: "Order placed", coin: "Coin",
+    food: "Food", tobacco: "Tobacco", timber: "Timber", furs: "Furs", rum: "Rum", imports: "Imported Goods", people: "People"
+  };
+  // Town mood faces (phase 1): green smile, yellow straight face, red frown. The words are what a tag or screen reader says.
+  var MOODS = {
+    happy:  { fill: "#5fae5a", rim: "#2f6a2c", word: "Content" },
+    uneasy: { fill: "#e3b93c", rim: "#8a6a12", word: "Uneasy" },
+    angry:  { fill: "#c8473d", rim: "#6e1f19", word: "Angry" }
   };
 
   // ---- 2. The icons: little pictures drawn in a 24 x 24 box --------------------------------------------------------
@@ -104,6 +111,17 @@ var DolMarkers = (function () {
     tick: function (c) { c.lineWidth = 3.4; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); c.moveTo(5.5, 12.5); c.lineTo(10.2, 17.2); c.lineTo(18.8, 7); c.stroke(); }
   };
   GLYPHS.sympathy = GLYPHS.aid;
+  // The goods on the resource bar. Most reuse the building glyphs (food = wheat, tobacco = leaf, timber = logs, imports = crate),
+  // so one set of drawings serves the whole game; furs and rum are new.
+  GLYPHS.food = GLYPHS.farms; GLYPHS.tobacco = GLYPHS.plantations; GLYPHS.timber = GLYPHS.lumber; GLYPHS.imports = GLYPHS.trading; GLYPHS.people = GLYPHS.recruit;
+  GLYPHS.furs = function (c) { // a pelt: body with four paws and a tail
+    c.beginPath(); c.moveTo(7, 5); c.lineTo(17, 5); c.quadraticCurveTo(19, 9, 17.5, 12); c.lineTo(21, 17); c.lineTo(17, 18); c.lineTo(16, 21); c.lineTo(12, 18.5);
+    c.lineTo(8, 21); c.lineTo(7, 18); c.lineTo(3, 17); c.lineTo(6.5, 12); c.quadraticCurveTo(5, 9, 7, 5); c.closePath(); c.fill();
+  };
+  GLYPHS.rum = function (c) { // a barrel with two hoops
+    c.beginPath(); c.moveTo(6, 3.5); c.lineTo(18, 3.5); c.quadraticCurveTo(21.5, 12, 18, 20.5); c.lineTo(6, 20.5); c.quadraticCurveTo(2.5, 12, 6, 3.5); c.closePath(); c.fill();
+    c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1.4; c.beginPath(); [8, 16].forEach(function (y) { c.moveTo(3.5, y); c.lineTo(20.5, y); }); c.stroke(); c.restore();
+  };
   
   // Paint one icon onto a canvas. Look: a navy disc with a gold rim and a parchment-coloured picture (or a gold disc with a dark tick).
   function paint(canvas, kind, px) {
@@ -136,6 +154,30 @@ var DolMarkers = (function () {
     img.src = iconCache[key]; img.width = px; img.height = px; img.alt = ""; img.draggable = false; img.className = "dolicon";
     return img;
   }
+
+  // face(mood, px) -> an <img> with a mood face drawn by code: "happy" (green smile), "uneasy" (yellow, straight mouth), "angry" (red frown).
+  var faceCache = {};
+  function face(mood, px) {
+    px = px || 18;
+    var m = MOODS[mood] || MOODS.uneasy, key = mood + ":" + px;
+    if (!faceCache[key]) {
+      var cv = document.createElement("canvas"), dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
+      cv.width = cv.height = Math.round(px * dpr);
+      var c = cv.getContext("2d"); c.scale(cv.width / 24, cv.width / 24);
+      c.beginPath(); c.arc(12, 12, 10.6, 0, 6.2832); c.fillStyle = m.fill; c.fill(); c.lineWidth = 1.8; c.strokeStyle = m.rim; c.stroke();
+      c.fillStyle = "#1d1a10"; c.beginPath(); c.arc(8.4, 9.6, 1.5, 0, 6.2832); c.arc(15.6, 9.6, 1.5, 0, 6.2832); c.fill();
+      c.lineWidth = 2; c.lineCap = "round"; c.strokeStyle = "#1d1a10"; c.beginPath();
+      if (mood === "happy") { c.moveTo(7, 14); c.quadraticCurveTo(12, 19.5, 17, 14); }
+      else if (mood === "angry") { c.moveTo(7, 17.5); c.quadraticCurveTo(12, 12, 17, 17.5); c.moveTo(6.2, 7); c.lineTo(10, 8.4); c.moveTo(17.8, 7); c.lineTo(14, 8.4); }
+      else { c.moveTo(7.5, 16); c.lineTo(16.5, 16); }
+      c.stroke();
+      faceCache[key] = cv.toDataURL("image/png");
+    }
+    var img = document.createElement("img");
+    img.src = faceCache[key]; img.width = px; img.height = px; img.alt = ""; img.draggable = false; img.className = "dolface " + mood;
+    return img;
+  }
+  function moodWord(mood) { return (MOODS[mood] || MOODS.uneasy).word; }
 
   // ---- 3. The badges on the map ---------------------------------------------------------------------------------
   var map = null, layer = null, opts = null, badges = {}, hidden = false, towns = [];
@@ -175,17 +217,22 @@ var DolMarkers = (function () {
         if (!!q.legal !== !!p.legal) return q.legal ? 1 : -1;
         return SECTOR_RANK.indexOf(p.sector) - SECTOR_RANK.indexOf(q.sector);
       });
-      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed;
+      // The town's mood face (DolPlay.townMood, from the Foundation builder): shown first on the badge, reasons in the tag.
+      var mood = null;
+      if (typeof DolPlay.townMood === "function") { try { mood = DolPlay.townMood(id); } catch (e) { mood = null; } }
+      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed + "|" + (mood ? mood.face : "");
       if (key !== b.key) {
         b.key = key; b.root.textContent = "";
+        if (mood && MOODS[mood.face]) { var fc = el("span", "bchip bface"); fc.appendChild(face(mood.face, 20)); b.root.appendChild(fc); }
         if (placed) { var t = el("span", "bchip tick"); t.appendChild(icon("tick", 20)); if (placed > 1) t.appendChild(el("b", null, "x" + placed)); b.root.appendChild(t); }
         list.slice(0, MAX_ICONS).forEach(function (a) { var chip = el("span", "bchip" + (a.legal ? "" : " off")); chip.appendChild(icon(a.sector, 20)); b.root.appendChild(chip); });
         if (list.length > MAX_ICONS) b.root.appendChild(el("span", "bmore", "+" + (list.length - MAX_ICONS)));
         if (!list.length && !placed) b.root.appendChild(el("span", "bmore", "-"));
       }
       var words = list.map(function (a) { return KIND_NAMES[a.sector] || a.sector; }).join(", ");
-      b.root.title = name + (words ? ": " + words : "") + (placed ? " (order placed)" : "");
-      b.root.setAttribute("aria-label", name + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
+      var moodText = mood && MOODS[mood.face] ? moodWord(mood.face) + (mood.reasons && mood.reasons.length ? " (" + mood.reasons.join("; ") + ")" : "") : "";
+      b.root.title = name + (moodText ? ". Mood: " + moodText : "") + (words ? ". Can do: " + words : "") + (placed ? " (order placed)" : "");
+      b.root.setAttribute("aria-label", name + (moodText ? ", mood: " + moodText : "") + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
     });
     update();
   }
@@ -210,5 +257,5 @@ var DolMarkers = (function () {
     Object.keys(badges).forEach(function (id) { var r = badges[id].root; r.classList.remove("pulse"); void r.offsetWidth; r.classList.add("pulse"); });
   }
 
-  return { init: init, refresh: refresh, update: update, setHidden: setHidden, icon: icon, iconKinds: Object.keys(GLYPHS), kindName: function (k) { return KIND_NAMES[k] || k; }, pulse: pulse };
+  return { init: init, refresh: refresh, update: update, setHidden: setHidden, icon: icon, face: face, moodWord: moodWord, iconKinds: Object.keys(GLYPHS), kindName: function (k) { return KIND_NAMES[k] || k; }, pulse: pulse };
 })();

@@ -257,6 +257,31 @@ function quick() {
   check(!S.validateOrders(after, "massachusetts", { path: "loyalist", list: [] }).ok, "a comeback path was allowed twice");
   check(S.slotsFor(after.c[1]) < S.slotsFor(Object.assign({}, after.c[1], { st: 0, path: 0 })), "a Shadow Assembly should have fewer Orders");
 
+  // THE YEARLY REPORT (Phase 0). resolveYear also returns { report }: per colony, the Coin lines the year computed and the goods
+  // made and used. It is only ever written to, so it must not change the game. This guards three promises over full games:
+  //  1. the report is there for all 13 colonies and the state does not carry it (the save stays the same size);
+  //  2. the lines ADD UP: start Coin + every Coin line = end Coin (so the Treasury card never shows numbers that do not reconcile);
+  //  3. the year is still deterministic: the same state and orders give the same state again.
+  // (When the report was added, 8 full games were also compared line by line with the engine as it was before: identical.)
+  [3, 17, 52].forEach((seed) => {
+    let s = S.newGame(seed, { humans: ["virginia"] });
+    for (let y = 1763; y <= 1775; y++) {
+      const orders = {};
+      IDS.forEach((id) => { orders[id] = S.computerOrders(s, id); });
+      const r = S.resolveYear(s, orders), again = S.resolveYear(s, orders);
+      check(S.snapshot(r.state) === S.snapshot(again.state), "the same year played twice gave different states (" + seed + ", " + y + ")");
+      check(!("report" in r.state) && Object.keys(r.state).join() === Object.keys(s).join(), "the report leaked into the state");
+      check(Object.keys(r.report).join() === IDS.join(), "the report should cover all 13 colonies, north to south");
+      IDS.forEach((id, i) => {
+        const rep = r.report[id], coinLines = rep.lines.filter((l) => l.coin), sum = coinLines.reduce((t, l) => t + l.amount, 0);
+        check(Math.abs(rep.coinStart + sum - rep.coinEnd) < 0.05 + 0.005 * coinLines.length, "ledger lines do not add up for " + id + " in " + y + ": " + rep.coinStart + " + " + sum + " vs " + rep.coinEnd);
+        check(Math.abs(rep.coinEnd - r.state.c[i].coin) < 0.006, "the report's end Coin differs from the state for " + id);
+        R.GOODS.forEach((gd) => { const g = rep.goods[gd.id]; check(g && g.made >= 0 && g.used >= 0 && g.sold >= 0 && g.bought >= 0, "bad goods line " + gd.id + " for " + id); });
+      });
+      s = r.state;
+    }
+  });
+
   if (failures) { print("Dawn of Liberty sim: FAILED (" + failures + " problems)"); return; }
   print("Dawn of Liberty sim: ok");
 }

@@ -8,6 +8,7 @@ load(ROOT + "/src/rules-data.js");
 load(ROOT + "/src/sim.js");
 load(ROOT + "/src/data.js");     // the map's colony and town tables (T13); this loads fine in the terminal
 load(ROOT + "/src/play.js");
+load(ROOT + "/src/actions.js");  // the action catalogue (phase 0)
 const R = DolRules, S = DolSim, P = DolPlay;
 let failures = 0;
 function check(ok, message) { if (!ok) { failures++; print("BUG: " + message); } }
@@ -575,6 +576,161 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     return snaps.join("|");
   }
   check(runGame(false) === runGame(true), "calling standings() every year changed the game");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// PHASE 0: the preview, the ledger, town mood faces, plain goods and the action catalogue.
+{
+  load(ROOT + "/src/people.js");    // the real people list, loaded only now: earlier tests check how things behave without it
+  P.configure({ store: STORE });
+  const GOOD_KEYS = ["food", "cash", "timber", "furs", "rum", "imports"], FACES = ["happy", "uneasy", "angry"];
+
+  // 12. Previews never change the game, the save or the draft; and listing actions is just as harmless.
+  // Fails if a preview (or an action list or an action preview) leaves a trace: a different save, draft, or later year.
+  {
+    P.start("virginia", 31);
+    for (let y = 1763; y <= 1775; y++) {
+      const before = JSON.stringify(savedRecord()), draftBefore = JSON.stringify(P.draft());
+      const pv = P.preview();
+      check(pv.ok && pv.year === y, "preview should be ok for " + y);
+      P.previewWith({ type: "invest", sector: "farms", town: "williamsburg" });
+      P.previewWith({ policy: { key: "tax", value: "high" } });
+      P.previewWith({ key: "tax", value: "low" });
+      ["colony", "town", "person"].forEach((lv) => {
+        DolActions.list({ level: lv, town: "norfolk", person: (P.invitable()[0] || "") }).forEach((e) => { if (e.order || e.policy) DolActions.preview(e); });
+      });
+      check(JSON.stringify(savedRecord()) === before, "preview or the action list changed the save in " + y);
+      check(JSON.stringify(P.draft()) === draftBefore, "preview changed the draft in " + y);
+      // the same question twice gives the same answer (cache or not)
+      check(JSON.stringify(P.preview()) === JSON.stringify(pv), "preview gave two different answers in " + y);
+      playYear();
+    }
+  }
+
+  // 13. THE PROMISE: preview().coin.end is exactly the Coin after done() with the same draft (the computer colonies' orders come from
+  // the same function on the same state, so there is no reason for even a cent of difference). Also people and Contentment.
+  // Fails if preview and done() ever disagree: the screens would show a Treasury forecast that is wrong.
+  [["virginia", 4], ["massachusetts", 19], ["georgia", 8], ["rhode-island", 2]].forEach((pr) => {
+    P.start(pr[0], pr[1]);
+    for (let y = 1763; y <= 1775; y++) {
+      draftFrom(S.planOrders(engineState(), eidOf(P.player()), PREFS));
+      const pv = P.preview();
+      const people = pv.people.end, mood = pv.mood.end, rankEnd = pv.rank.end;
+      const r = P.done();
+      check(r.ok, "done failed in " + y);
+      check(pv.coin.end === r.after.coin, "preview Coin " + pv.coin.end + " is not the real Coin " + r.after.coin + " (" + pr[0] + " " + y + ")");
+      check(pv.people.end === r.after.people, "preview people " + pv.people.end + " is not the real " + r.after.people);
+      check(mood === P.meters().contentment, "preview Contentment is not the real one");
+      check(rankEnd === P.standings().rank, "preview rank is not the real rank (" + pr[0] + " " + y + ")");
+      pv.towns.forEach((t) => check(t.end === P.townPeople(t.id), "preview town people differ from the real ones: " + t.id + " " + y));
+      const led = P.lastLedger();
+      check(led && led.year === y && Math.abs(led.coinEnd - r.after.coin) < 0.006, "lastLedger should describe the year just played");
+      const sum = led.lines.filter((l) => l.coin).reduce((t, l) => t + l.amount, 0);
+      check(Math.abs(led.coinStart + sum - led.coinEnd) < 0.2, "last year's ledger does not add up in " + y);
+      check(pv.ledger.every((l) => typeof l.label === "string" && typeof l.amount === "number"), "ledger lines need a label and an amount");
+    }
+  });
+
+  // 14. A fishery in Norfolk makes more Food than doing nothing, and costs Coin this year (so Coin at the year's end is lower).
+  {
+    P.start("virginia", 5);
+    const a = P.preview(), b = P.previewWith({ type: "invest", sector: "fisheries", town: "norfolk" });
+    check(b.ok && b.goods.food.made > a.goods.food.made, "a fishery in Norfolk should make more Food");
+    check(b.coin.end < a.coin.end && b.goods.food.name === "Food", "a fishery costs Coin this year");
+    check(Object.keys(a.goods).join() === GOOD_KEYS.join() && GOOD_KEYS.every((k) => ["now", "end", "made", "used", "sold", "bought"].every((f) => typeof a.goods[k][f] === "number")),
+      "preview goods shape");
+    check(a.goods.cash.name === "Tobacco", "Virginia's cash crop should be called Tobacco");
+    check(a.towns.length === T13.townsOf("virginia").length && a.towns.every((t) => FACES.indexOf(t.mood.now) >= 0 && FACES.indexOf(t.mood.end) >= 0), "preview towns need mood faces");
+    check(!P.previewWith({ type: "invest", sector: "fisheries", town: "winchester" }).ok, "a fishery in an inland town should not preview");
+    check(!P.previewWith({ type: "muster" }).ok || P.previewWith({ type: "muster" }).coin.end < a.coin.end, "muster should cost Coin");
+    // a law: high taxes bring more Coin at the year's end than low
+    const hi = P.previewWith({ policy: { key: "tax", value: "high" } }), lo = P.previewWith({ policy: { key: "tax", value: "low" } });
+    check(hi.coin.end > lo.coin.end, "high taxes should bring more Coin than low taxes");
+    const w = DolActions.preview(DolActions.list({ level: "town", town: "norfolk" }).filter((e) => e.id === "build:norfolk:fisheries")[0]);
+    check(w.ok && w.diff.goods.food.made > 0 && w.lines.length > 0 && w.lines.every((l) => typeof l.text === "string"), "DolActions.preview should list what changes");
+  }
+
+  // 15. Goods have plain names; the cash crop depends on the colony.
+  {
+    P.start("virginia", 1);
+    const gs = P.goods();
+    check(gs.map((g) => g.name).join() === "Food,Tobacco,Timber,Furs,Rum,Imported Goods", "plain good names: " + gs.map((g) => g.name));
+    check(gs.every((g) => typeof g.stock === "number" && typeof g.madeLastYear === "number"), "goods need stock and made-last-year");
+    check(P.lastLedger() === null, "no ledger before the first year is played");
+    P.start("massachusetts", 1);
+    check(P.goods()[1].name === "Cash crops" && P.goodName("cash", "southcarolina") === "Rice and indigo", "cash crop names by colony");
+    // the ledger survives a save and a load
+    P.start("virginia", 2); playYear();
+    const led = JSON.stringify(P.lastLedger()); P.save(); P.load();
+    check(JSON.stringify(P.lastLedger()) === led && led !== "null", "load did not restore last year's ledger");
+  }
+
+  // 16. Town mood faces: one of three, with plain reasons, in every town of every colony; a bad year (no food, high taxes) is worse than a good one.
+  {
+    P.start("virginia", 6);
+    for (let y = 1763; y <= 1775; y++) {
+      T13.TOWNS.forEach((t) => {
+        const m = P.townMood(t.id);
+        check(m && FACES.indexOf(m.face) >= 0 && typeof m.score === "number" && m.reasons.length >= 1 && m.reasons.every((x) => typeof x === "string" && x.length > 3), "bad mood for " + t.id + " in " + y);
+      });
+      playYear();
+    }
+    P.start("virginia", 6);
+    const calm = P.townMood("norfolk").score;
+    P.setPolicy("tax", "high");
+    // the preview's end mood reads next year's facts: high taxes there show as a reason and a lower score than low taxes
+    const hi = P.previewWith({ policy: { key: "tax", value: "high" } }), lo = P.previewWith({ policy: { key: "tax", value: "low" } });
+    const nh = hi.towns.filter((t) => t.id === "norfolk")[0], nl = lo.towns.filter((t) => t.id === "norfolk")[0];
+    check(nh.score.end < nl.score.end, "high taxes should leave a town less content than low taxes");
+    check(nh.reasonsEnd.some((x) => x.indexOf("Taxes are high") >= 0), "the reasons should say taxes are high");
+    check(P.townMood("not-a-town") === null && typeof calm === "number", "unknown towns give null");
+  }
+
+  // 17. The action catalogue: every entry has plain words, at least one pro and one con, a way to do it, and unique ids.
+  // Also the written reasons table itself, so a new law option or building cannot be added without its pros and cons.
+  {
+    const RT = DolActions.reasons(), R_ = DolSim.rules;
+    Object.keys(R_.POLICY_NAMES).forEach((key) => R_.POLICY_NAMES[key].forEach((opt) => {
+      const t = RT.laws[key] && RT.laws[key][opt];
+      check(t && t.what && t.pros.length >= 1 && t.cons.length >= 1, "reasons missing for law " + key + "." + opt);
+    }));
+    R_.SECTORS.forEach((sec) => { const t = RT.sectors[sec.id]; check(t && t.what && t.pros.length >= 1 && t.cons.length >= 1, "reasons missing for building " + sec.id); });
+    Object.keys(RT.other).forEach((k) => check(RT.other[k].pros.length >= 1 && RT.other[k].cons.length >= 1, "reasons missing for " + k));
+
+    ["virginia", "massachusetts", "south-carolina"].forEach((m) => {
+      P.start(m, 12);
+      for (let y = 1763; y <= 1775; y += 4) {
+        const all = DolActions.list({ level: "colony" });
+        T13.townsOf(m).forEach((t) => DolActions.list({ level: "town", town: t.id }).forEach((e) => all.push(e)));
+        P.invitable().forEach((id) => DolActions.list({ level: "person", person: id }).forEach((e) => all.push(e)));
+        const ids = {};
+        all.forEach((e) => {
+          check(!ids[e.id] || e.level === "person", "duplicate action id " + e.id); ids[e.id] = 1;
+          check(e.label && e.what && e.pros.length >= 1 && e.cons.length >= 1 && e.pros.every((x) => typeof x === "string" && x.length > 3) && e.cons.every((x) => typeof x === "string" && x.length > 3),
+            "action " + e.id + " needs a label, a what and at least one pro and one con");
+          check((e.order && !e.policy) || (e.policy && !e.order), "action " + e.id + " needs exactly one of order or policy");
+          check(typeof e.legal === "boolean" && (e.legal ? e.why === "" : e.why.indexOf("Not now:") === 0), "action " + e.id + " legal/why wrong: " + e.why);
+          check(typeof e.cost.coin === "number" && typeof e.upkeep.coin === "number", "action " + e.id + " needs cost and upkeep");
+          check(JSON.stringify(e).indexOf("{cash}") < 0, "action " + e.id + " left a {cash} placeholder");
+        });
+        check(all.filter((e) => e.kind === "law").length === 18, "there should be 18 law options");
+        // an action that says it is legal must really go into the draft
+        all.filter((e) => e.legal && e.order && !e.policy).slice(0, 6).forEach((e) => { const r = P.addOrder(e.order); check(r.ok, "legal action " + e.id + " was refused: " + r.errors); P.clearDraft(); });
+        if (y < 1775) playYear();
+      }
+    });
+    P.start("virginia", 3);
+    const who = P.invitable()[0];
+    const inv = DolActions.list({ level: "person", person: who });
+    check(who && inv.length === 1 && inv[0].kind === "invite" && inv[0].order.person === who, "person-level list should offer the invitation");
+    check(DolActions.list({ level: "person", person: "peyton-randolph" }).length === 0, "someone already on the Council cannot be invited");
+    const fish = DolActions.list({ level: "town", town: "norfolk" }).filter((e) => e.id === "build:norfolk:fisheries")[0];
+    check(fish && fish.cost.goods.timber >= 1 && fish.cost.coin > 0 && fish.upkeep.coin > 0 && fish.pros.some((x) => x.indexOf("Food") >= 0), "the fishery entry should say what it makes, costs and runs on");
+    // after the money is spent the entry says why not
+    P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+    const fish2 = DolActions.list({ level: "town", town: "norfolk" }).filter((e) => e.id === "build:norfolk:fisheries")[0];
+    check(!fish2.legal && fish2.why.indexOf("Not now:") === 0, "a second fishery order should say why not");
+  }
 }
 
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }

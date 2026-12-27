@@ -170,13 +170,14 @@ var DolPlay = (function () {
   // Move every town one step toward its target. G.towns is updated.
   // builtNow = ids of towns where something was built this year (only ever in your own colony). Those towns get
   // BUILT_GROWTH_WEIGHT times their normal share of the colony's growth this year; the colony's total is the same.
-  function stepTowns(builtNow) {
-    var S = G.state;
+  function stepTowns(builtNow, X) {
+    X = X || G;                 // X is any { state, towns, base }; the real game by default (preview hands in copies)
+    var S = X.state;
     builtNow = builtNow || [];
     rules().COLONIES.forEach(function (c) {
       var ratio = ratioNow(S, c.id), ts = townsOfColony(c.id), inc = {}, total = 0, weighted = 0, anyBuilt = false;
       ts.forEach(function (t) {
-        var now = G.towns[t.id], target = G.base[t.id] * ratio;
+        var now = X.towns[t.id], target = X.base[t.id] * ratio;
         var lo = now * (1 - TOWN_MAX_STEP), hi = now * (1 + TOWN_MAX_STEP);
         inc[t.id] = Math.max(1, round0(Math.min(hi, Math.max(lo, target)))) - now;   // the plain, unweighted step
         total += inc[t.id];
@@ -188,7 +189,7 @@ var DolPlay = (function () {
       var scale = anyBuilt && total > 0 && weighted > 0 ? total / weighted : 0;
       var prev = {}, given = 0;
       ts.forEach(function (t) {
-        var now = G.towns[t.id], step = inc[t.id];
+        var now = X.towns[t.id], step = inc[t.id];
         prev[t.id] = now;
         if (scale) {
           step = round0(inc[t.id] * (builtNow.indexOf(t.id) >= 0 ? BUILT_GROWTH_WEIGHT : 1) * scale);
@@ -196,7 +197,7 @@ var DolPlay = (function () {
           step = Math.max(-Math.floor(now * TOWN_MAX_STEP), Math.min(Math.floor(now * TOWN_MAX_STEP), step));
           given += step;
         }
-        G.towns[t.id] = Math.max(1, now + step);
+        X.towns[t.id] = Math.max(1, now + step);
       });
       // Rounding (and the cap) can leave the total a few people off. Hand the difference, one person at a time, to
       // the towns that were built in first, then the rest, never past the cap. So the colony's total stays the same.
@@ -206,14 +207,14 @@ var DolPlay = (function () {
         while (diff !== 0 && guard++ < 1000) {
           var moved = false;
           for (var i = 0; i < order.length && diff !== 0; i++) {
-            var id = order[i].id, p0 = prev[id], next = G.towns[id] + dir;
-            if (next >= 1 && next <= Math.floor(p0 * (1 + TOWN_MAX_STEP)) && next >= Math.ceil(p0 * (1 - TOWN_MAX_STEP))) { G.towns[id] = next; diff -= dir; moved = true; }
+            var id = order[i].id, p0 = prev[id], next = X.towns[id] + dir;
+            if (next >= 1 && next <= Math.floor(p0 * (1 + TOWN_MAX_STEP)) && next >= Math.ceil(p0 * (1 - TOWN_MAX_STEP))) { X.towns[id] = next; diff -= dir; moved = true; }
           }
           if (!moved) break;
         }
       }
       // Keep the colony's towns following the colony from here on: the boosted town keeps its extra people next year.
-      if (scale) ts.forEach(function (t) { G.base[t.id] = G.towns[t.id] / ratio; });
+      if (scale) ts.forEach(function (t) { X.base[t.id] = X.towns[t.id] / ratio; });
     });
   }
 
@@ -225,8 +226,9 @@ var DolPlay = (function () {
     if (!e) throw new Error("DolPlay: unknown colony " + mapColonyId);
     if (seed === undefined || seed === null) seed = (Date.now() % 2147483647) + 1;
     stCache = null;
+    pc = null; compOrders = null;
     G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null,
-      built: {}, council: [], last: null };
+      built: {}, council: [], last: null, lastRep: null };
     G.council = startingCouncil();
     seedTowns();
     return true;
@@ -239,7 +241,7 @@ var DolPlay = (function () {
     need();
     // "final" is the vote result (null until the vote), so a finished game cannot be voted again after a reload.
     store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final,
-      built: G.built, council: G.council, last: G.last });
+      built: G.built, council: G.council, last: G.last, rep: G.lastRep });
     return true;
   }
   // Save after a change, unless autosave is off (URL test options turn it off).
@@ -251,9 +253,9 @@ var DolPlay = (function () {
     if (!s || !s.snap || !s.player) return false;
     var state;
     try { state = sim().restore(s.snap); eng(s.player); } catch (err) { return false; }
-    stCache = null;
+    stCache = null; pc = null; compOrders = null;
     G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
-      built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null };
+      built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null };
     G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
     repairTowns();
     return true;
@@ -507,6 +509,10 @@ var DolPlay = (function () {
       if (o.type === "recruit" && o.person && G.state.c[me].ldr > leadersBefore && G.council.indexOf(o.person) < 0) { G.council.push(o.person); joined = o.person; }
     });
     stepTowns(builtNow);
+    // Keep the engine's own ledger for the year just played (the Treasury card's "last year" column).
+    G.lastRep = r.report && r.report[G.eid] ? { year: played, coinStart: r.report[G.eid].coinStart, coinEnd: r.report[G.eid].coinEnd,
+      lines: r.report[G.eid].lines, goods: r.report[G.eid].goods } : null;
+    pc = null; compOrders = null;
     var after = { coin: G.state.c[ids.indexOf(G.eid)].coin, people: colonyPeople(G.state, G.eid) };
     var towns = townsOfColony(G.eid).map(function (t) { return { id: t.id, name: t.name, before: townsBefore[t.id], after: G.towns[t.id] }; });
     stCache = null;
@@ -537,6 +543,175 @@ var DolPlay = (function () {
   }
   // The stored vote result, or null before the vote.
   function finalResult() { need(); return G.final ? copy(G.final) : null; }
+
+
+  // ---------------------------------------------------------------------------------------------------------
+  // GOODS WITH PLAIN NAMES (the wording guide: Food, Tobacco, Timber ... never "Provisions" or "Cash Crops")
+  // ---------------------------------------------------------------------------------------------------------
+  // The engine has one "cash crop" good. What it really is differs by colony, so the name is a small table; a colony
+  // that is not listed here says "Cash crops". (Rice and indigo for the far south, tobacco for the Chesapeake and
+  // North Carolina: still on the design's Verify list with the other 1763 facts.)
+  var GOOD_KEYS = { provisions: "food", cash: "cash", timber: "timber", furs: "furs", rum: "rum", imports: "imports" };   // engine id -> plain key
+  var GOOD_NAMES = { food: "Food", cash: "Cash crops", timber: "Timber", furs: "Furs", rum: "Rum", imports: "Imported Goods" };
+  var CASH_CROP_NAME = { virginia: "Tobacco", maryland: "Tobacco", northcarolina: "Tobacco", southcarolina: "Rice and indigo", georgia: "Rice and indigo" };
+  function goodName(key, colonyEngineId) {
+    if (key === "cash") return CASH_CROP_NAME[colonyEngineId || (G && G.eid)] || GOOD_NAMES.cash;
+    return GOOD_NAMES[key] || key;
+  }
+  // The stock of each good, with what was made and used last year (zeros before the first year is played).
+  function goods() {
+    need();
+    var c = G.state.c[sim().ids.indexOf(G.eid)], rep = G.lastRep ? G.lastRep.goods : null;
+    return rules().GOODS.map(function (gd, g) {
+      var key = GOOD_KEYS[gd.id], r = rep && rep[gd.id] ? rep[gd.id] : { made: 0, used: 0, sold: 0, bought: 0, taken: 0 };
+      return { key: key, id: gd.id, name: goodName(key), stock: c.g[g], madeLastYear: r.made, usedLastYear: r.used, soldLastYear: r.sold, boughtLastYear: r.bought };
+    });
+  }
+  // Last year's real ledger for your colony ({ year, coinStart, coinEnd, lines: [{ key, label, amount, coin }], goods }), or null in the first year.
+  function lastLedger() { need(); return G.lastRep ? copy(G.lastRep) : null; }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // TOWN MOOD FACES. Until towns are real units in the engine (phase 3) a town's mood is the colony's Contentment
+  // moved up or down by what is happening in that town. All the numbers are in this table so they are easy to tune.
+  //   happyAt / angryBelow : score at or above happyAt is a green smile; below angryBelow a red frown; between is uneasy.
+  //   The other numbers are points added to (or taken from) the colony's Contentment (0 to 100).
+  // The engine's Contentment already reacts slowly to taxes, so these are small: they show what the town feels THIS year.
+  // ---------------------------------------------------------------------------------------------------------
+  var MOOD = { happyAt: 52, angryBelow: 38, taxLow: 3, taxHigh: -5, foodShort: -8, builtHere: 6, growing: 2, shrinking: -4, troops: -6 };
+  function faceOf(score) { return score >= MOOD.happyAt ? "happy" : score < MOOD.angryBelow ? "angry" : "uneasy"; }
+  // ctx = { c: the colony's engine row, foodShort, builtHere, change (people now minus a year ago, 0 if unknown) }
+  function moodFrom(t, ctx) {
+    var c = ctx.c, score = c.con, why = [];
+    why.push(c.con >= MOOD.happyAt ? "People across the colony are content." : c.con >= MOOD.angryBelow ? "People across the colony are getting restless." : "People across the colony are unhappy.");
+    var tax = rules().POLICY_NAMES.tax[c.pol[0]];
+    if (tax === "low") { score += MOOD.taxLow; why.push("Taxes are low."); }
+    else if (tax === "high") { score += MOOD.taxHigh; why.push("Taxes are high."); }
+    if (ctx.foodShort) { score += MOOD.foodShort; why.push("Not enough food: Food had to be bought."); }
+    if (ctx.builtHere) { score += MOOD.builtHere; why.push("A new building brought work to " + t.name + "."); }
+    if (ctx.change > 0) { score += MOOD.growing; why.push(t.name + " is growing."); }
+    else if (ctx.change < 0) { score += MOOD.shrinking; why.push("People are leaving " + t.name + "."); }
+    if (c.sus > rules().TROOPS_LINE && (t.coastal || isCapital(t))) { score += MOOD.troops; why.push("Troops are quartered here."); }
+    score = Math.round(Math.max(0, Math.min(100, score)));
+    return { face: faceOf(score), score: score, reasons: why };
+  }
+  function townMood(townId) {
+    need();
+    var t = townRow(townId);
+    if (!t) return null;
+    var e = eng(t.colony), c = G.state.c[sim().ids.indexOf(e)], mine = e === G.eid, ctx = { c: c, foodShort: false, builtHere: false, change: 0 };
+    if (mine) {
+      ctx.foodShort = !!(G.lastRep && G.lastRep.goods.provisions.bought > 0) || c.hg > 0;
+      if (G.last) {
+        ctx.builtHere = (G.last.built || []).some(function (b) { return b.town === townId; });
+        (G.last.towns || []).forEach(function (x) { if (x.id === townId) ctx.change = x.after - x.before; });
+      }
+    }
+    return moodFrom(t, ctx);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // THE PREVIEW: play next year on a COPY with the current draft and see what happens (no dice, so it is exact).
+  // resolveYear never touches the state it is given, so nothing here can change the game or the save. The other
+  // twelve colonies use DolSim.computerOrders on the same state, exactly as done() does: so the preview's Coin at
+  // year's end equals the real Coin after done() with the same draft (the test checks this to the last decimal).
+  // Speed: computer orders do not depend on your draft, so they are made once per year; whole previews are cached
+  // on year + draft (+ the extra thing in previewWith) and thrown away when the game moves on.
+  // ---------------------------------------------------------------------------------------------------------
+  var pc = null;            // { key: preview } cache
+  var compOrders = null;    // { key, orders } the computer colonies' orders for this year
+  function computerSet() {
+    var key = G.player + "|" + G.state.year;
+    if (compOrders && compOrders.key === key) return compOrders.orders;
+    var o = {};
+    sim().ids.forEach(function (id) { if (id !== G.eid) o[id] = sim().computerOrders(G.state, id); });
+    compOrders = { key: key, orders: o };
+    return o;
+  }
+  function runYear(d) {
+    var orders = {}, comp = computerSet();
+    sim().ids.forEach(function (id) { orders[id] = id === G.eid ? engineOrders(d) : comp[id]; });
+    return sim().resolveYear(G.state, orders);
+  }
+  function buildPreview(d) {
+    var r = runYear(d), ids = sim().ids, me = ids.indexOf(G.eid), c0 = G.state.c[me], c1 = r.state.c[me], rep = r.report[G.eid];
+    var out = { ok: true, year: G.state.year };
+    out.coin = { now: c0.coin, end: c1.coin };
+    out.people = { now: colonyPeople(G.state, G.eid), end: colonyPeople(r.state, G.eid) };
+    out.mood = { now: c0.con, end: c1.con };
+    out.britain = { suspicion: { now: c0.sus, end: c1.sus }, favor: { now: c0.fav, end: c1.fav } };
+    out.goods = {};
+    rules().GOODS.forEach(function (gd, g) {
+      var key = GOOD_KEYS[gd.id], x = rep.goods[gd.id];
+      out.goods[key] = { name: goodName(key), now: c0.g[g], end: c1.g[g], made: x.made, used: x.used, sold: x.sold, bought: x.bought, taken: x.taken };
+    });
+    var fs = sim().finalScores(r.state), rankEnd = 0;
+    fs.scores.forEach(function (row) { if (row.id === G.eid) rankEnd = row.rank; });
+    out.rank = { now: standings().rank, end: rankEnd };
+    // Towns: step a COPY of the town numbers, then judge the mood with next year's facts.
+    var built = [];
+    d.list.forEach(function (o) {
+      var k = rules().SECTORS.map(function (x) { return x.id; }).indexOf(o.sector);
+      if (o.type === "invest" && o.town && tagProblem(o) === "" && k >= 0 && c1.s[k] > c0.s[k] && built.indexOf(o.town) < 0) built.push(o.town);
+    });
+    var X = { state: r.state, towns: copy(G.towns), base: copy(G.base) };
+    stepTowns(built, X);
+    out.towns = townsOfColony(G.eid).map(function (t) {
+      var now = townMood(t.id), end = moodFrom(t, { c: c1, foodShort: rep.goods.provisions.bought > 0, builtHere: built.indexOf(t.id) >= 0, change: X.towns[t.id] - G.towns[t.id] });
+      return { id: t.id, name: t.name, now: G.towns[t.id], end: X.towns[t.id], mood: { now: now.face, end: end.face }, score: { now: now.score, end: end.score }, reasonsEnd: end.reasons };
+    });
+    out.ledger = rep.lines.map(function (l) { return { key: l.key, label: l.label, amount: l.amount, coin: l.coin }; });
+    return out;
+  }
+  function previewKey(d, extra) { return G.player + "|" + G.state.year + "|" + JSON.stringify(d) + (extra ? "|" + JSON.stringify(extra) : ""); }
+  function cached(key, make) {
+    if (pc && pc.size > 40) pc = null;     // a long session of clicking must not pile up copies
+    if (!pc) pc = { size: 0, items: {} };
+    if (!pc.items[key]) { pc.items[key] = make(); pc.size++; }
+    return copy(pc.items[key]);
+  }
+  function preview() {
+    need();
+    if (isOver()) return { ok: false, errors: ["the game is over: time for the vote"] };
+    return cached(previewKey(G.draft), function () { return buildPreview(G.draft); });
+  }
+  // Is this order legal to add to the draft right now? { ok, why } with a plain sentence (the same words everywhere).
+  function canAdd(order) {
+    need();
+    if (isOver()) return { ok: false, why: "Not now: the game is over." };
+    var clean = {};
+    ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (order && order[k] !== undefined) clean[k] = copy(order[k]); });
+    var problem = tagProblem(clean);
+    if (problem) return { ok: false, why: "Not now: " + problem + "." };
+    var next = copy(G.draft); next.list.push(clean);
+    var v = sim().validateOrders(G.state, G.eid, engineOrders(next));
+    if (v.ok) return { ok: true, why: "" };
+    var msg = (v.errors || []).join(" ");
+    var c = G.state.c[sim().ids.indexOf(G.eid)], used = slotsUsed();
+    if (msg.indexOf("afford") >= 0) return { ok: false, why: "Not now: you need " + Math.round(v.cost) + " Coin in all this year and have " + Math.round(c.coin) + "." };
+    if (msg.indexOf("too many orders") >= 0 && clean.type !== "mission") return { ok: false, why: "Not now: all " + used.slots + " orders are used." };
+    if (msg.indexOf("twice") >= 0 || msg.indexOf("only one") >= 0 || msg.indexOf("two deals") >= 0) return { ok: false, why: "Not now: you already have this order this year." };
+    if (msg.indexOf("Goodwill") >= 0) return { ok: false, why: "Not now: you need more Goodwill." };
+    if (msg.indexOf("boycott") >= 0) return { ok: false, why: "Not now: the boycott blocks buying Imported Goods." };
+    return { ok: false, why: "Not now: " + ((v.errors && v.errors[0]) || "the engine will not take this order") + "." };
+  }
+  // The draft plus ONE more thing: an order ({ type: ... , maybe town / person }) or a law ({ key, value } or { policy: { key, value } }).
+  function previewWith(extra) {
+    need();
+    if (isOver()) return { ok: false, errors: ["the game is over: time for the vote"] };
+    var next = copy(G.draft);
+    var pol = extra && extra.policy ? extra.policy : (extra && extra.key !== undefined && extra.value !== undefined ? extra : null);
+    if (pol) next.pol[pol.key] = pol.value;
+    else {
+      var clean = {};
+      ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (extra && extra[k] !== undefined) clean[k] = copy(extra[k]); });
+      var problem = tagProblem(clean);
+      if (problem) return { ok: false, errors: [problem] };
+      next.list.push(clean);
+    }
+    var v = sim().validateOrders(G.state, G.eid, engineOrders(next));
+    if (!v.ok) return { ok: false, errors: v.errors };      // resolveYear would quietly drop invalid orders, which would mislead
+    return cached(previewKey(next, "with"), function () { return buildPreview(next); });
+  }
 
   // ---------------------------------------------------------------------------------------------------------
   // DESCRIBE: the decisions screen as plain text (for tests and a Claude playtester)
@@ -589,6 +764,7 @@ var DolPlay = (function () {
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
+    preview: preview, previewWith: previewWith, lastLedger: lastLedger, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
   };
 })();

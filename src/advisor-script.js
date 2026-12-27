@@ -26,8 +26,12 @@ var DolAdvisorScript = (function () {
     var n = document.querySelector(sel);
     return !!n && !n.hidden && n.offsetWidth > 0 && n.offsetHeight > 0;
   }
-  function noGoalCard() { return typeof document !== "undefined" && !onScreen('.dolcard[data-kind="goal"]'); }
+  function noGoalCard() { return typeof document !== "undefined" && !onScreen('.dolcard[data-kind="objectives"]'); }
   function noNewsCard() { return typeof document !== "undefined" && !onScreen('[data-tut="news-card"]'); }
+  // Steps that point at something only on screen after the player does a thing: if it is not there, skip the step.
+  function noTreasuryCard() { return typeof document !== "undefined" && !onScreen('[data-tut="treasury"]'); }
+  function noProconToggle() { return typeof document !== "undefined" && !onScreen('[data-tut="procon"]'); }
+  function noResourceBar() { return typeof document !== "undefined" && !onScreen('[data-tut="resources"]'); }
   function noChangedCard() { return typeof document !== "undefined" && !onScreen('[data-tut="changed-card"]'); }
 
   var steps = [
@@ -36,7 +40,7 @@ var DolAdvisorScript = (function () {
       say: function (a) { return "Welcome, young leader! I am " + a.name + ". Your goal: make Virginia the colony history remembers best. In 1776 all thirteen colonies are ranked 1 to 13. You also help decide whether America declares independence, and that changes what counts most."; } },
 
     { id: "goal", year: 1763, target: { tut: "card" }, wait: "goal:close", skipIf: noGoalCard,
-      say: "Read this card: it is what you are playing for. Close it when you are ready." },
+      say: "Read your Objectives: it is what you are playing for, and it has your colony, your rank, and how to play. Close it when you are ready. You can open it again any time from the badge on the left." },
 
     { id: "news", year: 1763, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
       say: "Each year starts with the news. Read it: it tells you what Britain wants this year. Close the card when you are ready." },
@@ -44,8 +48,17 @@ var DolAdvisorScript = (function () {
     { id: "coin", year: 1763, target: { tut: "coin" }, wait: "next",
       say: "This is your Coin, the money of your colony. Orders cost Coin, so spend it wisely. Next to it you can see the year. We start in 1763, and the road to independence is long." },
 
+    { id: "resources", year: 1763, target: { tut: "resources" }, wait: "next", skipIf: noResourceBar,
+      say: "Along the top are your goods: Food to feed your people, Timber to build, and more. The little arrows show whether each one rose or fell last year. Hover over one, or tap it, and it tells you where it comes from and where it goes." },
+
+    { id: "treasury-open", year: 1763, target: { tut: "coin" }, wait: "card:open", match: { kind: "treasury" }, canSkip: true,
+      say: "Money first. Click your Coin, here or on the top bar, to open the Treasury." },
+
+    { id: "treasury", year: 1763, target: { tut: "treasury" }, wait: "card:close", match: { kind: "treasury" }, canSkip: true, skipIf: noTreasuryCard,
+      say: "The Treasury shows this year line by line: taxes in, upkeep and orders out, and the Coin you will have left at the end. Change the tax law here and watch the numbers move. Close the card when you have looked." },
+
     { id: "standings", year: 1763, target: { tut: "standings" }, wait: "next",
-      say: "This badge shows your place among the thirteen colonies if the game ended today. Click it any time to see everyone's score." },
+      say: "This badge shows your place among the thirteen colonies if the game ended today. Click it any time to open your Objectives and see everyone's score." },
 
     { id: "colony", year: 1763, target: null, wait: "next",
       say: "And here is Virginia, all of it! Look at the little badges on the towns. Each badge shows something that town can do for you this year: a ship, a sheaf of wheat, a book. Not every town can do everything." },
@@ -53,6 +66,9 @@ var DolAdvisorScript = (function () {
     { id: "click-norfolk", year: 1763, target: { town: "norfolk" }, wait: "town:select", match: { id: "norfolk" },
       showMe: { goTown: "norfolk", openTown: "norfolk" },
       say: "Norfolk is our busiest port. Click it and let us see what it can do." },
+
+    { id: "procon", year: 1763, target: { tut: "procon" }, wait: "procon:open", canSkip: true, skipIf: noProconToggle,
+      say: "Before you choose, press Pros, Cons, Next year under a button. It tells you what you gain, what it costs you, and what changes next year. Every choice has a price somewhere." },
 
     { id: "first-order", year: 1763, target: { card: "town" }, wait: "order:add",
       showMe: { openTown: "norfolk" },

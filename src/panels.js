@@ -124,6 +124,7 @@
     const oldBody = p.querySelector(".dbody"), keepScroll = oldBody && !scrollReset ? oldBody.scrollTop : 0;
     const focusKey = p.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.key : null;
     scrollReset = false;
+    if (typeof DolCards !== "undefined" && DolCards.beginDraw) DolCards.beginDraw();   // ask the action catalogue afresh for this draw
     p.textContent = "";
     // Each fact is asked for once per render and handed down (meters() already holds the order counts).
     const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders;
@@ -165,6 +166,17 @@
     body.scrollTop = keepScroll;
     if (focusKey) { const again = Array.from(p.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === focusKey; }); if (again) again.focus({ preventScroll: true }); }
   }
+  // "What it does, what it costs" and the Pros \u00b7 Cons \u00b7 Next year fold-out under a button, when the action catalogue (DolActions)
+  // knows the action. The fold-out only works out its numbers when opened (DolCards.foldout), so the panel stays light.
+  function withFold(btn, acts, ctx) {
+    if (typeof DolCards === "undefined" || !DolCards.foldout) return btn;
+    const list = (Array.isArray(acts) ? acts : [acts]).filter(Boolean);
+    if (!list.length) return btn;
+    const wrap = el("div", "ordwrap"); wrap.appendChild(btn);
+    if (list.length === 1 && list[0].what) wrap.appendChild(el("span", "ocost", list[0].what + (DolCards.costText ? " Costs: " + DolCards.costText(list[0]) + "." : "")));
+    const f = DolCards.foldout(list, ctx || {}, { noTut: true }); if (f) wrap.appendChild(f);
+    return wrap;
+  }
   function stat(label, value, cls) { const s = el("div", "stat" + (cls ? " " + cls : "")); s.appendChild(el("small", null, label)); s.appendChild(el("b", null, value)); return s; }
 
   function renderPolicies(body, legal) {
@@ -188,6 +200,10 @@
         row.appendChild(b);
       });
       box.appendChild(row);
+      if (typeof DolCards !== "undefined" && DolCards.actionsFor) {
+        const f = withFold(el("span"), DolCards.actionsFor("colony", {}).filter(function (a) { return a.policy && a.policy.key === key; }), {});
+        if (f.className === "ordwrap") { f.removeChild(f.firstChild); box.appendChild(f); }
+      }
       if (chosen !== pol.current) box.appendChild(el("p", "pnow", "Now: " + (lab.options[pol.current] || pol.current) + ". This changes when you press DONE."));
       body.appendChild(box);
     });
@@ -228,7 +244,10 @@
       if (!Array.isArray(items)) items = [items];
       if (!items.length) return;
       const box = el("div", "ogroup"); box.appendChild(el("h4", null, g[1]));
-      items.forEach(function (o, i) { box.appendChild(keyed(orderButton(o, g[0]), "ord:" + g[0] + ":" + i)); });
+      items.forEach(function (o, i) {
+        const btn = keyed(orderButton(o, g[0]), "ord:" + g[0] + ":" + i);
+        box.appendChild(g[0] === "invest" || typeof DolCards === "undefined" || !DolCards.findAction ? btn : withFold(btn, DolCards.findAction("colony", {}, cleanOrder(o)), {}));
+      });
       body.appendChild(box);
     });
   }
@@ -251,7 +270,7 @@
         notice = r && r.ok === false ? (r.errors || ["That order cannot be added."]).join(" ") : "";
         rerender();
       });
-      box.appendChild(keyed(b, "inv:" + i));
+      box.appendChild(withFold(keyed(b, "inv:" + i), typeof DolCards !== "undefined" && DolCards.findAction ? DolCards.findAction("person", { person: id }, { type: "recruit", person: id }) : null, { person: id }));
     });
     body.appendChild(box);
   }
@@ -437,8 +456,95 @@
     document.body.appendChild(council);
     // The Standings badge sits right under the Council: your place among the thirteen if the game ended today.
     badge = el("button", "standbadge"); badge.type = "button"; badge.id = "standbadge"; badge.hidden = true; badge.setAttribute("data-tut", "standings");
-    badge.addEventListener("click", function () { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "standings", id: "standings" }); });
+    badge.addEventListener("click", function () { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "objectives", id: "objectives" }); });
     document.body.appendChild(badge);
+    buildResBar();
+  }
+
+  // ---- 3c. The resource bar: Coin, goods and People, in a slim strip under the top bar ---------------------------------------------
+  // Why a strip and not more pills in the top bar: the owner's rule is that the top-bar pills never grow. Each item shows the amount, an
+  // arrow for last year's change, and a tag (hover, or first tap on a touch screen) with where it comes from and goes. Opening an
+  // item (click, or second tap) opens the Treasury (Coin), the Storehouse (goods) or Objectives (People).
+  // The numbers come from DolCards.economy(), which asks DolPlay.preview(); until that exists the bar shows Coin and People only.
+  let bar = null, barTag = null, pinned = null, hovered = null, lastEco = null;
+  function buildResBar() {
+    bar = el("nav", "resbar"); bar.id = "resbar"; bar.hidden = true; bar.setAttribute("data-tut", "resources"); bar.setAttribute("aria-label", "Your Coin and goods");
+    barTag = el("div", "restag"); barTag.hidden = true; barTag.setAttribute("role", "tooltip");
+    document.body.appendChild(bar); document.body.appendChild(barTag);
+    // a tap anywhere else puts a pinned tag away
+    document.addEventListener("pointerdown", function (e) { if (pinned && !(e.target.closest && e.target.closest(".resitem"))) { pinned = null; showTag(); } });
+  }
+  function eco() { return typeof DolCards !== "undefined" && DolCards.economy ? DolCards.economy() : null; }
+  function arrowEl(v) {
+    if (v == null || Math.abs(v) < 0.04) return null;
+    const a = el("span", "rarr " + (v > 0 ? "up" : "down"), v > 0 ? "\u25B2" : "\u25BC"); a.title = "Last year: " + (v > 0 ? "up " : "down ") + fm(Math.abs(v)); return a;
+  }
+  function fm(v) { return typeof DolCards !== "undefined" && DolCards.fmt ? DolCards.fmt(v) : num(v); }
+  function sg(v) { return typeof DolCards !== "undefined" && DolCards.sgn ? DolCards.sgn(v) : num(v); }
+  // The words in each item's tag: where it comes from, where it goes.
+  function tagLines(id, e) {
+    const out = [];
+    if (id === "coin") {
+      out.push(["Coin", "In the chest now: " + fm(e.coin.now) + ". Your orders cost " + fm(e.cost) + ", leaving " + fm(e.coin.left) + "."]);
+      if (e.coin.end != null) out.push(["", "At year's end: about " + fm(e.coin.end) + " (an estimate)."]);
+      if (e.coin.last != null) out.push(["", "Last year it " + (e.coin.last >= 0 ? "rose" : "fell") + " by " + fm(Math.abs(e.coin.last)) + "."]);
+      out.push(["em", "Open the Treasury for every line."]);
+    } else if (id === "people") {
+      out.push(["People", NUM_FMT.format(Math.round(e.people.now)) + " live in your colony" + (e.people.end != null ? "; about " + NUM_FMT.format(Math.round(e.people.end)) + " next year." : ".")]);
+      if (e.people.last != null) out.push(["", "Last year: " + sg(e.people.last) + "."]);
+      out.push(["em", "Open your Objectives."]);
+    } else {
+      const g = e.goods.filter(function (x) { return x.id === id; })[0];
+      if (!g) return out;
+      out.push([g.name, g.now == null ? "No figures yet." : "In store: " + fm(g.shown) + "."]);
+      if (g.made != null) out.push(["", "Next year: made " + fm(g.made) + ", used " + fm(g.used) + (g.sold > 0.04 ? ", sold " + fm(g.sold) : g.bought > 0.04 ? ", bought " + fm(g.bought) : "") + "."]);
+      if (g.last != null) out.push(["", "Last year it " + (g.last >= 0 ? "rose" : "fell") + " by " + fm(Math.abs(g.last)) + "."]);
+      out.push(["em", g.tip]);
+    }
+    return out;
+  }
+  function showTag() {
+    const id = pinned || hovered;
+    if (!id || !lastEco) { barTag.hidden = true; return; }
+    const item = bar.querySelector('[data-res="' + id + '"]'), lines = tagLines(id, lastEco);
+    if (!item || !lines.length) { barTag.hidden = true; return; }
+    barTag.textContent = "";
+    lines.forEach(function (l, i) { barTag.appendChild(el(l[0] === "em" ? "em" : i === 0 ? "b" : "span", null, i === 0 ? l[0] : l[1])); if (i === 0 && l[1]) barTag.appendChild(el("span", null, l[1])); });
+    barTag.hidden = false;
+    const r = item.getBoundingClientRect(), w = barTag.offsetWidth;
+    barTag.style.top = Math.round(r.bottom + 6) + "px";
+    barTag.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(r.left))) + "px";
+  }
+  function openRes(id) {
+    if (typeof DolCards === "undefined" || !DolCards.open) return;
+    DolCards.open(id === "coin" ? { kind: "treasury", id: "treasury" } : id === "people" ? { kind: "objectives", id: "objectives" } : { kind: "storehouse", id: "storehouse" });
+  }
+  function refreshBar() {
+    if (!bar) return;
+    const e = playing ? eco() : null; lastEco = e;
+    bar.hidden = !e;
+    if (!e) { barTag.hidden = true; return; }
+    bar.textContent = "";
+    const items = [{ id: "coin", name: "Coin", icon: "coin", value: fm(e.coin.left), last: e.coin.last, low: e.coin.left < 0 }];
+    e.goods.forEach(function (g) { if (g.shown != null) items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), last: g.last, low: g.shown < 0 }); });
+    items.push({ id: "people", name: "People", icon: "people", value: NUM_FMT.format(Math.round(e.people.now)), last: e.people.last });
+    items.forEach(function (it) {
+      const b = el("button", "resitem" + (it.low ? " low" : "") + (pinned === it.id ? " pinned" : "")); b.type = "button"; b.dataset.res = it.id;
+      b.setAttribute("aria-label", it.name + " " + it.value + ". Open it.");
+      b.appendChild(iconEl(it.icon, 20)); b.appendChild(el("span", "rlab", it.name)); b.appendChild(el("b", null, it.value));
+      const a = arrowEl(it.last); if (a) b.appendChild(a);
+      b.addEventListener("mouseenter", function () { hovered = it.id; showTag(); });
+      b.addEventListener("mouseleave", function () { if (hovered === it.id) hovered = null; showTag(); });
+      b.addEventListener("focus", function () { hovered = it.id; showTag(); });
+      b.addEventListener("blur", function () { if (hovered === it.id) hovered = null; showTag(); });
+      b.addEventListener("click", function (ev) {
+        // Touch: the first tap shows the tag, the second opens the card. A mouse already saw the tag on hover, so one click opens it.
+        if (ev.pointerType === "touch" && pinned !== it.id) { pinned = it.id; refreshBar(); return; }
+        pinned = null; hovered = null; showTag(); openRes(it.id);
+      });
+      bar.appendChild(b);
+    });
+    showTag();
   }
   // Rebuilt on every refresh: DolPlay keeps one answer per year, so asking again is cheap.
   function refreshStandings() {
@@ -451,8 +557,8 @@
     badge.appendChild(el("b", null, ordinal(st.rank) + " of " + st.of));
     badge.appendChild(el("small", null, "Leader: " + (st.rank === 1 ? "you" : st.leader.name)));
     badge.appendChild(el("small", null, "Heading for: " + st.endingName));
-    badge.title = "Where you stand if the game ended today. Click for all thirteen colonies.";
-    badge.setAttribute("aria-label", "Standings: " + ordinal(st.rank) + " of " + st.of + ". Click to open.");
+    badge.title = "Where you stand if the game ended today. Click to open your Objectives, with all thirteen colonies.";
+    badge.setAttribute("aria-label", "Standings: " + ordinal(st.rank) + " of " + st.of + ". Click to open your Objectives.");
   }
   // What an order costs, read from the engine's list of legal orders.
   function costOf(o, legal) {
@@ -497,15 +603,22 @@
   function refreshTray() {
     if (!tray) return;
     tray.hidden = !playing || !DolPlay || (typeof DolPlay.player === "function" && !safePlayer());
-    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; return; }
+    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; if (bar) bar.hidden = true; if (barTag) barTag.hidden = true; return; }
     const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, draft = DolPlay.draft();
     const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
     tray.textContent = "";
     // top row: Coin, year, slots
     const top = el("div", "trow");
     const coin = el("div", "tstat tcoin"); coin.setAttribute("data-tut", "coin");
-    coin.appendChild(el("small", null, "Coin")); coin.appendChild(el("b", null, num(m.coin)));
-    coin.appendChild(el("span", cost > m.coin + 0.001 ? "bad" : "", cost > 0 ? "after orders: " + num(m.coin - cost) : "nothing planned"));
+    // Live budget: the big number is the Coin left after your orders, so it goes down as you add them (and up as you take them out).
+    const e = eco();
+    coin.appendChild(el("small", null, "Coin")); coin.appendChild(el("b", null, num(m.coin - cost)));
+    coin.appendChild(el("span", cost > m.coin + 0.001 ? "bad" : "", cost > 0 ? "of " + num(m.coin) + ", orders cost " + num(cost) : "nothing planned yet"));
+    if (e && e.coin.end != null) coin.appendChild(el("span", "tcend", "year's end ~" + fm(e.coin.end)));
+    coin.title = "Open the Treasury: this year's plan, line by line";
+    coin.setAttribute("role", "button"); coin.tabIndex = 0; coin.style.cursor = "pointer";
+    coin.addEventListener("click", function () { openRes("coin"); });
+    coin.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openRes("coin"); } });
     top.appendChild(coin);
     const yr = el("div", "tstat tyear"); yr.setAttribute("data-tut", "year");
     yr.appendChild(el("small", null, "Year")); yr.appendChild(el("b", null, String(DolPlay.year())));
@@ -538,6 +651,7 @@
     tray.appendChild(bot);
     refreshCouncil();
     refreshStandings();
+    refreshBar();
   }
   function safePlayer() { try { return DolPlay.player(); } catch (e) { return null; } }
 
@@ -597,7 +711,7 @@
   function isDecisionsOpen() { return !!ui.panel && !ui.panel.hidden; }
   function isOpen() { return isDecisionsOpen() || (!!ui.modal && !ui.modal.hidden); }
   function isCardOpen() { return !!ui.modal && !ui.modal.hidden; }
-  function setTrayHidden(on) { if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); }
+  function setTrayHidden(on) { if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); if (bar) bar.classList.toggle("away", !!on); }
 
   globalThis.DolPanels = { init: init, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
     refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,

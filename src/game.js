@@ -120,7 +120,7 @@
   }
   canvas.addEventListener("pointerup", function (e) { endPointer(e, false); });
   canvas.addEventListener("pointercancel", function (e) { endPointer(e, true); });
-  canvas.addEventListener("pointerleave", function () { if (!pointers.size) { setHover(null); hideTip(); } });
+  canvas.addEventListener("pointerleave", function (e) { if (!pointers.size && e.pointerType !== "touch") { setHover(null); hideTip(); } });
 
   canvas.addEventListener("wheel", function (e) {
     e.preventDefault();
@@ -170,14 +170,14 @@
     const cur = map.view.hover;
     if ((!cur && !h) || (cur && h && cur.type === h.type && cur.id === h.id)) return;
     map.view.hover = h;
-    canvas.style.cursor = h && (h.type === "town" || h.type === "colony" || h.type === "building") ? "pointer" : "";
+    canvas.style.cursor = h && (h.type === "town" || h.type === "colony" || h.type === "building" || h.type === "lot") ? "pointer" : "";
     map.requestDraw();
   }
   // Hovering with a mouse: highlight what is under the pointer, show a small name tag, and turn the cursor into a hand.
   function hoverAt(x, y, cx, cy, pointerType) {
     if (state.screen === "title" || pointerType === "touch") return;
     const h = map.pick(x, y, false);
-    const ok = h && (h.type === "town" || h.type === "colony" || h.type === "building");
+    const ok = h && (h.type === "town" || h.type === "colony" || h.type === "building" || h.type === "lot");
     setHover(ok ? h : null);
     if (ok) showTip(h, cx, cy); else hideTip();
   }
@@ -185,6 +185,7 @@
     if (h.type === "town") { const t = T13.townById[h.id]; return T13.townTooltip(h.id, visibilityOf(t.colony), state.pops[h.id]) || ""; }
     if (h.type === "colony") return T13.colonyById[h.id].name + (visibilityOf(h.id) === "seen" ? "" : " (" + visibilityOf(h.id) + ")");
     if (h.type === "building") return h.name + " \u00b7 " + T13.townById[h.town].name;
+    if (h.type === "lot") return h.name;
     return "";
   }
   function showTip(h, cx, cy) {
@@ -194,17 +195,49 @@
   }
   function hideTip() { ui.tip.hidden = true; }
 
+  // A building or empty lot: the things at street level that open the town card. The town hall (meeting house, courthouse) and the
+  // town's landmark are where local choices live, so they open the town card too; a built building opens its own card.
+  function isStreetThing(h) { return !!h && (h.type === "building" || h.type === "lot"); }
+  function activateStreetThing(h) {
+    const hall = h.type === "building" && !h.sector && (h.kind === "meeting" || h.kind === "courthouse" || h.kind === "notable");
+    if (h.type === "lot" || hall) select({ type: "town", id: h.town }); else select(h);
+  }
+  // On a touch screen there is no hover, so the first tap on a building shows its name tag and highlight, and a second tap opens it.
+  let primedTap = null;
+  function clearPrimed() { if (primedTap) { primedTap = null; setHover(null); hideTip(); } }
+
   function handleTap(x, y, touch) {
+    if (state.screen !== "title" && !state.sweeping && touch && map.level() === 3) {
+      const th = map.pick(x, y, true);
+      if (isStreetThing(th)) {
+        lastTap.t = 0;                                   // two taps here mean "open", not "zoom in"
+        if (primedTap === th.id) { clearPrimed(); activateStreetThing(th); return; }
+        primedTap = th.id; setHover(th);
+        const r = canvas.getBoundingClientRect(); showTip(th, r.left + x, r.top + y);
+        return;
+      }
+    }
+    clearPrimed();
     const now = performance.now();
     const dbl = now - lastTap.t < DOUBLE_TAP_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < DOUBLE_TAP_PX;
     lastTap = { t: now, x: x, y: y };
-    if (dbl) { lastTap.t = 0; zoomInAt(x, y); return; }
+    if (dbl) {
+      lastTap.t = 0;
+      // The first click already started a fly-in; a second one must not fight it.
+      if (!map.isAnimating()) zoomInAt(x, y);
+      return;
+    }
     if (state.screen === "title") { return; }
     hideTip();
     if (state.sweeping) { skipSweep(); return; }
-    const hit = map.pick(x, y, touch);
-    if (!hit || hit.type === "reserve" && map.level() === 3) { selectNothing(); return; }
+    const hit = map.pick(x, y, touch), level = map.level();
+    if (!hit || hit.type === "reserve" && level === 3) { selectNothing(); return; }
+    if (isStreetThing(hit)) { activateStreetThing(hit); return; }
     select(hit);
+    // One click flies in: a colony (or a capital badge) at the whole-map level goes to the colony; a town at colony level goes
+    // to the street view. The card for what you clicked opens as usual (select does that).
+    if (level === 1 && (hit.type === "colony" || hit.type === "town")) map.goColony(hit.type === "colony" ? hit.id : T13.townById[hit.id].colony);
+    else if (level === 2 && hit.type === "town") map.goTown(hit.id);
   }
 
   // Double-click / double-tap: go one level closer, aimed at what is under the pointer.
@@ -338,8 +371,8 @@
   // Tell the advisor and everyone else the game began (the advisor was started in boot, so it hears this), then show the news.
   function announceStart(opts, withNews) {
     bus("game:start", { colony: state.player, loaded: !!opts.load });
-    // A brand-new game opens with the goal card; the 1763 news follows when it closes (see the goal:close listener in boot).
-    if (withNews && !opts.load && !opts.instant && have("DolCards")) { state.goalFirst = true; bus("year:start", { year: DolPlay.year() }); if (!DolCards.open({ kind: "goal", id: "goal" })) { state.goalFirst = false; showNews(DolPlay.year()); } return; }
+    // A brand-new game opens with the Objectives card (the goal card if that kind is not known yet); the 1763 news follows when it closes (see the goal:close listener in boot).
+    if (withNews && !opts.load && !opts.instant && have("DolCards")) { state.goalFirst = true; bus("year:start", { year: DolPlay.year() }); if (!(DolCards.open({ kind: "objectives", id: state.player }) || DolCards.open({ kind: "goal", id: "goal" }))) { state.goalFirst = false; showNews(DolPlay.year()); } return; }
     if (withNews) showNews(DolPlay.year()); else bus("year:start", { year: DolPlay.year() });
   }
 
@@ -654,6 +687,8 @@
     // The goal card is shown once, before the first news. When it closes, the 1763 news follows. The flag is cleared first so a
     // card that replaces the goal card (the news itself) cannot start this twice.
     DolBus.on("goal:close", function () { if (!state.goalFirst) return; state.goalFirst = false; showNews(DolPlay.year()); });
+    // The Objectives card replaces the goal card at the start; DolCards says card:close (not goal:close) when it closes.
+    DolBus.on("card:close", function (p) { if (p && p.kind === "objectives" && state.goalFirst) { state.goalFirst = false; showNews(DolPlay.year()); } });
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
     DolBus.on("card:open", function (d) { if (d.kind === "news") markNewsCard(); else { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); } });
