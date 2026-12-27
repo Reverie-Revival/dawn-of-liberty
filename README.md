@@ -24,3 +24,5 @@ future multiplayer). Run the checks with `tools/check.sh` (macOS built-in `jsc`)
 `docs/decisions/`. Map data: Made with [Natural Earth](https://www.naturalearthdata.com) (public domain).
 
 Made by a family. No ads, no accounts, no tracking.
+
+&copy; 2026 Reverie Revival. All rights reserved: see `LICENSE`.

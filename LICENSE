@@ -1,0 +1,10 @@
+Dawn of Liberty: The Thirteen Colonies
+Copyright (c) 2026 Reverie Revival. All rights reserved.
+
+This source code, the game design, the text, the artwork and the name "Dawn of Liberty" are the property of
+Reverie Revival. You may play the game at its published web address and read the source code, but you may not
+copy, redistribute, sell, or make new versions of any part of it without written permission.
+
+Third-party material keeps its own licence and is not covered by the notice above:
+- shared/vendor/ (PeerJS and its dependencies): see the LICENSE-*.txt files in that folder.
+- Map data: Natural Earth, public domain (see src/MAP-DATA.md).
