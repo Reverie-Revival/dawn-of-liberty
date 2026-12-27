@@ -55,7 +55,11 @@
 
 /* Narrow screens: a bottom sheet. */
 @media (max-width: 899px) {
-  .dolcard { top: auto; right: 0; left: 0; bottom: 0; width: auto; max-width: none; max-height: 62vh; border-radius: 14px 14px 0 0; }
+  /* The sheet stops ABOVE the Orders tray (and End the year), so the player can still see and use them while a card is
+     open. The tray is shorter here than on a wide screen, but it is still about 160px with its buttons, hence the gap. */
+  :root { --card-tray-clear: 176px; }
+  .dolcard { top: auto; right: 0; left: 0; bottom: var(--card-tray-clear); width: auto; max-width: none;
+    max-height: min(62vh, calc(100vh - var(--card-tray-clear) - 70px)); overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 14px 14px 0 0; }
   .dolcard.show { animation-name: dc-up; }
   @keyframes dc-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
   .dc-picwrap { margin: 10px 10px 0; } .dc-picwrap .dc-pic { max-height: 130px; object-fit: cover; }

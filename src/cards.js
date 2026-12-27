@@ -169,8 +169,8 @@ var DolCards = (function () {
     const D = plays(), pop = safe(function () { const n = D.townPeople(id); return typeof n === "number" ? n : t.pop; }, t.pop);
     const kind = t.coastal ? "a harbour town" : t.river ? "a river town" : "an inland town";
     const colony = T.colonyById && T.colonyById[t.colony] ? T.colonyById[t.colony].name : "";
-    const card = { picture: townPicture(t, pop), name: t.name, role: "A " + kind.replace(/^a /, "") + (colony ? " in " + colony : "") + ", about " + NUM_FMT.format(Math.round(pop)) + " people",
-      story: [t.name + " is " + townSizeWord(pop) + " founded in " + t.founded + (t.coastal ? ", with a harbour where ships tie up." : t.river ? ", beside a river that carries goods and turns mill wheels." : ", a long way from the coast.")],
+    const card = { picture: townPicture(t, pop), name: t.name, role: kind.charAt(0).toUpperCase() + kind.slice(1) + (colony ? " in " + colony : "") + ", about " + NUM_FMT.format(Math.round(pop)) + " people",
+      story: [t.name + " is " + townSizeWord(pop) + " founded in " + t.founded + (t.coastal ? ", with a harbour where ships tie up." : t.river ? ", beside a river that carries goods and turns mill wheels." : ", where roads bring in goods and news.")],
       dyk: TOWN_FACTS[id] || t.didYouKnow || "", actions: [], extras: [], checked: !!TOWN_FACTS[id] };
     // who lives here: little portrait buttons that open that person's card
     const P = peopleMod(), folks = has(P, "list") ? P.list(t.colony).filter(function (p) { return p.town === id; }) : [];
@@ -251,7 +251,11 @@ var DolCards = (function () {
     layer = el("aside", "dolcard"); layer.setAttribute("role", "dialog"); layer.setAttribute("aria-label", "Information card"); layer.tabIndex = -1;
     layer.dataset.tut = "card"; layer.hidden = true;
     document.body.appendChild(layer);
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen()) close(); });
+    // One Escape does one thing. The map's own key handler (game.js) listens on window and would zoom out right after
+    // this closes the card, so we stop the key here and mark it handled.
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen()) { close(); e.preventDefault(); e.stopPropagation(); } });
+    // Taking an order back out of the tray changes what the open card should offer (the button works again).
+    if (typeof DolBus !== "undefined" && DolBus && DolBus.on) DolBus.on("order:remove", function () { if (current) render({ kind: current.kind, id: current.id, town: current.town }); });
     return layer;
   }
 

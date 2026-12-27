@@ -386,10 +386,28 @@ var DolPlay = (function () {
     var t = townRow(townId);
     if (!t || mapId(t.colony) !== G.player) return [];
     var out = [];
+    var used = slotsUsed();
     legal().invest.forEach(function (o) {
       if (!fitsSector(t, o.sector)) return;
+      var ok = o.legal, why = o.why;
+      if (ok) {
+        // legal() only knows the empty year. Ask the engine about the draft PLUS this order, so the buttons never offer
+        // something addOrder will refuse (same sector twice, no free slot, not enough Coin left after earlier orders).
+        var next = copy(G.draft);
+        next.list.push({ type: "invest", sector: o.sector });
+        var v = sim().validateOrders(G.state, G.eid, engineOrders(next));
+        if (!v.ok) {
+          ok = false;
+          var sameSector = G.draft.list.some(function (d) { return d.type === "invest" && d.sector === o.sector; });
+          var name = o.sector.charAt(0).toUpperCase() + o.sector.slice(1);
+          if (sameSector) why = "You already ordered " + name + " this year";
+          else if (used.normal >= used.slots) why = "All " + used.slots + " orders are used";
+          else if ((v.errors || []).join(" ").indexOf("afford") >= 0) why = "Not enough Coin left this year";
+          else why = (v.errors && v.errors[0]) || "The engine will not take this order now";
+        }
+      }
       out.push({ order: { type: "invest", sector: o.sector, town: t.id }, label: FITS[o.sector].label, sector: o.sector, cost: o.cost,
-        legal: o.legal, why: o.why, fits: FITS[o.sector].fits });
+        legal: ok, why: why, fits: FITS[o.sector].fits });
     });
     return out;
   }

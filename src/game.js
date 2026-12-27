@@ -11,6 +11,7 @@
   const T13 = globalThis.T13;
 
   // ---- 1. Settings ------------------------------------------------------------------------------------------
+  const CHANGED_SEEN_KEY = "dawn-of-liberty-changed-seen";   // the last year whose "What happened" card the player closed
   const SAVE_KEY = "dawn-of-liberty-colony";   // the chosen colony (saved with GameKit)
   const MAX_TEST_YEARS = 14;            // the ?years=N test option never plays more than this many years
   const WHEEL_SPEED = 0.0016;           // how fast the mouse wheel zooms
@@ -135,7 +136,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     if (state.sweeping) { if (k === "Escape" || k === " " || k === "Enter") { skipSweep(); e.preventDefault(); } return; }
-    if (k === "Escape" && have("DolCards") && DolCards.isOpen()) return;   // the card closes itself
+    if (k === "Escape" && (e.defaultPrevented || (have("DolCards") && DolCards.isOpen()))) return;   // the card closes itself, and that Escape is used up
     // While the decisions panel or a card is open the keyboard belongs to it: no map moves, no zoom levels.
     // Esc closes the decisions panel only. The what-changed, vote and ending cards close with their own buttons.
     if (DolPanels.isOpen()) { if (k === "Escape" && DolPanels.isDecisionsOpen()) DolPanels.hide(); return; }
@@ -310,7 +311,14 @@
     select({ type: "colony", id: colonyId }, true);
     map.goColony(colonyId);
     if (opts.load && DolPlay.isOver()) { DolPanels.showEnding(); announceStart(opts, false); return true; }
-    announceStart(opts, !opts.load);   // a new game opens with the news of 1763; Continue goes straight back to your colony
+    if (!opts.load) { if (!testMode) GameKit.save.store(CHANGED_SEEN_KEY, 0); announceStart(opts, true); return true; }   // a new game opens with the news of 1763
+    // Continue: if the player had not yet closed "What happened" for the last year, show it again; otherwise show this
+    // year's news. Both send the same events as normal play, so the advisor and the badges stay in step.
+    const last = DolPlay.lastResult(), seen = GameKit.save.load(CHANGED_SEEN_KEY, 0) || 0;
+    if (last && typeof last.year === "number" && seen < last.year) {
+      announceStart(opts, false);
+      DolPanels.showChanged(last);
+    } else announceStart(opts, true);
     return true;
   }
 
@@ -435,6 +443,7 @@
   }
   // The player pressed Continue on What happened.
   function onContinue(r) {
+    if (!testMode && r && typeof r.year === "number") GameKit.save.store(CHANGED_SEEN_KEY, r.year);   // remembered, so a reload does not show it again
     bus("changed:close", { year: DolPlay.year() });
     if (r.over || DolPlay.isOver()) { DolPanels.showEnding(); return; }
     showNews(DolPlay.year());
@@ -630,6 +639,7 @@
   // Extra options: seed=N (fixed game), years=N (play N years with empty orders), decide=1 (open the decisions panel; add tab=orders or tab=britain),
   // changed=1 (show the "what changed" card for the last year played), ending=1 (open the vote screen; add vote=yes to vote yes and see the ending).
   let lastResultForTests = null;
+  let testMode = false;   // a URL test link (colony=..., years=..., and so on): it must never touch the player's saved progress
   function boot() {
     const q = new URLSearchParams(location.search);
     DolPanels.init({
@@ -641,16 +651,25 @@
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
     DolBus.on("card:open", function (d) { if (d.kind === "news") markNewsCard(); else { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); } });
-    DolBus.on("card:close", function (d) { if (d.kind === "news") { closeNews(); } refreshAll(); });
-    if (have("DolAdvisor")) DolAdvisor.init();   // before game:start, so it hears it
+    // The shared card layer must not keep the "news-card" label once the card is closed (the advisor would think the news
+    // is still open). A card that replaces another opens AFTER this fires, and card:open puts the right label back.
+    DolBus.on("card:close", function (d) {
+      const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card");
+      if (d.kind === "news") { closeNews(); }
+      refreshAll();
+    });
+    // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
+    // player's own save. So they switch autosave off first: URL tricks never touch the real save. This comes BEFORE the
+    // advisor starts, because the advisor's own progress is a save too: a test link must not reset or overwrite it.
+    if (["years", "changed", "ending", "vote", "order"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
+    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "screen"].some(function (k) { return q.get(k) !== null; });
+    testMode = testLink;
+    if (have("DolAdvisor")) { if (testLink) DolAdvisor.setSaving(false); DolAdvisor.init(); }   // before game:start, so it hears it
     buildCards(); buildJumpList();
     document.getElementById("btnContinue").hidden = !DolPlay.hasSave();
     map.resize();
     onViewChange(1);
     const colony = q.get("colony");
-    // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
-    // player's own save. So they switch autosave off first: URL tricks never touch the real save.
-    if (["years", "changed", "ending", "vote", "order"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
     if (colony && T13.colonyById[colony] && q.get("title") !== "1") {
       state.screen = "map";
       startGame(colony, { instant: true, news: q.get("news") === "1", noTray: q.get("tray") === "0", seed: q.get("seed") ? parseInt(q.get("seed"), 10) : undefined });
@@ -661,7 +680,8 @@
       // Test helper: play N years with no orders at all (the engine's computer colonies still play), keeping the last result.
       const years = Math.min(MAX_TEST_YEARS, parseInt(q.get("years") || "0", 10) || 0);
       for (let i = 0; i < years && !DolPlay.isOver(); i++) { const r = DolPlay.done(); if (!r.ok) break; lastResultForTests = r; }
-      if (years) syncFromGame(); else refreshAll();
+      if (years) { syncFromGame(); bus("year:start", { year: DolPlay.year() }); }   // the advisor jumps to that year's steps
+      else refreshAll();
       if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
       if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
       const level = parseInt(q.get("level") || "2", 10), townId = q.get("town") && T13.townById[q.get("town")] ? q.get("town") : null;

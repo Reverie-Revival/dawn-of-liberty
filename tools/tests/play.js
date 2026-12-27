@@ -432,6 +432,23 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(P.townActions("norfolk").filter((x) => x.sector === "shipyards")[0].legal === false, "a shipyard costs more than the 1763 purse, so it is listed but not legal");
   check(a.order.type === "invest" && a.order.town === "norfolk" && a.cost === L.cost && a.legal === L.legal && typeof a.label === "string" && a.label.length > 0 && a.fits, "townActions entry has the wrong shape");
   check(P.addOrder(a.order).ok, "an order straight from townActions should be accepted");
+  // Once Fisheries is in the draft, no town may offer it again, and every order marked legal must really be accepted.
+  const again = P.townActions("norfolk").filter((x) => x.sector === "fisheries")[0];
+  check(again.legal === false && /already ordered/.test(again.why), "a sector already in the draft should be offered as not legal, with a reason (got " + again.legal + ": " + again.why + ")");
+  check(P.townActions("richmond").every((x) => x.sector !== "fisheries"), "richmond has no harbour, so no fisheries");
+  ["norfolk", "richmond", "williamsburg"].forEach((id) => P.townActions(id).forEach((x) => {
+    const before = JSON.stringify(P.draft()), r = P.addOrder(x.order);
+    check(r.ok === x.legal, "townActions says " + x.sector + " in " + id + " legal=" + x.legal + " but addOrder said " + r.ok);
+    if (r.ok) P.removeOrder(P.draft().list.length - 1);
+    check(JSON.stringify(P.draft()) === before, "the draft should be back as it was after trying " + x.sector);
+  }));
+  // Fill every slot: nothing is legal any more, and the reason says why.
+  P.start("virginia", 5);
+  P.addOrder({ type: "invest", sector: "farms", town: "norfolk" });
+  P.addOrder({ type: "invest", sector: "lumber", town: "norfolk" });
+  P.addOrder({ type: "invest", sector: "militia", town: "norfolk" });
+  const left = P.townActions("richmond").filter((x) => x.sector === "mills")[0], slotsFull = P.slotsUsed().normal >= P.slotsUsed().slots;
+  check(slotsFull ? (!left.legal && /orders are used/.test(left.why)) : left.legal === P.addOrder(left.order).ok, "with every slot used the actions should say so (" + left.why + ")");
 }
 
 // 17. townBuildings counts what was built, only when the engine really did it.

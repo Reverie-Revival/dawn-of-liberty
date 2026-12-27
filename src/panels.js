@@ -321,7 +321,7 @@
 
   // ---- 4. The cards: what changed, the vote, the ending ---------------------------------------------------------------
   function openCard(cls) { ui.card.textContent = ""; ui.card.className = cls || ""; ui.modal.hidden = false; ui.modal.scrollTop = 0; ui.card.removeAttribute("data-tut"); return ui.card; }
-  function closeCard() { ui.modal.hidden = true; ui.card.textContent = ""; }
+  function closeCard() { ui.modal.hidden = true; ui.card.textContent = ""; ui.card.removeAttribute("data-tut"); }   // the advisor's mark goes with the card
 
   function showChanged(r) {
     hide();

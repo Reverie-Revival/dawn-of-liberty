@@ -20,8 +20,14 @@ var DolAdvisorScript = (function () {
   "use strict";
 
   // Pages that are already closed need no waiting: if the news card isn't on screen, skip that step.
-  function noNewsCard() { return typeof document !== "undefined" && !document.querySelector('[data-tut="news-card"]'); }
-  function noChangedCard() { return typeof document !== "undefined" && !document.querySelector('[data-tut="changed-card"]'); }
+  // "On screen" means really visible: the news card shares one hidden card layer that keeps existing after it closes, so
+  // finding the element is not enough. A hidden element has no width.
+  function onScreen(sel) {
+    var n = document.querySelector(sel);
+    return !!n && !n.hidden && n.offsetWidth > 0 && n.offsetHeight > 0;
+  }
+  function noNewsCard() { return typeof document !== "undefined" && !onScreen('[data-tut="news-card"]'); }
+  function noChangedCard() { return typeof document !== "undefined" && !onScreen('[data-tut="changed-card"]'); }
 
   var steps = [
     // ---------------------------------------------------------------- 1763: the first year, thing by thing
@@ -49,7 +55,7 @@ var DolAdvisorScript = (function () {
       say: "See? Your order dropped into the Orders tray, like a card into your hand. You get 4 orders a year, so choose with care." },
 
     { id: "second-order", year: 1763, target: { tut: "tray" }, wait: "order:add", canSkip: true,
-      say: "You have room for more. Try another order somewhere else, perhaps farms in another town, if you can afford it. Or press Next to move on." },
+      say: "You have room for more. Try a different kind of order in another town, such as cutting lumber or building a mill in Fredericksburg, if you can afford it. You can only give each kind of order once a year. Or press Next to move on." },
 
     { id: "council", year: 1763, target: { tut: "council" }, wait: "person:select",
       say: "These faces are your Council, the people who help you. I am one of them. Click a portrait to meet someone." },

@@ -3,7 +3,7 @@
 // file is the "engine" that plays them. It learns what the player did by listening to the message bus (bus.js), so it
 // never needs to know how other parts of the game work.
 //
-// Public: DolAdvisor.init(), .isOn(), .setOn(bool), .reset(), .jump(stepId)
+// Public: DolAdvisor.init(), .isOn(), .setOn(bool), .reset(), .jump(stepId), .setSaving(bool)
 var DolAdvisor = (function () {
   "use strict";
 
@@ -31,10 +31,15 @@ var DolAdvisor = (function () {
   var advisorPerson = null;
   var pendingJump = null;               // ?tut=<id> waits until the game has started
   var showTimer = 0, rafId = 0, pollTimer = 0, stable = 0, lastKey = "";
+  var saving = true;                    // false for URL test links: they must not overwrite the player's real progress
+  var seen = {};                        // wait events that already happened, by name: { "news:close": <year they happened> }
+  var TRACKED = ["news:close", "changed:close"];   // the "close the card" events the player can fire before the advisor asks for them
+  var TRAY_TARGETS = ["tray", "tray-slot", "mission-slot", "end-year", "assembly-btn", "letters-btn", "ledger-btn", "coin"];
   var els = {};                         // root, dim, bubble, portrait, name, role, say, next, show, off, btn
 
   // ---- Saving ---------------------------------------------------------------------------------------------------
   function save() {
+    if (!saving) return;
     try {
       if (typeof GameKit !== "undefined" && GameKit.save) {
         GameKit.save.store(SAVE_KEY, { on: on, step: finished ? "(done)" : (steps[idx] && steps[idx].id) || "" });
@@ -139,6 +144,9 @@ var DolAdvisor = (function () {
     if (finished) { hideBubble(); save(); updateButton(); return; }
     var s = steps[idx];
     if (s.year > year) { hideBubble(); updateButton(); return; }   // not this year yet; the round button stays for tips
+    // The step waits for a card to close, but the player already closed it this year (before pressing Next on the
+    // step before), so that event will never come again. Skip the step instead of waiting forever.
+    if (TRACKED.indexOf(s.wait) >= 0 && seen[s.wait] === s.year) { idx++; save(); showCurrent(); return; }
     if (typeof s.skipIf === "function") {
       var skip = false;
       try { skip = !!s.skipIf(); } catch (e) { skip = false; }
@@ -154,6 +162,9 @@ var DolAdvisor = (function () {
   // ---- Showing a step --------------------------------------------------------------------------------------------
   function display(s) {
     current = s;
+    // A step about something in the tray or the top bar: an open card (a bottom sheet on a small screen) could sit on
+    // top of it, so close it first. Closing sends card:close; that is harmless to the step we are about to show.
+    if (s.target && s.target.tut && TRAY_TARGETS.indexOf(s.target.tut) >= 0 && typeof DolCards !== "undefined" && DolCards.isOpen && DolCards.isOpen()) DolCards.close();
     var text = typeof s.say === "function" ? s.say({ name: advisorPerson.name || "your advisor", mr: "Mr. " + String(advisorPerson.name || "").split(" ").pop() }) : s.say;
     fillPortrait(els.portrait, advisorPerson, 64);
     els.name.textContent = advisorPerson.name || "Your advisor";
@@ -318,6 +329,8 @@ var DolAdvisor = (function () {
   }
 
   function onEvent(name, data) {
+    // Remember the "closed" events whatever the current step is, so a later step that waits for one can tell it already happened.
+    if (TRACKED.indexOf(name) >= 0) seen[name] = year;
     if (!started || !on || !current || current.oneOff) { return; }
     if (current.wait === name && matches(current, data)) {
       complete(current);   // complete() pauses a moment so the player sees the result before the next words
@@ -366,8 +379,11 @@ var DolAdvisor = (function () {
     display({ id: "tip-now", year: year, target: null, wait: "next", oneOff: true, say: tips[year] || DolAdvisorScript.generalTip || "Good luck!" });
   }
 
+  // Test links turn saving off, so they cannot reset or overwrite the player's real lesson progress.
+  function setSaving(v) { saving = !!v; }
+
   function reset() {
-    idx = 0; finished = false; on = true; save();
+    idx = 0; finished = false; on = true; seen = {}; save();
     if (started) { hideBubble(); maybeShow(0); }
   }
 
@@ -376,7 +392,7 @@ var DolAdvisor = (function () {
     var i = indexOf(id);
     if (i < 0) return false;
     if (!started) { pendingJump = id; return true; }
-    idx = i; finished = false; on = true;
+    idx = i; finished = false; on = true; seen = {};
     if (steps[i].year > year) year = steps[i].year;
     save(); hideBubble(); showCurrent();
     return true;
@@ -408,6 +424,9 @@ var DolAdvisor = (function () {
     DolBus.on("game:start", onGameStart);
     DolBus.on("year:start", function (d) {
       if (d && typeof d.year === "number") year = Math.max(year, d.year);
+      // A step left over from an earlier year (the player raced ahead) would hang on screen forever: drop it, and
+      // settle() then skips every remaining step of the earlier years. A one-off tip is not progress, so it stays.
+      if (started && current && !current.oneOff && current.year < year) hideBubble();
       if (started && !current) maybeShow(0);
     });
     // Every event that any step might wait for. One listener each; it only acts if the current step is waiting for it.
@@ -429,5 +448,5 @@ var DolAdvisor = (function () {
     });
   }
 
-  return { init: init, isOn: function () { return on; }, setOn: setOn, reset: reset, jump: jump };
+  return { init: init, setSaving: setSaving, isOn: function () { return on; }, setOn: setOn, reset: reset, jump: jump };
 })();
