@@ -158,7 +158,7 @@
     // footer: messages and the big DONE button
     const foot = el("div", "dfoot");
     if (notice) foot.appendChild(el("p", "dnotice", notice));
-    foot.appendChild(el("p", "dslots", used.normal + " of " + used.slots + " orders used" + (used.missionSlot ? " · Mission " + used.mission + " of " + used.missionSlot : "")));
+    foot.appendChild(el("p", "dslots", ordersWord(used) + (used.missionSlot ? " · Mission " + used.mission + " of " + used.missionSlot : "")));
     const done = keyed(button("End the year", "done", onDone), "done");
     if (chk && chk.ok === false) done.classList.add("warn");
     foot.appendChild(done);
@@ -210,11 +210,11 @@
   }
 
   function renderOrders(body, legal, chk, used) {
-    body.appendChild(el("p", "dhelp", "You have " + used.slots + " orders this year" + (used.missionSlot ? ", plus " + used.missionSlot + " extra for your Mission" : "") + ". Tap an order to add it."));
+    body.appendChild(el("p", "dhelp", used.slots == null ? "Give as many orders as you can pay for" + (used.missionSlot ? ", plus " + used.missionSlot + " extra for your Mission" : "") + ". Tap an order to add it." : "You have " + used.slots + " orders this year" + (used.missionSlot ? ", plus " + used.missionSlot + " extra for your Mission" : "") + ". Tap an order to add it."));
     if (legal.status === "suspended") body.appendChild(el("p", "dnotice", "Britain has suspended your charter. You have fewer orders."));
     // the chosen list
     const draft = DolPlay.draft(), mine = el("div", "chosen");
-    mine.appendChild(el("h4", null, "Your orders this year (" + used.normal + " of " + used.slots + (used.missionSlot ? ", mission " + used.mission + " of " + used.missionSlot : "") + ")"));
+    mine.appendChild(el("h4", null, "Your orders this year (" + (used.slots == null ? used.normal : used.normal + " of " + used.slots) + (used.missionSlot ? ", mission " + used.mission + " of " + used.missionSlot : "") + ")"));
     if (!draft.list.length) mine.appendChild(el("p", "empty", "Nothing chosen yet. You may end the year with no orders."));
     draft.list.forEach(function (o, i) {
       const r = el("div", "chosenrow"); r.appendChild(el("span", null, orderLabel(o)));
@@ -236,6 +236,10 @@
     // everything you can add, in groups
     const townBuilding = typeof DolPlay.townActions === "function";   // with towns, buildings are chosen on the map (town cards)
     if (townBuilding) body.appendChild(el("p", "dhelp", "To build something, click a town on the map. This Ledger holds your other orders."));
+    if (typeof DolCards !== "undefined" && DolCards.comingSoonList) {
+      const soon = DolCards.comingSoonList(null);   // colony-wide goals only
+      if (soon.length) body.appendChild(DolCards.soonNode(soon));
+    }
     ORDER_GROUPS.forEach(function (g) {
       if (townBuilding && g[0] === "invest") return;
       if (g[0] === "recruit" && typeof DolPlay.invitable === "function") { renderInvites(body, legal); return; }
@@ -290,7 +294,7 @@
     const b = el("button", "order" + (o.legal ? "" : " off")); b.type = "button";
     const top = el("span", "otop");
     let label = orderLabel(o);
-    if (group === "invest") label = "Build " + (SECTOR_LABELS[o.sector] || o.sector) + " (level " + o.level + ")";
+    if (group === "invest") label = "Build " + (SECTOR_LABELS[o.sector] || o.sector) + (o.tier && o.tier.n ? " (tier " + o.tier.n + " of " + o.tier.of + ")" : " (level " + o.level + ")");
     if (group === "mission" && o.text) label = o.text;
     top.appendChild(el("b", null, label));
     top.appendChild(el("em", null, o.cost > 0 ? num(o.cost) + " Coin" : "Free"));
@@ -591,11 +595,14 @@
     s.appendChild(x);
     return s;
   }
-  function emptySlot(mission) {
-    const s = el("button", "tslot empty" + (mission ? " mission" : "")); s.type = "button";
+  function ordersWord(used) {
+    return (used.slots == null ? used.normal + (used.normal === 1 ? " order" : " orders") : used.normal + " of " + used.slots + " orders used") + (used.missionSlot ? " \u00b7 Mission " + used.mission + " of " + used.missionSlot : "");
+  }
+  function emptySlot(mission, adder) {
+    const s = el("button", "tslot empty" + (mission ? " mission" : "") + (adder ? " adder" : "")); s.type = "button";
     s.appendChild(el("span", "tplus", mission ? "★" : "+"));
-    s.appendChild(el("small", null, mission ? "Mission" : "Empty order"));
-    s.title = mission ? "Your Mission slot: set your mission in the Ledger." : "An empty order slot. Click a town on the map to choose what to do there.";
+    s.appendChild(el("small", null, mission ? "Mission" : adder ? "Add an order" : "Empty order"));
+    s.title = mission ? "Your Mission slot: set your mission in the Ledger." : adder ? "Add an order: click a town on the map to choose what to do there." : "An empty order slot. Click a town on the map to choose what to do there.";
     s.addEventListener("click", function () { if (mission) showScreen("ledger"); else if (hooks.onEmptySlot) hooks.onEmptySlot(); });
     return s;
   }
@@ -622,15 +629,19 @@
     top.appendChild(coin);
     const yr = el("div", "tstat tyear"); yr.setAttribute("data-tut", "year");
     yr.appendChild(el("small", null, "Year")); yr.appendChild(el("b", null, String(DolPlay.year())));
-    yr.appendChild(el("span", null, used.normal + " of " + used.slots + " orders"));
+    yr.appendChild(el("span", null, used.slots == null ? used.normal + (used.normal === 1 ? " order" : " orders") : used.normal + " of " + used.slots + " orders"));
     top.appendChild(yr);
     const slots = el("div", "tslots");
     const normal = [], mission = [];
     draft.list.forEach(function (o, i) { (o.type === "mission" ? mission : normal).push({ o: o, i: i }); });
-    for (let k = 0; k < Math.max(used.slots, normal.length); k++) {
+    // No limit: one card per order chosen (the row scrolls sideways), then one "+ Add an order" slot. With an old engine that still
+    // reports a number of slots, the extra empty slots are drawn as before.
+    const nShown = used.slots == null ? normal.length : Math.max(used.slots, normal.length);
+    for (let k = 0; k < nShown; k++) {
       const e = normal[k] ? slotEl(normal[k].o, normal[k].i, costOf(normal[k].o, legal), false) : emptySlot(false);
       e.setAttribute("data-tut", "tray-slot"); slots.appendChild(e);
     }
+    if (used.slots == null) { const add = emptySlot(false, true); add.setAttribute("data-tut", "tray-slot"); slots.appendChild(add); }
     top.appendChild(slots);
     if (used.missionSlot > 0) {
       const ms = el("div", "tmission");

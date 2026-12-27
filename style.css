@@ -387,3 +387,12 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 #decide .dc-est, #decide .dc-note { font-size: 12px; font-style: italic; color: var(--paper2); margin: 3px 0 0; }
 #decide .ordwrap { display: flex; flex-direction: column; gap: 2px; } #decide .ocost { display: block; font-size: 12px; color: var(--paper2); padding: 0 4px; }
 @media (max-width: 560px) { #decide .dc-proscons { grid-template-columns: 1fr; } }
+
+/* No order limit (chunk A): the order cards scroll sideways when there are many */
+.tslots { overflow-x: auto; overflow-y: hidden; max-width: 100%; flex: 1 1 auto; min-width: 0; padding: 8px 8px 2px 0; margin-top: -8px; scrollbar-width: thin; }
+.tslots .tslot { flex: none; }
+.tslot.empty.adder { border-style: solid; }
+.tslot.empty.adder .tplus { animation: adderpulse 2.4s ease-in-out infinite; }
+@keyframes adderpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+.soonbox, .dsoon { margin: 8px 0; }
+.dbody .dc-soonbox { color: var(--ink, #2a1d0a); }

@@ -130,3 +130,17 @@
 
 /* Objectives has a lot to read: keep its picture short so the text starts high on a 800px-tall screen. */
 .dolcard[data-kind="objectives"] .dc-picwrap .dc-pic { max-height: 84px; object-fit: cover; object-position: center 35%; }
+
+/* Tiers, needs and Coming soon (chunk A) */
+.dc-tier { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 12.5px; color: #4a3a1a; }
+.dc-pips { display: inline-flex; gap: 4px; }
+.dc-pip { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #8a6a2e; background: transparent; }
+.dc-pip.on { background: #b8892b; } .dc-pip.next { border-style: dashed; }
+.dc-act small.dc-next { color: #6b6b6b; font-style: italic; }
+.dc-act small.dc-con { color: #8a3b34; font-weight: 700; }
+.dc-needs { list-style: none; margin: 3px 0 0; padding: 0; font-size: 13px; }
+.dc-needs li.met { color: #3d6b2a; } .dc-needs li.unmet { color: #8a3b34; }
+.dc-tick { font-weight: 700; display: inline-block; width: 1.1em; }
+.dc-soonbox { margin: 12px 0; padding: 8px 10px; border: 1px dashed #b89a52; border-radius: 6px; background: rgba(255,255,255,0.3); }
+.dc-soonrow { margin: 6px 0; } .dc-soonname { font-weight: 700; color: #5a4a2a; }
+.dc-tiers { margin: 4px 0 8px; padding-left: 20px; font-size: 14px; color: #4a3a1a; } .dc-tiers li.built b { color: #3d6b2a; }

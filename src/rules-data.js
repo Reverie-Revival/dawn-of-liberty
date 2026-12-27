@@ -55,7 +55,7 @@ var DolRules = (function () {
   // upkeep: Coin per level each year. cost: Coin for the next level = coin x (1 + COST_GROWTH x level).
   // goods: goods needed for the next level (also scaled up with level). Missing goods are bought at market price.
   // needs: goods used up each year to keep the sector running (a shipyard burns Timber).
-  R.SECTOR_MAX_LEVEL = 5;
+  R.SECTOR_MAX_LEVEL = 6;          // the highest any sector can go (schools and militia have four tiers); each sector's own top is in R.TIERS
   R.DIMINISHING = 0.8;             // each extra level adds 80% of the one before (diminishing returns)
   R.COST_SCALE = 1.8;              // one knob that makes every investment dearer or cheaper
   R.COST_GROWTH = 0.55;
@@ -70,6 +70,68 @@ var DolRules = (function () {
     { id: "schools",     name: "Schools and Press",     out: [0, 0, 0, 0, 0, 0],   coin: 0.0, upkeep: 0.4, cost: 8,  goods: [0, 0, 0, 0, 0, 3], needs: [0, 0, 0, 0, 0, 0] },
     { id: "militia",     name: "Militia",               out: [0, 0, 0, 0, 0, 0],   coin: 0.0, upkeep: 0.8, cost: 8,  goods: [0, 0, 0, 0, 0, 1], needs: [0, 0, 0, 0, 0, 0] }
   ];
+
+  // TIERS (owner's ruling 2026-12-27): building the same thing again makes it bigger and better, in steps with names.
+  // Each sector has its own list, and the NUMBER of tiers varies (Lumber 2 ... School 4). A tier covers levels [from, to]; the
+  // sector's top level is the last tier's "to". Tiers keep the old top level of 5 where they can (2 tiers: 1-2 and 3-5;
+  // 3 tiers: 1-2, 3-4, 5; 4 tiers: 1-2, 3-4, 5, 6) so the balance the robots found stays close; diminishing returns (0.8 each level)
+  // keep level 6 sane.
+  // build: the words after "Build" on a button ("Build a fishing fleet in Norfolk"). what: one plain line for the building card.
+  // needs: what must be true BEFORE the first level of that tier can be raised (once you are in a tier, more levels need nothing new):
+  //   { sector: id, level: n }  you already have that sector at level n or more (one level of the other building is enough to start;
+  //                              level 3 means its tier 2)
+  //   { townMin: people }       the TOWN you build in has at least this many people (checked by play.js, the engine has no towns yet)
+  //   { harbour: true }         the town has a harbour (checked by play.js)
+  //   { year: 1774 }            history must have reached this year
+  // The Public printer is a chunk D action, so until it exists a trading house stands in for it (books and type came by sea).
+  R.SECTOR_NOUN = { farms: "a farm", plantations: "a plantation", fisheries: "a fishery", lumber: "a lumber camp", shipyards: "a shipyard",
+                    mills: "a mill", trading: "a trading house", schools: "a school", militia: "a militia green" };
+  R.TIERS = {
+    farms: [
+      { name: "Family farms", build: "family farms", what: "Small fields that feed your own town.", levels: [1, 2], needs: [] },
+      { name: "Grain farms and barns", build: "grain farms and barns", what: "Bigger fields and barns: more Food, and some to spare.", levels: [3, 4], needs: [{ sector: "lumber", level: 1 }] },
+      { name: "Wheat estates with a grist mill", build: "wheat estates with a grist mill", what: "Great wheat estates ground at their own mill: the most Food.", levels: [5, 5], needs: [{ sector: "mills", level: 1 }] }
+    ],
+    plantations: [
+      { name: "Small plantation", build: "a small plantation", what: "A few big fields of the colony's cash crop to sell overseas.", levels: [1, 2], needs: [] },
+      { name: "Large plantation", build: "a large plantation", what: "Many more fields and a bigger harvest to ship.", levels: [3, 5], needs: [{ sector: "lumber", level: 1 }] }
+    ],
+    fisheries: [
+      { name: "Fishing boats", build: "fishing boats", what: "Small boats working near the harbour: some Food and a little Coin.", levels: [1, 2], needs: [{ harbour: true }] },
+      { name: "Fishing fleet and drying racks", build: "a fishing fleet with drying racks", what: "More boats and racks to dry the catch: much more Food and Coin.", levels: [3, 4], needs: [{ sector: "lumber", level: 1 }, { townMin: 1500 }] },
+      { name: "Fleet with salt works and a fish market", build: "a fleet with salt works and a fish market", what: "Salted fish sold far away: the biggest catch and the most Coin.", levels: [5, 5], needs: [{ sector: "trading", level: 1 }] }
+    ],
+    lumber: [
+      { name: "Woodcutters' camp", build: "a woodcutters' camp", what: "Axe-men cutting Timber by hand.", levels: [1, 2], needs: [] },
+      { name: "Sawmill", build: "a sawmill", what: "A water-powered saw: far more Timber, and boards to sell.", levels: [3, 5], needs: [{ sector: "mills", level: 1 }] }
+    ],
+    shipyards: [
+      { name: "Boatyard", build: "a boatyard", what: "Builds small boats and repairs ships; a little Coin.", levels: [1, 2], needs: [{ sector: "lumber", level: 1 }, { harbour: true }] },
+      { name: "Shipyard with a slipway", build: "a shipyard with a slipway", what: "Builds big ships on a slipway: much more Coin, and more Timber burned.", levels: [3, 4], needs: [{ sector: "lumber", level: 3 }] },
+      { name: "Great shipyard with a ropewalk", build: "a great shipyard with a ropewalk", what: "Ropes and rigging made on the spot: the most Coin from ships.", levels: [5, 5], needs: [{ sector: "trading", level: 1 }] }
+    ],
+    mills: [
+      { name: "Grist mill", build: "a grist mill", what: "Grinds grain and makes a little Rum.", levels: [1, 2], needs: [] },
+      { name: "Mill and distillery", build: "a mill and distillery", what: "A bigger mill that also distils Rum for sale.", levels: [3, 5], needs: [{ sector: "farms", level: 1 }] }
+    ],
+    trading: [
+      { name: "Store", build: "a store", what: "A shop that sells goods from far away.", levels: [1, 2], needs: [{ harbour: true }] },
+      { name: "Trading house and warehouse", build: "a trading house and warehouse", what: "A warehouse for ships' cargoes: more Coin and Imported Goods.", levels: [3, 4], needs: [{ sector: "shipyards", level: 1 }] },
+      { name: "Merchant house with ships at sea", build: "a merchant house with ships at sea", what: "Your own ships carry cargo overseas: the most Coin and Influence.", levels: [5, 5], needs: [{ sector: "shipyards", level: 3 }] }
+    ],
+    schools: [
+      { name: "Dame school", build: "a dame school", what: "Children learn their letters at a neighbour's kitchen table.", levels: [1, 2], needs: [] },
+      { name: "Grammar school", build: "a grammar school", what: "A real schoolroom and books: people grow faster and Patriot feeling spreads.", levels: [3, 4], needs: [{ sector: "trading", level: 1 }] },
+      { name: "Academy", build: "an academy", what: "Advanced lessons in law, maps and sums: more growth and Influence.", levels: [5, 5], needs: [{ sector: "trading", level: 3 }] },
+      { name: "College charter", build: "a college", what: "A college of your own: the greatest gain in learning and Influence.", levels: [6, 6], needs: [{ sector: "schools", level: 5 }, { year: 1764 }] }
+    ],
+    militia: [
+      { name: "Militia green", build: "a militia green", what: "Neighbours drill on the village green.", levels: [1, 2], needs: [] },
+      { name: "Drill hall and powder magazine", build: "a drill hall and powder magazine", what: "A hall to drill in and a store of powder: Defense rises faster.", levels: [3, 4], needs: [{ sector: "lumber", level: 1 }] },
+      { name: "Fort", build: "a fort", what: "Walls and cannon: a strong Defense.", levels: [5, 5], needs: [{ sector: "militia", level: 4 }] },
+      { name: "Minutemen companies", build: "minutemen companies", what: "Men ready to march at a minute's notice: the best Defense (from 1774).", levels: [6, 6], needs: [{ sector: "militia", level: 5 }, { year: 1774 }] }
+    ]
+  };
   R.LAND_YIELD = 0.12;             // units a colony's land makes = strength x sqrt(pop) x this
   R.LABOUR_MIN = 0.3;              // sector output scales with sqrt(pop)/10, kept between these two numbers
   R.LABOUR_MAX = 2.2;
@@ -114,12 +176,16 @@ var DolRules = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // 5. ORDERS
   // ---------------------------------------------------------------------------------------------------------
-  R.ORDERS_BASE = 4;               // orders a year
-  R.ORDERS_MAX = 6;
+  // There is NO limit on a player's orders: Coin, goods and what is possible are the only limits (chunk A). These numbers are now
+  // only the COMPUTER planner's cap, so the twelve computer colonies keep the character the robot runs balanced (a computer that
+  // spent every Coin on twenty orders would play very differently). Humans never see this cap.
+  R.ORDERS_BASE = 4;               // orders a computer plans a year
+  R.ORDERS_MAX = 6;                // ...and never more than this
   R.ORDERS_GROWTH_BONUS = 1.25;    // +1 order when the colony's population is this many times what it started with
   R.ORDERS_INFLUENCE_BONUS = 10;   // +1 order at this much Influence
   R.ORDERS_MIN = 2;                // never fewer than this (Charter Suspended and Shadow Assembly cost orders)
-  R.MISSION_SLOT = 1;              // a Mission step is always an EXTRA order
+  R.ORDERS_HARD_LIMIT = 40;        // a safety net against absurd lists (a bug or a hostile save), far above anything a player does
+  R.MISSION_SLOT = 1;              // a Mission step is one a year (a once-a-year limit that stays)
   R.AID_AMOUNTS = [5, 10, 15, 20]; // Coin sizes allowed for aid
   R.AID_MAX_PER_YEAR = 2;
   R.DEAL_MAX_UNITS = 10;

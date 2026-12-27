@@ -43,22 +43,24 @@ const STRATEGIES = {
 };
 const STRATEGY_NAMES = Object.keys(STRATEGIES);
 
-// The random-legal robot: any policy, any legal order, until the slots are full.
+// The random-legal robot: any policy, any legal order, until six orders (humans have no limit; the robot stops at the computer cap).
 function randomOrders(state, id, rnd) {
   const L = S.legalOrders(state, id), pol = {};
   Object.keys(L.policies).forEach((key) => { const o = L.policies[key].options; pol[key] = o[Math.floor(rnd() * o.length)]; });
   const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals).filter((x) => x.legal);
   const list = [], used = {};
   let coin = L.coin, tries = 0;
-  while (list.length < L.slots && pool.length && tries++ < 30) {
+  while (list.length < R.ORDERS_MAX && pool.length && tries++ < 30) {
     const o = pool[Math.floor(rnd() * pool.length)];
     const key = o.type + (o.sector || o.with || o.to || "");
     if (used[key] || o.cost > coin) continue;
-    used[key] = 1; coin -= o.cost || 0;
     const copy = {}; ["type", "sector", "to", "amount", "with", "give", "get"].forEach((k) => { if (o[k] !== undefined) copy[k] = o[k]; });
+    // ask the engine about the whole draft so far (goods used by one building are not there for the next)
+    if (!S.validateOrders(state, id, { pol: pol, list: list.concat([copy]) }).ok) continue;
+    used[key] = 1; coin -= o.cost || 0;
     list.push(copy);
   }
-  if (L.mission.legal && L.mission.cost <= coin && rnd() < 0.5) list.push({ type: "mission" });
+  if (L.mission.legal && rnd() < 0.5 && S.validateOrders(state, id, { pol: pol, list: list.concat([{ type: "mission" }]) }).ok) list.push({ type: "mission" });
   const out = { pol: pol, list: list };
   if (L.paths.length) out.path = L.paths[Math.floor(rnd() * 2)];
   return out;
@@ -174,8 +176,6 @@ function quick() {
   const bads = {
     "unknown type": { list: [{ type: "conquer" }] },
     "unknown sector": { list: [{ type: "invest", sector: "gold mines" }] },
-    "too many orders": { list: [{ type: "invest", sector: "farms" }, { type: "invest", sector: "lumber" }, { type: "invest", sector: "trading" }, { type: "invest", sector: "schools" }, { type: "invest", sector: "militia" }, { type: "invest", sector: "mills" }, { type: "muster" }, { type: "petition" }] },
-    "same sector twice": { list: [{ type: "invest", sector: "farms" }, { type: "invest", sector: "farms" }] },
     "unaffordable": { list: [{ type: "aid", to: "common", amount: 20 }, { type: "aid", to: "common", amount: 20 }, { type: "invest", sector: "plantations" }, { type: "invest", sector: "shipyards" }, { type: "muster" }] },
     "bad aid amount": { list: [{ type: "aid", to: "common", amount: 7 }] },
     "negative amount": { list: [{ type: "aid", to: "common", amount: -5 }] },
@@ -199,6 +199,37 @@ function quick() {
   Object.keys(bads).forEach((name) => {
     const v = S.validateOrders(st, "newyork", bads[name]);
     check(!v.ok, "bad order was accepted: " + name);
+  });
+  // 3b. Chunk A: no order limit, the same sector twice at rising prices, tier requirements
+  const rich = JSON.parse(JSON.stringify(st)), ny = IDS.indexOf("newyork");
+  rich.c[ny].coin = 500;
+  const lvl0 = rich.c[ny].s.slice();
+  const many = ["farms", "lumber", "fisheries", "mills", "trading", "schools", "militia", "farms", "lumber"].map((s) => ({ type: "invest", sector: s }));
+  const vm = S.validateOrders(rich, "newyork", { list: many.concat([{ type: "muster" }, { type: "petition" }]) });
+  check(vm.ok, "no order limit: a long affordable list was refused (" + vm.errors.join("; ") + ")");
+  const flat = JSON.parse(JSON.stringify(rich)); flat.c[ny].s[0] = 0;       // farms from level 0: levels 1 and 2 are both tier 1
+  const once = S.validateOrders(flat, "newyork", { list: [{ type: "invest", sector: "farms" }] }).cost;
+  const tw = S.validateOrders(flat, "newyork", { list: [{ type: "invest", sector: "farms" }, { type: "invest", sector: "farms" }] });
+  const twice = tw.cost;
+  check(tw.ok, "the same sector twice in one year was refused (" + tw.errors.join("; ") + ")");
+  check(twice > 2 * once - 1e-6 && twice > once, "the same sector twice should cost more than two of the first (" + once + " vs " + twice + ")");
+  const LI = S.legalOrders(rich, "newyork");
+  check(LI.slots === null && LI.missionSlot === 1, "legalOrders.slots should be null (no limit)");
+  LI.invest.forEach((e) => { if (e.level < S.sectorMax(IDS.length ? R.SECTORS.findIndex((x) => x.id === e.sector) : 0)) check(e.tier && e.tier.of >= 2 && e.tier.name && Array.isArray(e.needs) && Array.isArray(e.nextNeeds), "invest entry lacks tier info: " + e.sector); });
+  // tier requirement: a colony with no lumber camp cannot start a boatyard; a draft with the camp first can
+  const poor = JSON.parse(JSON.stringify(rich)); poor.c[ny].s[3] = 0; poor.c[ny].s[4] = 0;
+  const ship = S.legalOrders(poor, "newyork").invest.filter((e) => e.sector === "shipyards")[0];
+  check(!ship.legal && /lumber camp/.test(ship.why), "a shipyard without a lumber camp should say 'Needs a lumber camp' (" + ship.why + ")");
+  check(!S.validateOrders(poor, "newyork", { list: [{ type: "invest", sector: "shipyards" }] }).ok, "a boatyard without a lumber camp was accepted");
+  check(S.validateOrders(poor, "newyork", { list: [{ type: "invest", sector: "lumber" }, { type: "invest", sector: "shipyards" }] }).ok, "lumber then boatyard in one draft was refused");
+  // every tier table row is well formed and the counts match the owner's ruling
+  const want = { lumber: 2, mills: 2, plantations: 2, farms: 3, fisheries: 3, shipyards: 3, trading: 3, schools: 4, militia: 4 };
+  R.SECTORS.forEach((sec) => {
+    const ts = R.TIERS[sec.id];
+    check(ts && ts.length === want[sec.id], sec.id + " should have " + want[sec.id] + " tiers");
+    let next = 1;
+    ts.forEach((tr) => { check(tr.name && tr.what && tr.levels[0] === next && tr.levels[1] >= tr.levels[0] && Array.isArray(tr.needs), sec.id + " tier row is malformed: " + tr.name); next = tr.levels[1] + 1; });
+    check(next - 1 <= R.SECTOR_MAX_LEVEL, sec.id + " goes above SECTOR_MAX_LEVEL");
   });
   check(!S.validateOrders(st, "narnia", { list: [] }).ok, "an unknown colony was accepted");
   check(!S.validateOrders(st, "newyork", null).ok, "null orders were accepted");

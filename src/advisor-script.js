@@ -35,6 +35,7 @@ var DolAdvisorScript = (function () {
   function townCardOpen() { return typeof document !== "undefined" && onScreen('.dolcard[data-kind="town"]'); }
   function draftHasOrder() { try { return DolPlay.draft().list.length > 0; } catch (e) { return false; } }
   function noResourceBar() { return typeof document !== "undefined" && !onScreen('[data-tut="resources"]'); }
+  function noComingSoon() { return typeof document !== "undefined" && !onScreen('[data-tut="coming-soon"]'); }
   function noChangedCard() { return typeof document !== "undefined" && !onScreen('[data-tut="changed-card"]'); }
 
   // The opening, in order: the goal, the news, an offer of a tour, the tour (one short step per part of the desk), then the
@@ -114,10 +115,13 @@ var DolAdvisorScript = (function () {
       say: "Now build something you can afford. Fisheries is a good start in a harbour town. Press its button to give the order." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
-      say: "See? Your order dropped into the Orders tray, and your Coin went down. You can add more orders if you have Coin left." },
+      say: "See? Your order dropped into the Orders tray, and your Coin went down. You can add as many orders as you can pay for." },
+
+    { id: "grow", year: 1763, target: { tut: "coming-soon" }, wait: "next", skipIf: noComingSoon,
+      say: "Build the same thing again and it grows into something bigger. Some things unlock only after others: look at the pips under a button, or the Coming soon list, to see what to build next." },
 
     { id: "second-order", year: 1763, target: { tut: "tray" }, wait: "order:add", canSkip: true,
-      say: "You may give one more order, in another town if you like. Or press Next to move on." },
+      say: "You may give another order, in another town if you like. Or press Next to move on." },
 
     { id: "pick-law", year: 1763, target: { tut: "assembly-btn" }, wait: "policy:set", canSkip: true,
       showMe: { openScreen: "assembly" },

@@ -94,7 +94,7 @@ MAP_IDS.forEach((m) => { check(P.start(m, 5) === true && P.player() === m, "star
   const L = P.legal();
   let added = 0;
   L.invest.concat([L.muster, L.petition, L.recruit]).forEach((o) => { if (o.legal && P.addOrder(o).ok) added++; });
-  check(added <= L.slots, "more orders than slots got into the draft (" + added + " vs " + L.slots + ")");
+  check(L.slots === null, "orders have no limit now: legal().slots should be null");
   check(added >= 1, "no legal order could be drafted at all");
   check(P.check().ok, "a draft built only from legal orders should check ok");
   check(P.slotsUsed().normal === added, "slotsUsed disagrees with the draft");
@@ -323,7 +323,7 @@ MAP_IDS.forEach((m) => { check(P.start(m, 5) === true && P.player() === m, "star
     const u = P.slotsUsed(), m = P.meters();
     S.legalOrders = real;
     check(calls === 0, "meters()/slotsUsed() must not call legalOrders (" + calls + " calls)");
-    check(u.slots === L.slots && u.missionSlot === L.missionSlot, "slotsUsed slots differ from legal() in " + y);
+    check(u.slots === null && L.slots === null && u.missionSlot === L.missionSlot, "slotsUsed slots differ from legal() in " + y);
     check(JSON.stringify(m.orders) === JSON.stringify(u) && m.coin === L.coin && m.goodwill === L.goodwill, "meters() differ from legal() in " + y);
     P.clearDraft(); P.done();
   }
@@ -425,7 +425,11 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     ["shipyards", "fisheries", "trading"].forEach((s) => check(sectors(id).indexOf(s) < 0, id + " has no harbour but offers " + s));
   });
   check(sectors("richmond").indexOf("mills") >= 0 && sectors("norfolk").indexOf("mills") >= 0 && sectors("williamsburg").indexOf("mills") < 0, "mills should need a river");
-  check(sectors("winchester").indexOf("plantations") < 0 && sectors("norfolk").indexOf("plantations") >= 0, "plantations should be tidewater only");
+  check(sectors("norfolk").indexOf("plantations") >= 0 && sectors("winchester").indexOf("plantations") >= 0, "plantations are offered in every southern town");
+  // Plantation mood: welcomed in tidewater towns, not in the backcountry; and only in the South
+  const pn = P.townActions("norfolk").filter((x) => x.sector === "plantations")[0], pw = P.townActions("winchester").filter((x) => x.sector === "plantations")[0];
+  check(pn.welcome && pn.welcome.welcome === true && pw.welcome && pw.welcome.welcome === false && /upset/.test(pw.welcome.text), "plantation welcome flags are wrong");
+  check(P.townActions("norfolk").filter((x) => x.sector === "fisheries")[0].welcome === undefined, "only plantations carry a welcome flag");
   check(sectors("richmond").indexOf("schools") < 0 && sectors("williamsburg").indexOf("schools") >= 0 && sectors("winchester").indexOf("schools") >= 0, "schools need a town of 1500 or the capital");
   ["farms", "lumber", "militia"].forEach((s) => ["norfolk", "winchester", "richmond"].forEach((id) => check(sectors(id).indexOf(s) >= 0, id + " should offer " + s)));
   check(P.townActions("boston").length === 0 && P.townActions("nowhere").length === 0, "other colonies' towns and unknown towns offer nothing");
@@ -435,7 +439,8 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(P.addOrder(a.order).ok, "an order straight from townActions should be accepted");
   // Once Fisheries is in the draft, no town may offer it again, and every order marked legal must really be accepted.
   const again = P.townActions("norfolk").filter((x) => x.sector === "fisheries")[0];
-  check(again.legal === false && /already ordered/.test(again.why), "a sector already in the draft should be offered as not legal, with a reason (got " + again.legal + ": " + again.why + ")");
+  check(again.level === a.level + 1 && again.cost >= 0 && again.legal === P.addOrder(again.order).ok, "a sector already in the draft is offered again at the NEXT level (got level " + again.level + ", legal " + again.legal + ": " + again.why + ")");
+  if (again.legal) P.removeOrder(P.draft().list.length - 1);
   check(P.townActions("richmond").every((x) => x.sector !== "fisheries"), "richmond has no harbour, so no fisheries");
   ["norfolk", "richmond", "williamsburg"].forEach((id) => P.townActions(id).forEach((x) => {
     const before = JSON.stringify(P.draft()), r = P.addOrder(x.order);
@@ -448,8 +453,8 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   P.addOrder({ type: "invest", sector: "farms", town: "norfolk" });
   P.addOrder({ type: "invest", sector: "lumber", town: "norfolk" });
   P.addOrder({ type: "invest", sector: "militia", town: "norfolk" });
-  const left = P.townActions("richmond").filter((x) => x.sector === "mills")[0], slotsFull = P.slotsUsed().normal >= P.slotsUsed().slots;
-  check(slotsFull ? (!left.legal && /orders are used/.test(left.why)) : left.legal === P.addOrder(left.order).ok, "with every slot used the actions should say so (" + left.why + ")");
+  const left = P.townActions("richmond").filter((x) => x.sector === "mills")[0];
+  check(P.slotsUsed().slots === null && left.legal === P.addOrder(left.order).ok, "with no order limit, legal must match what addOrder says (" + left.why + ")");
 }
 
 // 17. townBuildings counts what was built, only when the engine really did it.
@@ -770,6 +775,50 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     const fish2 = DolActions.list({ level: "town", town: "norfolk" }).filter((e) => e.id === "build:norfolk:fisheries")[0];
     check(!fish2.legal && fish2.why.indexOf("Not now:") === 0, "a second fishery order should say why not");
   }
+}
+
+
+// 18. Chunk A: tiers, "coming soon", plantation mood.
+{
+  P.start("virginia", 5);
+  const acts = P.townActions("norfolk");
+  acts.forEach((x) => {
+    if (x.tier) check(typeof x.tier.n === "number" && x.tier.of >= 2 && x.tier.name && "nextName" in x.tier && Array.isArray(x.needs) && x.needs.every((n) => typeof n.text === "string" && "met" in n), "townActions tier/needs shape wrong for " + x.sector);
+  });
+  // a tier requirement blocks: a colony with no lumber camp gets "Needs a lumber camp" for a boatyard
+  const cs = P.comingSoon(null);
+  check(Array.isArray(cs) && cs.length <= 5, "comingSoon must be a list of at most 5");
+  cs.forEach((r) => check(typeof r.label === "string" && r.sector && r.tierName && Array.isArray(r.needs) && r.needs.length && r.needs.some((n) => n.met === false), "comingSoon entry has the wrong shape: " + JSON.stringify(r)));
+  const csTown = P.comingSoon("norfolk");
+  check(Array.isArray(csTown) && csTown.length <= 5, "comingSoon(town) must be a list of at most 5");
+  check(P.comingSoon("boston").length === 0, "comingSoon for another colony's town is empty");
+  // the block shows up in addOrder with plain words
+  const blocked = acts.filter((x) => x.tier && !x.legal && /^Needs /.test(x.why));
+  blocked.forEach((x) => { const r = P.addOrder(x.order); check(!r.ok, "a tier-blocked order must be refused: " + x.sector); });
+  // plantation mood: a plantation in Winchester lowers the mood and says why; in Norfolk it does not
+  for (let y = 0; y < 8 && !P.townActions("winchester").filter((x) => x.sector === "plantations")[0].legal; y++) { P.clearDraft(); P.done(); }   // save up Coin first
+  const w = P.townActions("winchester").filter((x) => x.sector === "plantations")[0];
+  check(w.legal, "a plantation in Winchester should be affordable in 1763 for this test (" + w.why + ")");
+  if (w.legal) {
+    const base = P.preview().towns.filter((x) => x.id === "winchester")[0];
+    check(P.addOrder(w.order).ok, "a plantation in Winchester should be orderable");
+    const withP = P.preview().towns.filter((x) => x.id === "winchester")[0];
+    check(withP.reasonsEnd.some((r) => /did not want a plantation/.test(r)) && withP.score.end < base.score.end + 6, "Winchester's mood should carry the plantation reason and penalty");
+    P.clearDraft();
+    const n = P.townActions("norfolk").filter((x) => x.sector === "plantations")[0];
+    check(P.addOrder(n.order).ok || !n.legal, "norfolk plantation should be fine");
+    if (P.draft().list.length) check(!P.preview().towns.filter((x) => x.id === "norfolk")[0].reasonsEnd.some((r) => /did not want/.test(r)), "Norfolk welcomes plantations: no penalty");
+    P.clearDraft();
+  }
+  // north: no plantations offered
+  P.start("massachusetts", 5);
+  check(P.townActions("boston").every((x) => x.sector !== "plantations"), "plantations are only offered in the South");
+  // a no-limit draft works: many orders, slotsUsed counts them, slots is null
+  P.start("virginia", 5);
+  const u0 = P.slotsUsed();
+  check(u0.slots === null && u0.missionSlot === 1 && u0.normal === 0, "slotsUsed shape wrong: " + JSON.stringify(u0));
+  P.addOrder({ type: "petition" }); P.addOrder({ type: "invest", sector: "farms", town: "norfolk" }); P.addOrder({ type: "invest", sector: "farms", town: "richmond" });
+  check(P.slotsUsed().normal >= 2 && P.meters().orders.slots === null, "meters().orders should show no limit");
 }
 
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }

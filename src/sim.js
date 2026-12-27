@@ -58,7 +58,7 @@ var DolSim = (function () {
   function isBoycottYear(year) { return R.BOYCOTT_YEARS.indexOf(year) >= 0; }
   function isHuman(s, id) { return s.hum.indexOf(id) >= 0; }
 
-  // Orders a colony may give this year (the Mission step is an extra on top of this).
+  // How many orders the COMPUTER planner plans in a year (a player has no limit; see R.ORDERS_BASE). Suspension still thins a computer's plans.
   function slotsFor(c) {
     var n = R.ORDERS_BASE;
     if (c.pop >= c.p0 * R.ORDERS_GROWTH_BONUS) n++;     // a growing colony earns an extra Order (small colonies can too)
@@ -252,12 +252,57 @@ var DolSim = (function () {
   // ==========================================================================================================
   // 5. ORDERS: costs, what is legal, validation, and the computer planner
   // ==========================================================================================================
-  function investCost(s, c, k) {
-    var sec = R.SECTORS[k], mult = 1 + R.COST_GROWTH * c.s[k], goods = [], missingCoin = 0, g, size = labour(c), relief = rebuilding(c) ? R.RELIEF_COST : 1;
+  // TIERS. A sector's top level is the end of its last tier. tierAt(k, level) says which tier a level belongs to.
+  function sectorMax(k) { var t = R.TIERS[R.SECTORS[k].id]; return t[t.length - 1].levels[1]; }
+  function tierAt(k, level) {
+    var t = R.TIERS[R.SECTORS[k].id];
+    for (var i = 0; i < t.length; i++) if (level >= t[i].levels[0] && level <= t[i].levels[1]) return i;
+    return -1;
+  }
+  // Plain words for one need. townMin and harbour are about the TOWN, which only play.js knows, so the engine leaves met as null.
+  function needText(nd) {
+    if (nd.sector) {
+      var j = SECTOR_IDX[nd.sector], ti = tierAt(j, nd.level);
+      return "Needs " + (ti > 0 ? R.TIERS[nd.sector][ti].build : R.SECTOR_NOUN[nd.sector]);     // "a lumber camp", or for a higher tier "a sawmill"
+    }
+    if (nd.townMin) return "Needs a town of " + nd.townMin + " people or more";
+    if (nd.harbour) return "Needs a harbour town";
+    if (nd.year) return "Opens in " + nd.year;
+    return "Needs something more";
+  }
+  // The needs of tier index ti, each {text, met, kind}. levels = the sector levels to judge by (so earlier orders in a draft count).
+  function tierNeeds(year, levels, k, ti) {
+    return R.TIERS[R.SECTORS[k].id][ti].needs.map(function (nd) {
+      var met = null, kind = nd.sector ? "sector" : nd.townMin ? "town" : nd.harbour ? "harbour" : "year";
+      if (nd.sector) met = levels[SECTOR_IDX[nd.sector]] >= nd.level;
+      else if (nd.year) met = year >= nd.year;
+      return { text: needText(nd), met: met, kind: kind };
+    });
+  }
+  // Everything about raising sector k from `level` to level+1: the tier it lands in, and the needs that apply (only on the
+  // first level of a tier; once inside a tier more levels need nothing new).
+  function stepInfo(year, levels, k, level) {
+    var ti = tierAt(k, level + 1), tiers = R.TIERS[R.SECTORS[k].id];
+    if (ti < 0) return null;
+    var opens = level + 1 === tiers[ti].levels[0];
+    return { ti: ti, tier: { n: ti + 1, of: tiers.length, name: tiers[ti].name, nextName: ti + 1 < tiers.length ? tiers[ti + 1].name : null, opens: opens },
+      needs: opens ? tierNeeds(year, levels, k, ti) : [], nextNeeds: ti + 1 < tiers.length ? tierNeeds(year, levels, k, ti + 1) : [] };
+  }
+  function unmetText(needs) {
+    var bad = needs.filter(function (n) { return n.met === false; }).map(function (n) { return n.text.replace(/^Needs /, ""); });
+    if (!bad.length) return "";
+    return /^Opens/.test(bad[0]) ? bad[0] : "Needs " + bad.join(" and ");
+  }
+  // lvl and stock default to the colony's real level and goods; validateOrders passes the projected ones so a second order for
+  // the same sector costs the NEXT level's price and sees the goods the first one already used.
+  function investCost(s, c, k, lvl, stock) {
+    if (lvl === undefined) lvl = c.s[k];
+    if (!stock) stock = c.g;
+    var sec = R.SECTORS[k], mult = 1 + R.COST_GROWTH * lvl, goods = [], missingCoin = 0, g, size = labour(c), relief = rebuilding(c) ? R.RELIEF_COST : 1;
     for (g = 0; g < GN; g++) {
       var need = Math.ceil(sec.goods[g] * mult * size * relief - 1e-9);
       goods.push(need);
-      if (need > c.g[g]) missingCoin += (need - c.g[g]) * buyPriceNow(s, g);
+      if (need > stock[g]) missingCoin += (need - stock[g]) * buyPriceNow(s, g);
     }
     var coin = sec.cost * mult * size * R.COST_SCALE * relief;   // a big colony pays more, because its sectors also produce more
     return { coin: r2(coin), goods: goods, total: r2(coin + missingCoin), nominal: r2(sec.cost * mult * size * R.COST_SCALE) };
@@ -268,17 +313,19 @@ var DolSim = (function () {
   function legalOrders(state, colonyId) {
     var i = IDX[colonyId], s = state, c = s.c[i], year = s.year;
     var blocked = boycottBlocks(s, c, year), over = s.year > R.YEAR_END;
-    var out = { colony: colonyId, year: year, slots: slotsFor(c), missionSlot: R.MISSION_SLOT, coin: r2(c.coin), goodwill: c.gw,
+    var out = { colony: colonyId, year: year, slots: null, missionSlot: R.MISSION_SLOT, coin: r2(c.coin), goodwill: c.gw,
       status: c.st ? "suspended" : "ok", path: c.path, boycottCalled: isBoycottYear(year), policies: {}, invest: [], recruit: null,
       aid: [], sympathy: [], muster: null, petition: null, deals: [], mission: null, paths: [], gameOver: over };
     PK.forEach(function (key) { out.policies[key] = { options: R.POLICY_NAMES[key].slice(), current: R.POLICY_NAMES[key][c.pol[PK.indexOf(key)]] }; });
     var k;
     for (k = 0; k < SN; k++) {
-      var ic = investCost(s, c, k), why = "";
-      if (c.s[k] >= R.SECTOR_MAX_LEVEL) why = "already at the top level";
+      var ic = investCost(s, c, k), why = "", st = c.s[k] >= sectorMax(k) ? null : stepInfo(year, c.s, k, c.s[k]);
+      if (!st) why = "already at the top level";
+      else if (unmetText(st.needs)) why = unmetText(st.needs);
       else if (ic.total > c.coin) why = "not enough Coin";
       else if (blocked && ic.goods[IMP] > c.g[IMP]) why = "the boycott blocks buying Imported Goods";
-      out.invest.push({ type: "invest", sector: R.SECTORS[k].id, level: c.s[k], cost: ic.total, coin: ic.coin, goods: ic.goods, legal: why === "", why: why });
+      out.invest.push({ type: "invest", sector: R.SECTORS[k].id, level: c.s[k], cost: ic.total, coin: ic.coin, goods: ic.goods, legal: why === "", why: why,
+        tier: st ? st.tier : null, needs: st ? st.needs : [], nextNeeds: st ? st.nextNeeds : [] });
     }
     var rc = orderCoin(c, R.RECRUIT_COIN), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
     out.recruit = { type: "recruit", cost: rc, goodwill: R.RECRUIT_GOODWILL, legal: c.ldr < R.LEADER_MAX && c.coin >= rc && c.gw >= R.RECRUIT_GOODWILL,
@@ -336,8 +383,8 @@ var DolSim = (function () {
     }
     var list = own(orders, "list") ? orders.list : [];
     if (!Array.isArray(list)) { bad("list must be an array"); return { ok: false, errors: errors, cost: 0 }; }
-    var slots = slotsFor(c), normal = 0, mission = 0, seen = {}, aidN = 0, dealN = 0, goodsLeft = c.g.slice();
-    if (list.length > 12) { bad("too many orders"); return { ok: false, errors: errors, cost: 0 }; }
+    var normal = 0, mission = 0, seen = {}, aidN = 0, dealN = 0, goodsLeft = c.g.slice(), lvl = c.s.slice(), stockLeft = c.g.slice();
+    if (list.length > R.ORDERS_HARD_LIMIT) { bad("too many orders"); return { ok: false, errors: errors, cost: 0 }; }
     list.forEach(function (o, n) {
       var tag = "order " + (n + 1) + ": ";
       if (!o || typeof o !== "object" || Array.isArray(o)) return bad(tag + "not an object");
@@ -351,11 +398,14 @@ var DolSim = (function () {
       if (o.type === "invest") {
         if (typeof o.sector !== "string" || !own(SECTOR_IDX, o.sector)) return bad(tag + "unknown sector");
         var k = SECTOR_IDX[o.sector];
-        if (seen["i" + k]) return bad(tag + "same sector twice");
-        seen["i" + k] = 1;
-        if (c.s[k] >= R.SECTOR_MAX_LEVEL) return bad(tag + "sector already at top level");
-        var ic = investCost(state, c, k);
+        // The same sector may be ordered again: each extra is the NEXT level at the next level's price (lvl tracks the draft so far).
+        if (lvl[k] >= sectorMax(k)) return bad(tag + "sector already at top level");
+        var st = stepInfo(state.year, lvl, k, lvl[k]), why = unmetText(st.needs);
+        if (why) return bad(tag + why);
+        var ic = investCost(state, c, k, lvl[k], stockLeft);
         cost += ic.total;
+        for (var gg = 0; gg < GN; gg++) stockLeft[gg] = Math.max(0, stockLeft[gg] - ic.goods[gg]);
+        lvl[k]++;
       } else if (o.type === "recruit") {
         if (seen.r) return bad(tag + "only one leader a year"); seen.r = 1;
         if (c.ldr >= R.LEADER_MAX) return bad(tag + "no room for more leaders");
@@ -398,7 +448,6 @@ var DolSim = (function () {
       }
       if (o.type === "invest" && blocksImports(state, c, o.sector)) bad(tag + "the boycott blocks buying Imported Goods");
     });
-    if (normal > slots) bad("too many orders: " + normal + " but only " + slots + " allowed");
     if (mission > R.MISSION_SLOT) bad("only one Mission step a year");
     if (cost > Math.max(0, c.coin) + 1e-9) bad("cannot afford: costs " + r2(cost) + " Coin, have " + r2(c.coin));
     return { ok: errors.length === 0, errors: errors, cost: r2(cost) };
@@ -406,7 +455,7 @@ var DolSim = (function () {
   function blocksImports(s, c, sectorId) {
     if (!boycottBlocks(s, c, s.year)) return false;
     var k = SECTOR_IDX[sectorId], ic = investCost(s, c, k);
-    return ic.goods[IMP] > c.g[IMP];
+    return ic.goods[IMP] > c.g[IMP];   // (a rough test: one level at today's price)
   }
 
   // The planner: turns "preferences" into a legal list of orders. Computer colonies use their personality as the
@@ -451,7 +500,7 @@ var DolSim = (function () {
       if (bestV > 0) cand.push({ score: P.deals * 3, order: { type: "deal", with: best.with, give: best.give, get: best.get }, cost: 0 });
     }
     cand.sort(function (a, b) { return b.score - a.score; });
-    var list = [], slots = L.slots, spent = 0, usedSector = {}, usedOnce = {}, aidCount = 0;
+    var list = [], slots = slotsFor(c), spent = 0, usedSector = {}, usedOnce = {}, aidCount = 0;
     for (k = 0; k < cand.length && list.length < slots; k++) {
       var cd = cand[k], o = cd.order;
       if (cd.score <= 0) continue;
@@ -460,6 +509,8 @@ var DolSim = (function () {
       else if (o.type === "aid") { if (aidCount >= R.AID_MAX_PER_YEAR) continue; if (usedOnce["a" + o.to]) continue; usedOnce["a" + o.to] = 1; aidCount++; }
       else if (o.type === "deal") { if (usedOnce.deal) continue; usedOnce.deal = 1; }
       else if (usedOnce[o.type]) continue; else usedOnce[o.type] = 1;
+      // Ask the whole-draft check before keeping it: two buildings share one storehouse, and the second may need goods the first used.
+      if (!validateOrders(s, colonyId, { pol: pol, list: list.concat([o]) }).ok) { if (o.type === "invest") delete usedSector[o.sector]; continue; }
       list.push(o); spent += cd.cost;
     }
     if (wantMission) list.push({ type: "mission" });
@@ -609,7 +660,8 @@ var DolSim = (function () {
     });
     eachOrder("invest", function (ci, o) {
       c = s.c[ci]; k = SECTOR_IDX[o.sector];
-      if (c.s[k] >= R.SECTOR_MAX_LEVEL) return;
+      if (c.s[k] >= sectorMax(k)) return;
+      if (unmetText(stepInfo(year, c.s, k, c.s[k]).needs)) { note(ev, ci, R.SECTORS[k].name + " could not grow: " + unmetText(stepInfo(year, c.s, k, c.s[k]).needs).toLowerCase() + "."); return; }
       var ic = investCost(s, c, k);
       if (ic.total > c.coin + 1e-9) { note(ev, ci, "Could not afford " + R.SECTORS[k].name + "."); return; }
       if (boycottBlocks(s, c, year) && ic.goods[IMP] > c.g[IMP]) { note(ev, ci, "The boycott blocked the Imported Goods " + R.SECTORS[k].name + " needed."); return; }
@@ -988,6 +1040,7 @@ var DolSim = (function () {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
     validateOrders: validateOrders, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore,
-    ids: R.COLONIES.map(function (c) { return c.id; }), slotsFor: slotsFor, towns: towns, wealthValue: wealthValue
+    ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
+    slotsFor: slotsFor, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
   };
 })();

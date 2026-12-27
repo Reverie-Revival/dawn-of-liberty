@@ -24,22 +24,32 @@ var DolPlay = (function () {
   var TAG_FIELDS = ["town", "person"];     // extra labels a screen may put on an order. The engine never sees them.
   var BUILT_GROWTH_WEIGHT = 1.5;           // a town where something was built this year gets this share of the growth (others: 1)
   var START_YEAR = 1763;
+  var COMING_SOON_MAX = 5;                 // comingSoon() lists at most this many locked buildings
 
   // WHAT FITS WHERE. A town only offers the buildings that make sense there (the owner's rule, slice 3a).
   // Each sector has: a label for the button, the test, and the sentence shown when it fits ("fits").
   //   harbour  = the map's "coastal" flag (ships can tie up). Shipyards, fisheries and trading houses need one.
   //   river    = the map's "river" flag. Mills and distilleries need running water.
   //   size     = a school needs a town of at least SCHOOL_MIN_PEOPLE people, or the colony's capital.
-  //   tidewater = low land near the coast where plantations grew. In 1763 Virginia that is every town except
-  //              the frontier town of Winchester (see FRONTIER below).
+  //   south     = plantations are offered only in Maryland and the colonies south of it (SOUTH below).
   //   anywhere = farms, lumber and militia can be set up in any town.
   var SCHOOL_MIN_PEOPLE = 1500;
   // Frontier towns (not tidewater). data.js has no such flag yet, so it lives here, keyed by town id.
   // Slice 2b will move this flag into data.js with the other town facts; then delete this table.
-  var FRONTIER = { "winchester": true };
+  //   (Plantations are now allowed in every southern town; the frontier towns simply do not welcome them: see PLANT_WELCOME.)
+  var SOUTH = { "maryland": true, "virginia": true, "north-carolina": true, "south-carolina": true, "georgia": true };   // plantations are offered only from Maryland southward
+  // PLANTATION MOOD (owner's ruling, 2026-12-27). Towns that historically welcomed plantations: tidewater Virginia, the Maryland
+  // tobacco shore, eastern North Carolina, the South Carolina lowcountry and the Georgia coast. A plantation in any other southern
+  // town (the backcountry, the Valley German and Scots-Irish farm towns, the frontier) lowers that town's mood: see MOOD.plantUnwelcome.
+  // Verify list: which towns count is a judgment call from town founding stories, not a sourced fact.
+  var PLANT_WELCOME = { "annapolis": true, "baltimore": true, "chestertown": true,
+    "williamsburg": true, "norfolk": true, "richmond": true, "fredericksburg": true, "alexandria": true,
+    "new-bern": true, "edenton": true, "wilmington-nc": true, "halifax-nc": true,
+    "charleston": true, "georgetown-sc": true, "beaufort": true,
+    "savannah": true, "darien": true, "sunbury": true };
   var FITS = {
     farms:       { label: "Plant farms here",          test: function () { return true; },  fits: "Farms can be planted in any town." },
-    plantations: { label: "Start a plantation here",   test: function (t) { return !FRONTIER[t.id]; }, fits: "This is low tidewater land, good for plantations." },
+    plantations: { label: "Start a plantation here",   test: function (t) { return !!SOUTH[t.colony]; }, fits: "The South has the warm, wet land plantations need." },
     fisheries:   { label: "Start a fishery here",      test: function (t) { return !!t.coastal; }, fits: "It has a harbour for fishing boats." },
     lumber:      { label: "Cut lumber here",           test: function () { return true; },  fits: "Timber can be cut near any town." },
     shipyards:   { label: "Build a shipyard here",     test: function (t) { return !!t.coastal; }, fits: "It has a harbour where ships can be built." },
@@ -275,9 +285,9 @@ var DolPlay = (function () {
   // for a number the panel asks for on every click.
   function slotsUsed() {
     need();
-    var c = G.state.c[sim().ids.indexOf(G.eid)], normal = 0, mission = 0;
+    var normal = 0, mission = 0;
     G.draft.list.forEach(function (o) { if (o.type === "mission") mission++; else normal++; });
-    return { normal: normal, slots: sim().slotsFor(c), mission: mission, missionSlot: rules().MISSION_SLOT };
+    return { normal: normal, slots: null, mission: mission, missionSlot: rules().MISSION_SLOT };   // slots: null = no limit on orders
   }
   // Try a changed draft: keep it only if the engine accepts it.
   function tryDraft(next) {
@@ -291,13 +301,20 @@ var DolPlay = (function () {
     return tryDraft(next);
   }
   // Is this tag allowed on this order? Returns a problem sentence, or "" when fine.
-  function tagProblem(o) {
+  // priorCount (optional) = how many earlier orders in the draft raise the same sector; with it the town's own needs
+  // (a harbour, a big enough town) are checked for the level this order would reach.
+  function tagProblem(o, priorCount) {
     if (o.town !== undefined) {
       if (o.type !== "invest") return "a town can only be named on a building order";
       var t = townRow(o.town);
       if (!t) return "unknown town: " + String(o.town).slice(0, 30);
       if (mapId(t.colony) !== G.player) return t.name + " is not in your colony";
       if (!fitsSector(t, o.sector)) return t.name + " is not a good place for " + o.sector;
+      if (priorCount !== undefined) {
+        var sk = sectorIndex(o.sector), st = sk >= 0 ? sim().stepInfo(G.state.year, projectedLevels(), sk, projectedLevels()[sk]) : null;
+        var tn = st ? townNeeds(t, st.needs).filter(function (n) { return n.met === false; }) : [];
+        if (tn.length) return t.name + " is not ready: " + tn[0].text.replace(/^Needs /, "needs ");
+      }
     }
     if (o.person !== undefined) {
       if (o.type !== "recruit") return "a person can only be named on an invitation";
@@ -305,12 +322,30 @@ var DolPlay = (function () {
     }
     return "";
   }
+  function sectorIndex(id) { return rules().SECTORS.map(function (x) { return x.id; }).indexOf(id); }
+  function sameSectorCount(sector) { return G.draft.list.filter(function (d) { return d.type === "invest" && d.sector === sector; }).length; }
+  // The colony's sector levels as they will stand after the draft, so the next order for a sector is judged at the next level.
+  function projectedLevels() {
+    var lv = G.state.c[sim().ids.indexOf(G.eid)].s.slice();
+    G.draft.list.forEach(function (d) { if (d.type === "invest") lv[sectorIndex(d.sector)]++; });
+    return lv;
+  }
+  // Fill in the town-sized needs (townMin, harbour) the engine could not judge.
+  function townNeeds(t, needs) {
+    var now = Object.prototype.hasOwnProperty.call(G.towns, t.id) ? G.towns[t.id] : t.pop;
+    return needs.map(function (n) {
+      var m = n.met;
+      if (n.kind === "town") m = now >= parseInt(n.text.replace(/\D/g, ""), 10);
+      else if (n.kind === "harbour") m = !!t.coastal;
+      return { text: n.text, met: m, kind: n.kind };
+    });
+  }
   function addOrder(order) {
     need();
     // Keep only the fields the engine knows (plus our two tags), so a screen can hand in a whole entry from legal().
     var clean = {};
     ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (order && order[k] !== undefined) clean[k] = copy(order[k]); });
-    var problem = tagProblem(clean);
+    var problem = tagProblem(clean, clean.type === "invest" ? sameSectorCount(clean.sector) : undefined);
     if (problem) return { ok: false, errors: [problem] };      // the draft is untouched
     var next = copy(G.draft); next.list.push(clean);
     var r = tryDraft(next);
@@ -385,35 +420,74 @@ var DolPlay = (function () {
     return !!FITS[sector].test(t, now, isCapital(t));
   }
   // The building orders that fit this town (only towns of your own colony; others give an empty list).
+  // Each entry: { order, label, sector, town, townName, cost, coin, goods, level, legal, why, fits,
+  //   tier: { n, of, name, nextName, opens } (the tier this order builds: opens = it starts a new tier),
+  //   needs: [{ text, met }] (what this tier needs; empty inside a tier), nextNeeds: [{ text, met }] (what the tier after needs),
+  //   welcome?: { welcome: true|false, text } (plantations only: does this town want them) }
+  // The numbers follow the DRAFT: a second order for the same sector is the next level at the next level's price.
   function townActions(townId) {
     need();
     var t = townRow(townId);
     if (!t || mapId(t.colony) !== G.player) return [];
-    var out = [];
-    var used = slotsUsed();
-    legal().invest.forEach(function (o) {
-      if (!fitsSector(t, o.sector)) return;
-      var ok = o.legal, why = o.why;
+    var out = [], S = sim(), R = rules(), levels = projectedLevels(), draftNow = S.validateOrders(G.state, G.eid, engineOrders(G.draft));
+    rules().SECTORS.forEach(function (sec, k) {
+      if (!fitsSector(t, sec.id)) return;
+      var lvl = levels[k], top = lvl >= S.sectorMax(k), st = top ? null : S.stepInfo(G.state.year, levels, k, lvl);
+      var needs = st ? townNeeds(t, st.needs) : [], nextNeeds = st ? townNeeds(t, st.nextNeeds) : [];
+      var q = top ? null : S.investQuote(G.state, G.eid, sec.id, lvl), ok = !top, why = top ? "Already at the top level" : "", cost = q ? q.total : 0;
+      var unmet = needs.filter(function (n) { return n.met === false; });
+      if (unmet.length) { ok = false; why = /^Opens/.test(unmet[0].text) ? unmet[0].text : "Needs " + unmet.map(function (n) { return n.text.replace(/^Needs /, ""); }).join(" and "); }
       if (ok) {
-        // legal() only knows the empty year. Ask the engine about the draft PLUS this order, so the buttons never offer
-        // something addOrder will refuse (same sector twice, no free slot, not enough Coin left after earlier orders).
+        // Ask the engine about the draft PLUS this order, so the buttons never offer something addOrder will refuse.
         var next = copy(G.draft);
-        next.list.push({ type: "invest", sector: o.sector });
-        var v = sim().validateOrders(G.state, G.eid, engineOrders(next));
-        if (!v.ok) {
+        next.list.push({ type: "invest", sector: sec.id });
+        var v = S.validateOrders(G.state, G.eid, engineOrders(next));
+        if (v.ok) cost = Math.round((v.cost - draftNow.cost) * 100) / 100;     // what THIS order adds to the year's bill
+        else {
           ok = false;
-          var sameSector = G.draft.list.some(function (d) { return d.type === "invest" && d.sector === o.sector; });
-          var name = o.sector.charAt(0).toUpperCase() + o.sector.slice(1);
-          if (sameSector) why = "You already ordered " + name + " this year";
-          else if (used.normal >= used.slots) why = "All " + used.slots + " orders are used";
-          else if ((v.errors || []).join(" ").indexOf("afford") >= 0) why = "Not enough Coin left this year";
-          else why = (v.errors && v.errors[0]) || "The engine will not take this order now";
+          var msg = (v.errors || []).join(" ");
+          if (msg.indexOf("afford") >= 0) why = "Not enough Coin left this year";
+          else if (msg.indexOf("boycott") >= 0) why = "The boycott blocks buying Imported Goods";
+          else why = ((v.errors && v.errors[0]) || "The engine will not take this order now").replace(/^order \d+: /, "");
         }
       }
-      out.push({ order: { type: "invest", sector: o.sector, town: t.id }, label: FITS[o.sector].label, sector: o.sector, cost: o.cost,
-        legal: ok, why: why, fits: FITS[o.sector].fits });
+      var e = { order: { type: "invest", sector: sec.id, town: t.id }, label: FITS[sec.id].label, sector: sec.id, town: t.id, townName: t.name, cost: cost,
+        coin: q ? q.coin : 0, goods: q ? q.goods : [], level: lvl, legal: ok, why: why, fits: FITS[sec.id].fits,
+        tier: st ? st.tier : null, needs: needs, nextNeeds: nextNeeds };
+      if (sec.id === "plantations") {
+        var w = !!PLANT_WELCOME[t.id];
+        e.welcome = { welcome: w, text: w ? t.name + " has long welcomed plantations." : t.name + " does not want plantations: building one here will upset the town." };
+      }
+      out.push(e);
     });
     return out;
+  }
+  // COMING SOON: the next locked tiers and the buildings not yet unlocked that are nearest to unlocking, at most 5.
+  // For a town: only buildings that fit it, with the town's own needs filled in. townId null: the colony as a whole
+  // (town-sized needs stay met: null because no one town is named).
+  // Entry: { label, sector, tierName, needs: [{ text, met }] } (label: "Fishing fleet and drying racks", the tier it opens).
+  // Nearest = fewest needs still unmet, then a year wait last, then the usual sector order.
+  function comingSoon(townId) {
+    need();
+    var t = townId ? townRow(townId) : null, S = sim(), R = rules(), levels = projectedLevels(), rows = [];
+    if (townId && (!t || mapId(t.colony) !== G.player)) return [];
+    R.SECTORS.forEach(function (sec, k) {
+      if (t ? !fitsSector(t, sec.id) : (sec.id === "plantations" && !SOUTH[G.player])) return;
+      if (levels[k] >= S.sectorMax(k)) return;
+      // the next tier boundary this sector has not passed: if mid-tier the next level is open, so look at the tier after
+      var st = S.stepInfo(G.state.year, levels, k, levels[k]);
+      if (!st.tier.opens && st.tier.nextName) {
+        var ti = st.ti + 1, tier = R.TIERS[sec.id][ti];
+        st = { ti: ti, tier: { n: ti + 1, of: R.TIERS[sec.id].length, name: tier.name, nextName: null, opens: true }, needs: S.tierNeeds(G.state.year, levels, k, ti) };
+      } else if (!st.tier.opens) return;
+      var needs = t ? townNeeds(t, st.needs) : st.needs.map(function (n) { return { text: n.text, met: n.met, kind: n.kind }; });
+      var unmet = needs.filter(function (n) { return n.met === false; });
+      if (!unmet.length) return;              // nothing blocks it: it is not "coming soon", it is available now
+      rows.push({ label: st.tier.name, sector: sec.id, tierName: st.tier.name, needs: needs.map(function (n) { return { text: n.text, met: n.met }; }),
+        score: unmet.length * 10 + (unmet.some(function (n) { return /^Opens/.test(n.text); }) ? 5 : 0) + k * 0.01 });
+    });
+    rows.sort(function (a, b) { return a.score - b.score; });
+    return rows.slice(0, COMING_SOON_MAX).map(function (r) { delete r.score; return r; });
   }
   // How many buildings of each sector were built in this town so far, e.g. { shipyards: 1 }.
   function townBuildings(townId) { need(); return copy(G.built[townId] || {}); }
@@ -581,9 +655,9 @@ var DolPlay = (function () {
   // taxes. So "typical" is 52: a colony at or above it is happy, one a little under is uneasy, and one 8 or more under it is angry.
   // The old line for angry (38) was never reached, so every face was a smile. Towns also differ from each other now: big,
   // crowded towns (crowdedAt people or more) feel prices and noise first, so they are a few points less content than small ones.
-  var MOOD = { typical: 52, happyAt: 52, angryBelow: 44, taxLow: 3, taxHigh: -5, foodShort: -8, builtHere: 6, growing: 2, shrinking: -4, troops: -6, crowded: -3, crowdedAt: 4000 };
+  var MOOD = { typical: 52, happyAt: 52, angryBelow: 44, taxLow: 3, taxHigh: -5, foodShort: -8, builtHere: 6, growing: 2, shrinking: -4, troops: -6, plantUnwelcome: -8, crowded: -3, crowdedAt: 4000 };
   function faceOf(score) { return score >= MOOD.happyAt ? "happy" : score < MOOD.angryBelow ? "angry" : "uneasy"; }
-  // ctx = { c: the colony's engine row, foodShort, builtHere, change (people now minus a year ago, 0 if unknown) }
+  // ctx = { c: the colony's engine row, foodShort, builtHere, plantUnwelcome (a plantation stands in a town that never welcomed them), change (people now minus a year ago, 0 if unknown) }
   function moodFrom(t, ctx) {
     var c = ctx.c, score = c.con, why = [];
     why.push(c.con >= MOOD.happyAt ? "People across the colony are content." : c.con >= MOOD.angryBelow ? "People across the colony are getting restless." : "People across the colony are unhappy.");
@@ -592,6 +666,7 @@ var DolPlay = (function () {
     else if (tax === "high") { score += MOOD.taxHigh; why.push("Taxes are high."); }
     if (ctx.foodShort) { score += MOOD.foodShort; why.push("Not enough food: Food had to be bought."); }
     if (ctx.pop >= MOOD.crowdedAt) { score += MOOD.crowded; why.push(t.name + " is crowded, and prices are rising."); }
+    if (ctx.plantUnwelcome) { score += MOOD.plantUnwelcome; why.push(t.name + " did not want a plantation, and people there are angry about it."); }
     if (ctx.builtHere) { score += MOOD.builtHere; why.push("A new building brought work to " + t.name + "."); }
     if (ctx.change > 0) { score += MOOD.growing; why.push(t.name + " is growing."); }
     else if (ctx.change < 0) { score += MOOD.shrinking; why.push("People are leaving " + t.name + "."); }
@@ -599,11 +674,16 @@ var DolPlay = (function () {
     score = Math.round(Math.max(0, Math.min(100, score)));
     return { face: faceOf(score), score: score, reasons: why };
   }
+  // A plantation (already built, or ordered in `draftBuilds`, a list of town ids) in a town that never welcomed them.
+  function hasUnwelcomePlantation(t, draftBuilds) {
+    if (PLANT_WELCOME[t.id]) return false;
+    return ((G.built[t.id] || {}).plantations > 0) || (draftBuilds || []).indexOf(t.id) >= 0;
+  }
   function townMood(townId) {
     need();
     var t = townRow(townId);
     if (!t) return null;
-    var e = eng(t.colony), c = G.state.c[sim().ids.indexOf(e)], mine = e === G.eid, ctx = { c: c, foodShort: false, builtHere: false, change: 0, pop: G.towns[townId] || t.pop };
+    var e = eng(t.colony), c = G.state.c[sim().ids.indexOf(e)], mine = e === G.eid, ctx = { c: c, foodShort: false, builtHere: false, plantUnwelcome: mine && hasUnwelcomePlantation(t), change: 0, pop: G.towns[townId] || t.pop };
     if (mine) {
       ctx.foodShort = !!(G.lastRep && G.lastRep.goods.provisions.bought > 0) || c.hg > 0;
       if (G.last) {
@@ -654,15 +734,16 @@ var DolPlay = (function () {
     fs.scores.forEach(function (row) { if (row.id === G.eid) rankEnd = row.rank; });
     out.rank = { now: standings().rank, end: rankEnd };
     // Towns: step a COPY of the town numbers, then judge the mood with next year's facts.
-    var built = [];
+    var built = [], plantBuilt = [];
     d.list.forEach(function (o) {
+      if (o.type === "invest" && o.sector === "plantations" && o.town && tagProblem(o) === "") plantBuilt.push(o.town);
       var k = rules().SECTORS.map(function (x) { return x.id; }).indexOf(o.sector);
       if (o.type === "invest" && o.town && tagProblem(o) === "" && k >= 0 && c1.s[k] > c0.s[k] && built.indexOf(o.town) < 0) built.push(o.town);
     });
     var X = { state: r.state, towns: copy(G.towns), base: copy(G.base) };
     stepTowns(built, X);
     out.towns = townsOfColony(G.eid).map(function (t) {
-      var now = townMood(t.id), end = moodFrom(t, { c: c1, foodShort: rep.goods.provisions.bought > 0, builtHere: built.indexOf(t.id) >= 0, change: X.towns[t.id] - G.towns[t.id], pop: X.towns[t.id] });
+      var now = townMood(t.id), end = moodFrom(t, { c: c1, foodShort: rep.goods.provisions.bought > 0, builtHere: built.indexOf(t.id) >= 0, plantUnwelcome: hasUnwelcomePlantation(t, plantBuilt), change: X.towns[t.id] - G.towns[t.id], pop: X.towns[t.id] });
       return { id: t.id, name: t.name, now: G.towns[t.id], end: X.towns[t.id], mood: { now: now.face, end: end.face }, score: { now: now.score, end: end.score }, reasonsEnd: end.reasons };
     });
     out.ledger = rep.lines.map(function (l) { return { key: l.key, label: l.label, amount: l.amount, coin: l.coin }; });
@@ -686,19 +767,19 @@ var DolPlay = (function () {
     if (isOver()) return { ok: false, why: "Not now: the game is over." };
     var clean = {};
     ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (order && order[k] !== undefined) clean[k] = copy(order[k]); });
-    var problem = tagProblem(clean);
+    var problem = tagProblem(clean, clean.type === "invest" ? sameSectorCount(clean.sector) : undefined);
     if (problem) return { ok: false, why: "Not now: " + problem + "." };
     var next = copy(G.draft); next.list.push(clean);
     var v = sim().validateOrders(G.state, G.eid, engineOrders(next));
     if (v.ok) return { ok: true, why: "" };
     var msg = (v.errors || []).join(" ");
-    var c = G.state.c[sim().ids.indexOf(G.eid)], used = slotsUsed();
+    var c = G.state.c[sim().ids.indexOf(G.eid)];
     if (msg.indexOf("afford") >= 0) return { ok: false, why: "Not now: you need " + Math.round(v.cost) + " Coin in all this year and have " + Math.round(c.coin) + "." };
-    if (msg.indexOf("too many orders") >= 0 && clean.type !== "mission") return { ok: false, why: "Not now: all " + used.slots + " orders are used." };
     if (msg.indexOf("twice") >= 0 || msg.indexOf("only one") >= 0 || msg.indexOf("two deals") >= 0) return { ok: false, why: "Not now: you already have this order this year." };
     if (msg.indexOf("Goodwill") >= 0) return { ok: false, why: "Not now: you need more Goodwill." };
     if (msg.indexOf("boycott") >= 0) return { ok: false, why: "Not now: the boycott blocks buying Imported Goods." };
-    return { ok: false, why: "Not now: " + ((v.errors && v.errors[0]) || "the engine will not take this order") + "." };
+    var first = ((v.errors && v.errors[0]) || "the engine will not take this order").replace(/^order \d+: /, "");
+    return { ok: false, why: "Not now: " + first.charAt(0).toLowerCase() + first.slice(1) + "." };
   }
   // The draft plus ONE more thing: an order ({ type: ... , maybe town / person }) or a law ({ key, value } or { policy: { key, value } }).
   function previewWith(extra) {
@@ -710,7 +791,7 @@ var DolPlay = (function () {
     else {
       var clean = {};
       ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (extra && extra[k] !== undefined) clean[k] = copy(extra[k]); });
-      var problem = tagProblem(clean);
+      var problem = tagProblem(clean, clean.type === "invest" ? sameSectorCount(clean.sector) : undefined);
       if (problem) return { ok: false, errors: [problem] };
       next.list.push(clean);
     }
@@ -730,7 +811,7 @@ var DolPlay = (function () {
     if (isOver()) { add("All thirteen years are played. Call vote(\"yes\"|\"no\"|\"abstain\")."); return out.join("\n"); }
     add("Coin " + m.coin + ", Goodwill " + m.goodwill + ", people " + m.people + ", Contentment " + Math.round(m.contentment) + ", Defense " + Math.round(m.defense)
       + ", Crown Suspicion " + Math.round(m.suspicion) + ", Crown Favor " + Math.round(m.favor) + ", Patriot " + Math.round(m.patriot));
-    add("Orders: " + m.orders.normal + " of " + m.orders.slots + " used, Mission step " + m.orders.mission + " of " + m.orders.missionSlot + ". Status: " + L.status + ".");
+    add("Orders: " + m.orders.normal + " given (no limit), Mission step " + m.orders.mission + " of " + m.orders.missionSlot + ". Status: " + L.status + ".");
     add("");
     add("POLICIES (now / choices):");
     Object.keys(L.policies).forEach(function (k) {
@@ -768,7 +849,7 @@ var DolPlay = (function () {
   return {
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
-    check: check, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
+    check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, lastLedger: lastLedger, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission

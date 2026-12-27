@@ -154,6 +154,52 @@ var DolCards = (function () {
     });
   }
 
+
+  // ---- Tiers, needs and "Coming soon" (chunk A). Everything is guarded: before the engine sends `tier`, `needs` and comingSoon(), nothing shows. ----
+  function tierOf(a) { return a && a.tier && typeof a.tier.n === "number" && typeof a.tier.of === "number" ? a.tier : null; }
+  function tierLabel(label, a) {
+    const t = tierOf(a);
+    return t && !/tier \d/i.test(label) ? label.replace(/(, \d+ Coin)?$/, " (tier " + t.n + " of " + t.of + ")$1") : label;
+  }
+  function pipsNode(t, built) {
+    const row = el("span", "dc-pips"); row.setAttribute("role", "img"); row.setAttribute("aria-label", "Tier " + t.n + " of " + t.of);
+    for (let i = 1; i <= t.of; i++) row.appendChild(el("i", "dc-pip" + (i <= (built != null ? built : t.n - 1) ? " on" : i === t.n ? " next" : "")));
+    return row;
+  }
+  function needsNode(needs, cls) {
+    const ul = el("ul", cls || "dc-needs");
+    needs.forEach(function (n) { const li = el("li", n.met ? "met" : "unmet"); li.appendChild(el("span", "dc-tick", n.met ? "\u2713" : "\u2717")); li.appendChild(document.createTextNode(" " + n.text)); ul.appendChild(li); });
+    return ul;
+  }
+  function unmetNeeds(a) { return Array.isArray(a && a.needs) ? a.needs.filter(function (n) { return n && !n.met; }) : []; }
+  // The small extras under an action's button: tier pips, the locked "Next:" line, the plantation con.
+  function tierExtras(a, wrap) {
+    const t = tierOf(a.srcAct || a);
+    if (t) {
+      const line = el("div", "dc-tier"); line.appendChild(pipsNode(t)); line.appendChild(el("span", null, (t.name ? t.name + ": " : "") + "tier " + t.n + " of " + t.of)); wrap.appendChild(line);
+      const need = unmetNeeds(a.srcAct || a);
+      if (t.nextName) wrap.appendChild(el("small", "dc-next", "Next: " + t.nextName + (need.length ? ". Needs " + need.map(function (n) { return n.text.charAt(0).toLowerCase() + n.text.slice(1); }).join(" and ") + "." : ".")));
+    }
+    if (((a.srcAct || a).welcome === false) || (((a.srcAct || a).welcome || {}).welcome === false)) wrap.appendChild(el("small", "dc-con", "Many people here dislike new plantations: mood falls."));
+  }
+  function soonNode(list) {
+    const box = el("div", "dc-soonbox"); box.dataset.tut = "coming-soon";
+    box.appendChild(el("b", "dc-label", "Coming soon"));
+    list.forEach(function (it) {
+      const row = el("div", "dc-soonrow");
+      row.appendChild(el("span", "dc-soonname", it.label + (it.tierName && it.tierName !== it.label ? " (" + it.tierName + ")" : "")));
+      if (Array.isArray(it.needs) && it.needs.length) row.appendChild(needsNode(it.needs));
+      box.appendChild(row);
+    });
+    return box;
+  }
+  function comingSoonList(townId) {
+    const D = plays();
+    if (!has(D, "comingSoon")) return [];
+    const l = safe(function () { return D.comingSoon(townId || null); }, []);
+    return Array.isArray(l) ? l : [];
+  }
+
   // ---- 4. Card builders ----------------------------------------------------------------------------------------------
   // Each builder returns a plain description: { picture, name, role, ribbon, story: [sentences], dyk, actions: [...],
   // extras: [DOM nodes], checked }. render() turns that into the one shared layout, so all card kinds look alike.
@@ -214,10 +260,11 @@ var DolCards = (function () {
     if (has(D, "townActions")) {
       const list = safe(function () { return D.townActions(id); }, []);
       list.forEach(function (a) {
-        card.actions.push(withAct({ label: a.label + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order,
+        card.actions.push(withAct({ label: tierLabel(a.label, a) + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a,
           after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + t.name + "." }, "town", { town: id }));
       });
       moreActions(card, "town", { town: id }, "Added to your orders for " + t.name + ".");
+      const soon = comingSoonList(id); if (soon.length) card.extras.push(soonNode(soon));
       if (!card.actions.length) card.actions.push({ note: "This town belongs to another colony, or nothing can be built here right now." });
     }
     // how the people feel, with the reasons (DolPlay.townMood); drawn as a face under the card's title
@@ -235,9 +282,23 @@ var DolCards = (function () {
     if (town && has(D, "townBuildings")) { const n = safe(function () { return D.townBuildings(townId)[sector] || 0; }, 0); if (n) card.extras.push(el("p", "dc-where", "You have built " + n + " here so far.")); }
     if (town && has(D, "townActions")) {
       safe(function () { return D.townActions(townId); }, []).filter(function (a) { return a.sector === sector; }).forEach(function (a) {
-        card.actions.push(withAct({ label: a.label + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
+        card.actions.push(withAct({ label: tierLabel(a.label, a) + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
       });
     } else card.actions.push({ note: "Open a town's card to build one there." });
+    // every tier, with what it adds and what it needs (rules table DolRules.TIERS[sector], when the engine has one)
+    const tt = rulesNow() && rulesNow().TIERS && rulesNow().TIERS[sector];
+    if (Array.isArray(tt) && tt.length) {
+      const have = town && has(D, "townBuildings") ? safe(function () { return D.townBuildings(townId)[sector] || 0; }, 0) : 0;
+      const ol = el("ol", "dc-tiers");
+      tt.forEach(function (t, i) {
+        const li = el("li", i < have ? "built" : ""); li.appendChild(el("b", null, (t.name || "Tier " + (i + 1)) + (i < have ? " (built)" : "")));
+        if (t.adds || t.what) li.appendChild(el("span", null, " " + (t.adds || t.what)));
+        const nd = (t.needs || []).map(function (n) { return typeof n === "string" ? { text: n, met: false } : n; });
+        if (nd.length) li.appendChild(needsNode(nd));
+        ol.appendChild(li);
+      });
+      card.extras.push(el("p", "dc-label", "Tiers")); card.extras.push(ol);
+    }
     return card;
   }
 
@@ -757,6 +818,7 @@ var DolCards = (function () {
     });
     if (!a.legal) { b.disabled = true; wrap.classList.add("off"); }
     wrap.appendChild(b);
+    tierExtras(a, wrap);
     const why = !a.legal ? (a.why ? "Not now: " + a.why + "." : "Not possible right now.") : (a.what || a.hint || "");
     if (why) wrap.appendChild(el("small", null, why));
     if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
@@ -792,6 +854,6 @@ var DolCards = (function () {
   }
   function isOpen() { return !!current; }
   // economy() and foldout() are shared with panels.js (resource bar, Assembly, Ledger) so the numbers are worked out in one place.
-  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, foldout: foldout, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText,
+  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, foldout: foldout, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
     beginDraw: function () { actCache = {}; proconMarked = false; } };
 })();

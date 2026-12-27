@@ -183,19 +183,24 @@ var DolActions = (function () {
     var L = DolPlay.legal(), R = rules(), m = DolPlay.meters(), out = [], stock = stockNow();
     var lab = Math.min(R.LABOUR_MAX, Math.max(R.LABOUR_MIN, Math.sqrt(m.people / 1000) / 10)), conF = 0.6 + 0.4 * m.contentment / 100;
     DolPlay.townActions(townId).forEach(function (ta) {
-      var k = R.SECTORS.map(function (s) { return s.id; }).indexOf(ta.sector), sec = R.SECTORS[k], inv = L.invest[k], step = Math.pow(R.DIMINISHING, inv.level), tx = SECTOR_TEXT[ta.sector];
+      var k = R.SECTORS.map(function (s) { return s.id; }).indexOf(ta.sector), sec = R.SECTORS[k], inv = { level: ta.level, coin: ta.coin, goods: ta.goods, cost: ta.cost }, step = Math.pow(R.DIMINISHING, inv.level), tx = SECTOR_TEXT[ta.sector];
       var makes = {}, pros = fillAll(tx.pros), cons = fillAll(tx.cons), makeBits = [];
       R.GOODS.forEach(function (gd, g) { if (sec.out[g] > 0) makes[keyOf(gd.id)] = sec.out[g] * step * lab * conF; });
       Object.keys(makes).forEach(function (key) { makeBits.push("about " + num(makes[key]) + " " + goodNameOf(key)); pros.unshift("Makes about " + num(makes[key]) + " " + goodNameOf(key) + " a year."); });
       var coinMakes = sec.coin * step * lab * conF;
       if (coinMakes > 0) { makeBits.push("about " + num(coinMakes) + " Coin"); pros.unshift("Earns about " + num(coinMakes) + " Coin a year."); }
+      var tierNow = ta.tier, tierDef = tierNow ? R.TIERS[ta.sector][tierNow.n - 1] : null;
       var needs = goodsObj(sec.needs.map(function (n) { return n * step; })), buildGoods = goodsObj(inv.goods);
       var upkeep = { coin: sec.upkeep, goods: needs };
       cons.unshift("Upkeep: " + num(sec.upkeep) + " Coin a year" + (Object.keys(needs).length ? " and " + goodsText(needs) : "") + ".");
       if (Object.keys(buildGoods).length) cons.unshift("Uses " + goodsText(buildGoods, stock) + " to build; any you lack is bought at the market price.");
+      // The next tier up: say what it needs (the design's "Coming soon" idea, in one line on the card).
+      if (tierNow && tierNow.nextName && ta.nextNeeds.length) {
+        cons.push("The next step up, " + tierNow.nextName + ", " + ta.nextNeeds.map(function (n) { return n.text.charAt(0).toLowerCase() + n.text.slice(1); }).join(" and ") + ".");
+      }
       var what = tx.what.replace("{cash}", goodNameOf("cash")) + (makeBits.length ? " Makes " + makeBits.join(" and ") + " a year." : "");
-      var e = withLegal({ id: "build:" + townId + ":" + ta.sector, level: "town", kind: "build", label: ta.label, what: fill(what),
-        cost: { coin: inv.coin, goods: buildGoods, total: inv.cost }, upkeep: upkeep, pros: pros, cons: cons, order: copy(ta.order), fits: ta.fits });
+      var e = withLegal({ id: "build:" + townId + ":" + ta.sector, level: "town", kind: "build", label: tierDef ? "Build " + tierDef.build + " in " + ta.townName : ta.label, what: fill(what + (tierDef ? " " + tierDef.what : "")),
+        cost: { coin: inv.coin, goods: buildGoods, total: inv.cost }, upkeep: upkeep, pros: pros, cons: cons, order: copy(ta.order), fits: ta.fits, tier: ta.tier, needs: copy(ta.needs), welcome: ta.welcome });
       out.push(e);
     });
     return out;
