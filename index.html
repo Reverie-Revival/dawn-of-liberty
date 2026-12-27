@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="Dawn of Liberty">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#0b1830">
-  <link rel="stylesheet" href="style.css?v=aa45e0d4">
+  <link rel="stylesheet" href="style.css?v=ce315054">
   <script src="shared/app-update.js?v=7907ccd7"></script>
 </head>
 <body data-state="title">
@@ -34,13 +34,21 @@
       <div id="jumpList" hidden></div>
     </div>
     <button id="btnFog" title="Test switch: hide what you have not seen (your colony seen, neighbours rumoured, the rest only known)">Fog of war: OFF</button>
-    <button id="btnGrow" title="Test button: every town in your colony grows about 8 percent and the year moves on">Grow one year (test)</button>
   </header>
 
   <aside id="panel" hidden>
     <button id="panelClose" aria-label="Close">&times;</button>
     <div id="panelBody"></div>
   </aside>
+
+  <!-- Game screens (built by src/panels.js). The chip sits bottom-left of the map so the top bar pills stay the same size. -->
+  <div id="decideChip" hidden>
+    <span class="cyear"><small>Year</small><b id="chipYear">1763</b></span>
+    <span class="ccoin"><small>Coin</small><b id="chipCoin">0</b></span>
+    <button id="btnDecide" class="big">Decisions</button>
+  </div>
+  <section id="decide" hidden aria-label="Decisions for the year"></section>
+  <div id="modal" hidden><div id="modalCard" role="dialog" aria-modal="true"></div></div>
 
   <div id="zoomBtns" hidden>
     <button id="zoomIn" aria-label="Zoom in">+</button>
@@ -53,7 +61,8 @@
     <p class="tagline">The Road to 1776</p>
     <p class="intro">It is 1763. Pick one of the thirteen colonies and the map will fly you there.</p>
     <div id="cards"></div>
-    <p class="note">Early preview: the map and growing towns. The game itself is still being built.</p>
+    <button id="btnContinue" class="card continue" hidden><span><b>Continue your game</b><small>Pick up where you left off</small></span></button>
+    <p class="note">You can now play year by year: choose a colony, make your decisions, press DONE and watch the year unfold.</p>
   </section>
 
   <div id="tip" hidden></div>
@@ -61,11 +70,15 @@
   <p class="help">Drag to move &middot; scroll or pinch to zoom &middot; double-click or double-tap to zoom in &middot; keys + &minus; 1 2 3 &middot; Esc zooms out &middot; Dawn of Liberty &copy; 2026 Reverie Revival &middot; Map data: Made with <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a></p>
 
   <script src="shared/game-kit.js?v=93293bed"></script>
+  <script src="src/rules-data.js?v=fab081c5"></script>
+  <script src="src/sim.js?v=aa4467a2"></script>
   <script src="src/data.js?v=ee3705dc"></script>
   <script src="src/ne-geo.js?v=59a4bce3"></script>
   <script src="src/geo.js?v=1c57d1d2"></script>
   <script src="src/town.js?v=7ab194c7"></script>
   <script src="src/map.js?v=034eafe6"></script>
-  <script src="src/game.js?v=ddaaad73"></script>
+  <script src="src/play.js?v=55990f84"></script>
+  <script src="src/panels.js?v=c340fddf"></script>
+  <script src="src/game.js?v=0f67cd68"></script>
 </body>
 </html>

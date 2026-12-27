@@ -10,7 +10,7 @@
 
   // ---- 1. Settings ------------------------------------------------------------------------------------------
   const SAVE_KEY = "dawn-of-liberty-colony";   // the chosen colony (saved with GameKit)
-  const GROWTH_PER_YEAR = 0.08;         // the "Grow one year (test)" button raises each town by about this much
+  const MAX_TEST_YEARS = 14;            // the ?years=N test option never plays more than this many years
   const WHEEL_SPEED = 0.0016;           // how fast the mouse wheel zooms
   const PINCH_WHEEL_SPEED = 0.012;      // laptop trackpads send pinches as wheel events with Ctrl held
   const ARROW_STEP = 0.12;              // arrow keys move the map by this fraction of the screen
@@ -38,8 +38,8 @@
     screen: "title",       // "title" or "map"
     player: null,          // the colony id you chose
     selected: null,        // { type: "colony" | "town" | "neighbour" | "reserve", id }
-    year: T13.YEAR_START,
-    pops: {},              // town id -> people living there now (starts from data.js, grows with the test button)
+    year: T13.YEAR_START,  // the game year; once a game is running it always comes from DolPlay
+    pops: {},              // town id -> people living there now (starts from data.js; DolPlay.allTownPeople() replaces it each year)
     level: 1,
   };
   T13.TOWNS.forEach(function (t) { state.pops[t.id] = t.pop; });
@@ -135,7 +135,8 @@
 
   // buttons
   ui.topbar.querySelectorAll(".zoomgroup button").forEach(function (b) { b.addEventListener("click", function () { goLevel(parseInt(b.dataset.level, 10)); }); });
-  document.getElementById("btnGrow").addEventListener("click", function () { growOneYear(); });
+  document.getElementById("btnDecide").addEventListener("click", function () { openDecisions(); });
+  document.getElementById("btnContinue").addEventListener("click", function () { continueGame(); });
   document.getElementById("btnFog").addEventListener("click", function () { setFog(!state.fog); });
   document.getElementById("btnJump").addEventListener("click", function (e) { e.stopPropagation(); ui.jumpList.hidden = !ui.jumpList.hidden; });
   document.getElementById("panelClose").addEventListener("click", function () { selectNothing(); });
@@ -263,20 +264,43 @@
     map.requestDraw();
   }
 
+  // opts.instant: no fly-in (tests). opts.load: carry on the saved game instead of starting a new one. opts.seed: fixed seed (tests).
   function startGame(colonyId, opts) {
     opts = opts || {};
+    if (opts.load) { if (!DolPlay.load()) return false; colonyId = DolPlay.player(); }
+    else DolPlay.start(colonyId, opts.seed);
     state.player = colonyId; state.screen = "map";
     map.view.player = colonyId; map.view.titleMode = false;
     GameKit.save.store(SAVE_KEY, colonyId);
+    syncFromGame();
     const col = T13.colonyById[colonyId];
     ui.colonyName.textContent = col.name; ui.colonyDot.style.background = col.color;
     ui.title.hidden = true; ui.topbar.hidden = false; ui.zoomBtns.hidden = false;
     document.body.dataset.state = "map";
     map.setInsets({ t: TOP_BAR_PX });
-    if (opts.instant) return;
+    DolPanels.setPlaying(true);
+    if (opts.instant) return true;
     select({ type: "colony", id: colonyId }, true);
     map.goColony(colonyId);
+    if (opts.load && DolPlay.isOver()) DolPanels.showEnding();
+    return true;
   }
+  function continueGame() { if (state.screen === "title") startGame(null, { load: true }); }
+
+  // The game (DolPlay) owns the year and the town sizes. This copies them to the page and redraws, so towns visibly grow.
+  function syncFromGame() {
+    state.year = DolPlay.year();
+    ui.year.textContent = String(state.year);
+    const people = DolPlay.allTownPeople();
+    Object.keys(people).forEach(function (id) { state.pops[id] = people[id]; });
+    map.view.version++;
+    if (state.selected) openPanel(state.selected);
+    map.requestDraw();
+    DolPanels.refreshChip();
+  }
+  function openDecisions(tab) { if (state.screen !== "map") return; if (DolPlay.isOver()) DolPanels.showEnding(); else DolPanels.showDecisions(tab); }
+  // Called by the panels when a year has been resolved.
+  function onYearDone() { syncFromGame(); }
 
   function setFog(on) {
     state.fog = !!on;
@@ -291,18 +315,6 @@
   function refreshAfterFog() { // a selection that is now hidden closes; others refresh
     if (!state.selected) return;
     if (state.selected.type === "town" && !T13.townInfo(state.selected.id, visibilityOf(T13.townById[state.selected.id].colony))) selectNothing(); else openPanel(state.selected);
-  }
-
-  function growOneYear() {
-    if (state.screen !== "map" || !state.player) return;
-    T13.townsOf(state.player).forEach(function (t) {
-      state.pops[t.id] = Math.max(state.pops[t.id] + 1, Math.round(state.pops[t.id] * (1 + GROWTH_PER_YEAR)));
-    });
-    state.year += 1;
-    ui.year.textContent = String(state.year);
-    map.view.version++;
-    if (state.selected) openPanel(state.selected);
-    map.requestDraw();
   }
 
   // ---- 7. Draw: what the screen shows -------------------------------------------------------------------------------------------
@@ -419,18 +431,25 @@
   }
 
   // ---- 8. Helpers and start-up ----------------------------------------------------------------------------------------------------
-  // URL options let screenshots and tests skip the title: ?colony=virginia&level=3&town=williamsburg&grow=2
+  // URL options let screenshots and tests skip the title: ?colony=virginia&level=3&town=williamsburg&years=2
+  // Extra options: seed=N (fixed game), years=N (play N years with empty orders), decide=1 (open the decisions panel; add tab=orders or tab=britain),
+  // changed=1 (show the "what changed" card for the last year played), ending=1 (open the vote screen; add vote=yes to vote yes and see the ending).
+  let lastResultForTests = null;
   function boot() {
     const q = new URLSearchParams(location.search);
+    DolPanels.init({ onYearDone: onYearDone, onGameEnd: function () { DolPanels.refreshChip(); } });
     buildCards(); buildJumpList();
+    document.getElementById("btnContinue").hidden = !DolPlay.hasSave();
     map.resize();
     onViewChange(1);
     const colony = q.get("colony");
     if (colony && T13.colonyById[colony] && q.get("title") !== "1") {
       state.screen = "map";
-      startGame(colony, { instant: true });
-      const grow = Math.min(40, parseInt(q.get("grow") || "0", 10) || 0);
-      for (let i = 0; i < grow; i++) growOneYear();
+      startGame(colony, { instant: true, seed: q.get("seed") ? parseInt(q.get("seed"), 10) : undefined });
+      // Test helper: play N years with no orders at all (the engine's computer colonies still play), keeping the last result.
+      const years = Math.min(MAX_TEST_YEARS, parseInt(q.get("years") || "0", 10) || 0);
+      for (let i = 0; i < years && !DolPlay.isOver(); i++) { const r = DolPlay.done(); if (!r.ok) break; lastResultForTests = r; }
+      if (years) syncFromGame();
       const level = parseInt(q.get("level") || "2", 10), townId = q.get("town") && T13.townById[q.get("town")] ? q.get("town") : null;
       if (q.get("panel") === "0") selectNothing();
       else if (townId) select({ type: "town", id: townId }, true);
@@ -447,11 +466,19 @@
       map.setInsets({ r: right });
       map.flyTo(map.fitAllTarget(), 0, true);
     }
+    if (state.screen === "map") {
+      if (q.get("changed") === "1" && lastResultForTests) DolPanels.showChanged(lastResultForTests);
+      else if (q.get("ending") === "1") {
+        DolPanels.showEnding();
+        if (q.get("vote") === "yes") { const yes = document.querySelector("#modalCard .vote.on"); if (yes) yes.click(); } // test: vote yes
+      }
+      else if (q.get("decide") === "1") openDecisions(q.get("tab"));
+    }
     if (q.get("fog") === "1") setFog(true);
     if (q.get("select") && T13.colonyById[q.get("select")]) { select({ type: "colony", id: q.get("select") }, true); }
     map.requestDraw();
   }
   boot();
   // Handy for tests and screenshots.
-  T13.page = { map: map, state: state, setFog: setFog, visibility: visibility, startGame: startGame, growOneYear: growOneYear, select: select, goLevel: goLevel };
+  T13.page = { map: map, state: state, setFog: setFog, visibility: visibility, startGame: startGame, select: select, goLevel: goLevel };
 })();

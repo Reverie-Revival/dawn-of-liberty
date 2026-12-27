@@ -8,6 +8,7 @@
 # 5. Looks for personal details that must never go in a public repo.
 # 6. Plays robot games of the rules engine (tools/tests/sim.js).
 # 7. Tests the map data and town generator (tools/tests/map.js).
+# 8. Tests the join between map and engine (tools/tests/play.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -58,6 +59,11 @@ echo "7. Map (towns on land and in their colony, borders, colours, zoom limits, 
 result=$("$JSC" tools/tests/map.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "FAIL|Exception|Error" && say_problem "map test failed"
+
+echo "8. The join (DolPlay matches the engine exactly, bad orders rejected, saves restore, towns grow sensibly)"
+result=$("$JSC" tools/tests/play.js -- "$PWD" quick 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "play (join) test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi
