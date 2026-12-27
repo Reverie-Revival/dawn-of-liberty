@@ -491,6 +491,7 @@ var DolCards = (function () {
     const up = a.upkeep && n0(a.upkeep.coin) > 0 ? fmt(a.upkeep.coin) + " Coin a year after" : "";
     return up ? s + ", " + up : s;
   }
+  let lastRawPreview = null;   // the last DolActions.preview() answer, so the touches icons can take their colour from it
   function rankWord(r) { return r != null ? ordinal(Math.round(r)) : "?"; }
   // The preview of one action against "without it". Accepts a with/without pair, an absolute "with" preview (compared with
   // today's preview), or a ready-made difference (r.delta === true). Returns [{ label, from, to, better }] or null.
@@ -498,6 +499,7 @@ var DolCards = (function () {
     const A = actionsApi(), D = plays();
     if (!A || typeof A.preview !== "function") return null;
     const r = safe(function () { return A.preview(act); }, null);
+    lastRawPreview = r;
     if (!r) return null;
     if (r.ok === false) return { error: (r.errors && r.errors[0]) || "not available" };
     let b = r.without || null, w = r.with || null; const isDelta = r.delta === true || r.diff === true;
@@ -548,6 +550,35 @@ var DolCards = (function () {
     box.appendChild(el("p", "dc-est", "An estimate: the other colonies still move too."));
     return box;
   }
+  // ---- "Touches" icons: what an action moves (Coin, goods, People, Mood, Britain, Unity, Frontier). Green = better, red = worse. ----
+  // At first they show the plain direction written in actions.js (entry.touches). When the Pros / Cons / Next year fold-out is opened,
+  // the ones the engine can measure are coloured again from the real numbers (recolourTouches).
+  const TOUCH_ORDER = ["coin", "goods", "people", "mood", "britain", "unity", "frontier"];
+  const TOUCH_NAME = { coin: "Coin", goods: "Goods", people: "People", mood: "Mood", britain: "Britain", unity: "Unity", frontier: "Frontier" };
+  function paintTouch(node, dir) {
+    node.className = "tch " + (dir > 0 ? "up" : dir < 0 ? "down" : "flat");
+    const mark = node.querySelector(".tmark"); if (mark) mark.textContent = dir > 0 ? "\u25B2" : dir < 0 ? "\u25BC" : "=";
+    node.title = TOUCH_NAME[node.dataset.touch] + ": " + (dir > 0 ? "better" : dir < 0 ? "worse" : "about the same");
+  }
+  function touchesNode(act) {
+    const t = act && act.touches; if (!t) return null;
+    const keys = TOUCH_ORDER.filter(function (k) { return t[k]; }); if (!keys.length) return null;
+    const row = el("span", "tches"); row.setAttribute("aria-label", "What this touches");
+    keys.forEach(function (k) {
+      const c = el("span", "tch"); c.dataset.touch = k;
+      if (typeof DolMarkers !== "undefined" && DolMarkers.icon) c.appendChild(DolMarkers.icon(k, 16));
+      c.appendChild(el("span", "tmark", ""));
+      paintTouch(c, t[k]); row.appendChild(c);
+    });
+    return row;
+  }
+  function recolourTouches(row, r) {
+    const d = r && r.ok !== false && r.diff; if (!row || !d) return;
+    const sign = function (v) { return v > 0.05 ? 1 : v < -0.05 ? -1 : 0; };
+    let goods = 0; Object.keys(d.goods || {}).forEach(function (k) { goods += n0(d.goods[k].made) - n0(d.goods[k].used); });
+    const real = { coin: sign(d.coinEnd), goods: sign(goods), people: Math.abs(d.people) >= 0.5 ? sign(d.people) : 0, mood: sign(d.mood), britain: sign(n0(d.favor) - n0(d.suspicion)) };
+    Array.prototype.forEach.call(row.querySelectorAll(".tch"), function (c) { const k = c.dataset.touch; if (real[k] != null) paintTouch(c, real[k]); });
+  }
   let proconMarked = false;   // the first fold-out on a card carries data-tut="procon" so the advisor can point at it
   function foldout(acts, ctx, opts) {
     const list = (Array.isArray(acts) ? acts : [acts]).filter(Boolean);
@@ -573,6 +604,7 @@ var DolCards = (function () {
           if (!cons.children.length) cons.appendChild(el("li", "none", "No cons listed yet."));
           cols.appendChild(pros); cols.appendChild(cons); blk.appendChild(cols);
           blk.appendChild(impactNode(impactRows(a, ctx)));
+          if (opts && opts.touches && list.length === 1) recolourTouches(opts.touches, lastRawPreview);
           body.appendChild(blk);
         });
       }
@@ -822,7 +854,7 @@ var DolCards = (function () {
     const why = !a.legal ? (a.why ? "Not now: " + a.why + "." : "Not possible right now.") : (a.what || a.hint || "");
     if (why) wrap.appendChild(el("small", null, why));
     if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
-    if (a.act) { const f = foldout(a.act, a.ctx); if (f) wrap.appendChild(f); }
+    if (a.act) { const tn = touchesNode(a.act); if (tn) wrap.appendChild(tn); const f = foldout(a.act, a.ctx, { touches: tn }); if (f) wrap.appendChild(f); }
     return wrap;
   }
 
@@ -854,6 +886,6 @@ var DolCards = (function () {
   }
   function isOpen() { return !!current; }
   // economy() and foldout() are shared with panels.js (resource bar, Assembly, Ledger) so the numbers are worked out in one place.
-  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, foldout: foldout, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
+  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, foldout: foldout, touchesNode: touchesNode, recolourTouches: recolourTouches, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
     beginDraw: function () { actCache = {}; proconMarked = false; } };
 })();

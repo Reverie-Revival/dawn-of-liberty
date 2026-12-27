@@ -84,17 +84,26 @@ var DolAdvisorScript = (function () {
     { id: "tour-tray", year: 1763, tour: true, target: { tut: "tray" }, wait: "next", showMe: { openScreen: "tray" },
       say: "This is your Orders tray: your plans for the year. Every order you add costs Coin, and you will see your Coin count down." },
 
-    { id: "assembly", year: 1763, tour: true, target: { tut: "assembly-btn" }, wait: "next", showMe: { openScreen: "assembly" },
-      say: "The Assembly makes your laws. Laws are free to set, but every law has a price somewhere else." },
+    { id: "desks", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
+      say: "These seven buttons are your desks: Treasury, Trade and Works, The People, The Assembly, Letters, Militia and Frontier. Every choice you can make lives on one of them. Each desk opens with my pick of the best choice on it." },
 
-    { id: "letters", year: 1763, tour: true, target: { tut: "letters-btn" }, wait: "next", showMe: { openScreen: "letters" },
-      say: "Letters from London tell you how Britain feels, and where the colonies are heading. Read them before you push your luck." },
+    { id: "desk-treasury", year: 1763, tour: true, target: { tut: "desk-treasury" }, wait: "next", showMe: { openScreen: "desk-treasury" },
+      say: "The Treasury is for taxes. Low taxes keep people happy; high taxes fill the chest. Press Show me, and look at my pick at the top." },
 
-    { id: "tour-ledger", year: 1763, tour: true, target: { tut: "ledger-btn" }, wait: "next", showMe: { openScreen: "ledger" },
-      say: "The Ledger holds the other orders: sending aid, calling the militia, writing petitions, inviting people to your Council, and swapping goods with other colonies." },
+    { id: "desk-trade", year: 1763, tour: true, target: { tut: "desk-trade" }, wait: "next", showMe: { openScreen: "ledger" },
+      say: "Trade and Works is where you build: farms, fisheries, mills and ships, town by town, plus the rules for shipping your goods." },
+
+    { id: "assembly", year: 1763, tour: true, target: { tut: "desk-assembly" }, wait: "next", showMe: { openScreen: "assembly" },
+      say: "The Assembly decides how we answer Britain, and whether to boycott. Laws are free to set, but every law has a price somewhere else." },
+
+    { id: "letters", year: 1763, tour: true, target: { tut: "desk-letters" }, wait: "next", showMe: { openScreen: "letters" },
+      say: "Letters tell you how Britain feels and where the colonies are heading, and it is where you write back: petitions, aid and deals with other colonies. Read before you push your luck." },
+
+    { id: "desk-others", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
+      say: "The People, Militia and Frontier desks work the same way." },
 
     { id: "tour-procon", year: 1763, tour: true, target: { tut: "procon", or: { tut: "tray" } }, wait: "next", showMe: { openTown: "norfolk" },
-      say: "Under every button there is a fold-out called Pros, Cons, Next year. Open it before you choose: it shows what you gain, what it costs, and what changes next year." },
+      say: "Under every button there is a fold-out called Pros, Cons, Next year. Open it before you choose: it shows what you gain, what it costs, and what changes next year. The little icons on a button show what it touches: Coin, goods, People, Mood, Britain, Unity and the Frontier. Green means better, red means worse." },
 
     { id: "tour-end", year: 1763, tour: true, target: { tut: "end-year" }, wait: "next",
       say: "When you are ready, End the year. All thirteen colonies play out their year together. That is the whole desk! Now let us play your first year." },
@@ -123,7 +132,7 @@ var DolAdvisorScript = (function () {
     { id: "second-order", year: 1763, target: { tut: "tray" }, wait: "order:add", canSkip: true,
       say: "You may give another order, in another town if you like. Or press Next to move on." },
 
-    { id: "pick-law", year: 1763, target: { tut: "assembly-btn" }, wait: "policy:set", canSkip: true,
+    { id: "pick-law", year: 1763, target: { tut: "desk-assembly" }, wait: "policy:set", canSkip: true,
       showMe: { openScreen: "assembly" },
       say: "Now pick a law in the Assembly. Laws cost no Coin, but every one has a price somewhere else." },
 
@@ -140,9 +149,9 @@ var DolAdvisorScript = (function () {
     { id: "y64-mission", year: 1764, target: { tut: "mission-slot" }, wait: "next",
       say: "See this special slot beside your orders? It is the Mission slot, for one bigger errand each year. Think of it as your one great project." },
 
-    { id: "y64-letters", year: 1764, target: { tut: "letters-btn" }, wait: "screen:open", match: { id: "letters" },
+    { id: "y64-letters", year: 1764, target: { tut: "desk-letters" }, wait: "screen:open", match: { id: "letters" },
       showMe: { openScreen: "letters" },
-      say: "With taxes in the air, check your Letters from London again. See how Britain's mood has changed?" },
+      say: "With taxes in the air, check your Letters desk again. See how Britain's mood has changed?" },
 
     { id: "y64-end", year: 1764, target: { tut: "end-year" }, wait: "year:done",
       say: "Make your orders, set your laws, and end the year when you are ready." },
@@ -154,9 +163,9 @@ var DolAdvisorScript = (function () {
     { id: "y65-news", year: 1765, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
       say: "1765. The Stamp Act. This is a big one, so read the card slowly." },
 
-    { id: "y65-boycott", year: 1765, target: { tut: "assembly-btn" }, wait: "policy:set", canSkip: true,
+    { id: "y65-boycott", year: 1765, target: { tut: "desk-assembly" }, wait: "policy:set", canSkip: true,
       showMe: { openScreen: "assembly" },
-      say: "Now the real puzzle. The Assembly can choose to boycott British goods. A boycott only works if everybody does it, and it costs the colonies that join. So every colony is tempted to stay out and let the others pay. What will you do? Open the Assembly and choose." },
+      say: "Now the real puzzle. The Assembly can choose to boycott British goods. A boycott only works if everybody does it, and it costs the colonies that join. So every colony is tempted to stay out and let the others pay. What will you do? Open the Assembly desk and choose." },
 
     { id: "y65-henry", year: 1765, target: { tut: "council" }, wait: "next",
       // verify: Patrick Henry becomes available to invite in 1765 (the plan says so; people.js and the history check decide)
@@ -193,7 +202,7 @@ var DolAdvisorScript = (function () {
   var generalTip = "Ask me any time. Press Show me when I point at something, and I will do it for you. Press Turn me off if you would rather play alone.";
 
   // Steps that were removed or renamed in earlier versions: a saved game pointing at one resumes at its replacement.
-  var aliases = { coin: "resources", "treasury-open": "treasury", colony: "tour-badges", "council-help": "council" };
+  var aliases = { "tour-ledger": "desk-trade", coin: "resources", "treasury-open": "treasury", colony: "tour-badges", "council-help": "council" };
 
   return { steps: steps, tips: tips, generalTip: generalTip, aliases: aliases };
 })();

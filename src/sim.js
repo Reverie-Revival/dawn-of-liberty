@@ -384,6 +384,17 @@ var DolSim = (function () {
     var list = own(orders, "list") ? orders.list : [];
     if (!Array.isArray(list)) { bad("list must be an array"); return { ok: false, errors: errors, cost: 0 }; }
     var normal = 0, mission = 0, seen = {}, aidN = 0, dealN = 0, goodsLeft = c.g.slice(), lvl = c.s.slice(), stockLeft = c.g.slice();
+    // Deals resolve BEFORE investments, so goods promised away in a deal are not in the storehouse when a building is built.
+    // stockLeft is the storehouse the buildings will see: today's goods minus every deal's give side (the deal check itself still
+    // runs against goodsLeft, in draft order, so an over-promise is reported on the deal). Prices for goods that must be bought
+    // are walked up a SCRATCH copy of the price ladder, the way buyUnits will at resolve, so the cost shown is the real cost
+    // if this colony buys first. (Other colonies buying earlier can push prices up; resolve turns that into debt, see there.)
+    var ladder = { pr: state.pr.slice() };
+    if (Array.isArray(list)) list.forEach(function (o) {
+      if (o && o.type === "deal" && o.give && typeof o.give.good === "string" && own(GOOD_IDX, o.give.good) && isInt(o.give.amount) && o.give.amount > 0) {
+        var gv = GOOD_IDX[o.give.good]; stockLeft[gv] = Math.max(0, stockLeft[gv] - o.give.amount);
+      }
+    });
     if (list.length > R.ORDERS_HARD_LIMIT) { bad("too many orders"); return { ok: false, errors: errors, cost: 0 }; }
     list.forEach(function (o, n) {
       var tag = "order " + (n + 1) + ": ";
@@ -403,8 +414,15 @@ var DolSim = (function () {
         var st = stepInfo(state.year, lvl, k, lvl[k]), why = unmetText(st.needs);
         if (why) return bad(tag + why);
         var ic = investCost(state, c, k, lvl[k], stockLeft);
-        cost += ic.total;
-        for (var gg = 0; gg < GN; gg++) stockLeft[gg] = Math.max(0, stockLeft[gg] - ic.goods[gg]);
+        // Boycott: Imported Goods cannot be BOUGHT. Judge against what the draft has left, not the whole storehouse.
+        if (boycottBlocks(state, c, state.year) && ic.goods[IMP] > stockLeft[IMP]) return bad(tag + "the boycott blocks buying Imported Goods");
+        var buyCoin = 0;
+        for (var gg = 0; gg < GN; gg++) {
+          var miss = ic.goods[gg] - stockLeft[gg];
+          if (miss > 0) buyCoin += buyUnits(ladder, gg, miss);
+          stockLeft[gg] = Math.max(0, stockLeft[gg] - ic.goods[gg]);
+        }
+        cost += ic.coin + buyCoin;
         lvl[k]++;
       } else if (o.type === "recruit") {
         if (seen.r) return bad(tag + "only one leader a year"); seen.r = 1;
@@ -446,16 +464,11 @@ var DolSim = (function () {
         if (c.ms >= R.MISSION_STEPS) return bad(tag + "Mission steps all done");
         cost += orderCoin(c, R.MISSION_COIN);
       }
-      if (o.type === "invest" && blocksImports(state, c, o.sector)) bad(tag + "the boycott blocks buying Imported Goods");
     });
     if (mission > R.MISSION_SLOT) bad("only one Mission step a year");
     if (cost > Math.max(0, c.coin) + 1e-9) bad("cannot afford: costs " + r2(cost) + " Coin, have " + r2(c.coin));
-    return { ok: errors.length === 0, errors: errors, cost: r2(cost) };
-  }
-  function blocksImports(s, c, sectorId) {
-    if (!boycottBlocks(s, c, s.year)) return false;
-    var k = SECTOR_IDX[sectorId], ic = investCost(s, c, k);
-    return ic.goods[IMP] > c.g[IMP];   // (a rough test: one level at today's price)
+    // The cost is rounded UP to a whole hundredth: a colony holding exactly the quoted Coin must still pass the check above.
+    return { ok: errors.length === 0, errors: errors, cost: Math.ceil(cost * 100 - 1e-7) / 100 };
   }
 
   // The planner: turns "preferences" into a legal list of orders. Computer colonies use their personality as the
@@ -500,18 +513,20 @@ var DolSim = (function () {
       if (bestV > 0) cand.push({ score: P.deals * 3, order: { type: "deal", with: best.with, give: best.give, get: best.get }, cost: 0 });
     }
     cand.sort(function (a, b) { return b.score - a.score; });
-    var list = [], slots = slotsFor(c), spent = 0, usedSector = {}, usedOnce = {}, aidCount = 0;
+    var list = [], slots = slotsFor(c), usedSector = {}, usedOnce = {}, aidCount = 0;
     for (k = 0; k < cand.length && list.length < slots; k++) {
       var cd = cand[k], o = cd.order;
       if (cd.score <= 0) continue;
-      if (spent + cd.cost > budget + 1e-9) continue;
       if (o.type === "invest") { if (usedSector[o.sector]) continue; usedSector[o.sector] = 1; }
       else if (o.type === "aid") { if (aidCount >= R.AID_MAX_PER_YEAR) continue; if (usedOnce["a" + o.to]) continue; usedOnce["a" + o.to] = 1; aidCount++; }
       else if (o.type === "deal") { if (usedOnce.deal) continue; usedOnce.deal = 1; }
       else if (usedOnce[o.type]) continue; else usedOnce[o.type] = 1;
       // Ask the whole-draft check before keeping it: two buildings share one storehouse, and the second may need goods the first used.
-      if (!validateOrders(s, colonyId, { pol: pol, list: list.concat([o]) }).ok) { if (o.type === "invest") delete usedSector[o.sector]; continue; }
-      list.push(o); spent += cd.cost;
+      // The check includes the Mission step that is appended last (its Coin was set aside, and it must still fit), and it prices
+      // every level and every bought good for real. The Coin kept in reserve is held back by comparing against coin - reserve.
+      var trial = validateOrders(s, colonyId, { pol: pol, list: list.concat([o], wantMission ? [{ type: "mission" }] : []) });
+      if (!trial.ok || trial.cost > Math.max(0, c.coin - P.reserve) + 1e-9) { if (o.type === "invest") delete usedSector[o.sector]; continue; }
+      list.push(o);
     }
     if (wantMission) list.push({ type: "mission" });
     var orders = { pol: pol, list: list };
@@ -658,13 +673,20 @@ var DolSim = (function () {
         note(ev, rj, R.COLONIES[ci].name + " sent Sympathy Aid: " + r2(o.amount * R.SYMPATHY_EFFECT) + " Coin.");
       }
     });
+    // Each colony's own scratch ladder, starting from the prices at the start of the orders phase and moved only by THIS colony's
+    // buying. It re-prices the order exactly as validateOrders did ("what I would pay if I bought first"), so an order that was
+    // accepted stays affordable; the real ladder (s.pr) may be higher because colonies earlier in market order bought first.
+    // overrun[ci] = Coin this colony has already paid beyond its quotes (prices rose): that part is allowed debt, not a reason
+    // to refuse its LATER orders, which were accepted against the quoted prices.
+    var ownLadder = [], overrun = []; for (i = 0; i < N; i++) { ownLadder.push({ pr: s.pr.slice() }); overrun.push(0); }
     eachOrder("invest", function (ci, o) {
       c = s.c[ci]; k = SECTOR_IDX[o.sector];
       if (c.s[k] >= sectorMax(k)) return;
       if (unmetText(stepInfo(year, c.s, k, c.s[k]).needs)) { note(ev, ci, R.SECTORS[k].name + " could not grow: " + unmetText(stepInfo(year, c.s, k, c.s[k]).needs).toLowerCase() + "."); return; }
-      var ic = investCost(s, c, k);
-      if (ic.total > c.coin + 1e-9) { note(ev, ci, "Could not afford " + R.SECTORS[k].name + "."); return; }
-      if (boycottBlocks(s, c, year) && ic.goods[IMP] > c.g[IMP]) { note(ev, ci, "The boycott blocked the Imported Goods " + R.SECTORS[k].name + " needed."); return; }
+      var ic = investCost(s, c, k), quote = ic.coin, qg, lad = ownLadder[ci], saved = lad.pr.slice();
+      for (qg = 0; qg < GN; qg++) if (ic.goods[qg] > c.g[qg]) quote += buyUnits(lad, qg, ic.goods[qg] - c.g[qg]);
+      if (quote > c.coin + overrun[ci] + 1e-9) { lad.pr = saved; note(ev, ci, "Could not afford " + R.SECTORS[k].name + "."); return; }
+      if (boycottBlocks(s, c, year) && ic.goods[IMP] > c.g[IMP]) { lad.pr = saved; note(ev, ci, "The boycott blocked the Imported Goods " + R.SECTORS[k].name + " needed."); return; }
       var paid = ic.coin;
       for (g = 0; g < GN; g++) {
         var missing = ic.goods[g] - c.g[g];
@@ -672,7 +694,11 @@ var DolSim = (function () {
         if (missing > 0) { paid += buyUnits(s, g, missing); c.g[g] = 0; } else c.g[g] -= ic.goods[g];
       }
       REP[ci].orders += paid;
-      c.coin -= paid; c.inv += Math.max(paid, ic.nominal); c.s[k]++;      // a rebuilding colony's cheaper price still builds the full level T[ci].spent += paid;
+      c.coin -= paid; c.inv += Math.max(paid, ic.nominal); c.s[k]++;      // a rebuilding colony's cheaper price still builds the full level
+      // If colonies ahead of us in market order bought the same goods first, the real price is above the quote we were accepted at.
+      // The order still goes through; the extra is simply borrowed (negative Coin is allowed and pays interest later).
+      if (paid > quote + 1e-9) overrun[ci] += paid - quote;
+      if (paid > quote + 0.005 && c.coin < 0) note(ev, ci, "Prices rose before your order: you went " + r2(Math.min(paid - quote, -c.coin)) + " Coin into debt.");
       note(ev, ci, R.SECTORS[k].name + " grew to level " + c.s[k] + " (cost " + r2(paid) + " Coin).");
     });
     eachOrder("recruit", function (ci) {

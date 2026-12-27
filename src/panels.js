@@ -1,5 +1,5 @@
 // DAWN OF LIBERTY: the game screens. The Orders tray along the bottom, the Council row, the screens opened from the tray
-// (Assembly = laws, Ledger = the other orders, Letters from London = Britain and the forecast), the "What happened" card,
+// (the seven desks: Treasury, Trade and Works, The People, The Assembly, Letters, Militia, Frontier), the "What happened" card,
 // the vote at the end of 1775 and the ending screen.
 //
 // This file only talks to the game through the global DolPlay (src/play.js); it never touches the rules engine.
@@ -43,21 +43,49 @@
     ["suspicion", "Suspicion", "How closely Britain is watching you."],
     ["favor", "Crown Favor", "How much the King likes you."],
   ];
-  const ORDER_GROUPS = [   // the order the groups appear in the Orders tab
-    ["invest", "Build up your colony"], ["recruit", "Leaders"], ["aid", "Help the colonies together"], ["sympathy", "Help a colony in trouble"],
-    ["muster", "Drill the militia"], ["petition", "Write to Britain"], ["deals", "Trade deals"], ["mission", "Your colony's mission"],
-  ];
   const ENDING_BLURB = {   // one friendly line per ending; the engine only gives the name
     "Declaration Day": "The colonies stand together and declare independence.",
     "A House Divided": "Independence passes, but the colonies are not united.",
     "The Olive Branch": "The colonies ask the King for peace once more.",
     "The King's Peace": "Britain keeps its hold on the colonies.",
   };
-  // The three screens that share the one panel. `tab` names are the old ones; `id` is what the bus and the tray use.
-  const SCREENS = [["policies", "assembly", "Assembly"], ["orders", "ledger", "Ledger"], ["britain", "letters", "Letters from London"]];
-  const SCREEN_TITLE = { assembly: "The Assembly: your laws", ledger: "The Ledger: your other orders", letters: "Letters from London" };
-  function tabOf(name) { for (let i = 0; i < SCREENS.length; i++) if (name === SCREENS[i][0] || name === SCREENS[i][1]) return SCREENS[i][0]; return null; }
-  function idOf(tabName) { for (let i = 0; i < SCREENS.length; i++) if (tabName === SCREENS[i][0]) return SCREENS[i][1]; return tabName; }
+  // THE SEVEN DESKS (the game hierarchy, section 5b). Each is one button on the tray and one view of the one panel.
+  //   key: short name used in ids ("desk-" + key); icon: a DolMarkers glyph; legacy: the id the advisor and game.js used before the desks
+  //   (screen events carry both ids, and showScreen() still takes the old names).
+  const DESKS = [
+    { key: "treasury", name: "Treasury", title: "The Treasury", icon: "deskTreasury", legacy: null,
+      blurb: "Where your Coin comes from. Set your taxes here and see the whole year's Coin." },
+    { key: "trade", name: "Trade and Works", title: "Trade and Works", icon: "deskWorks", legacy: "ledger",
+      blurb: "Build farms, fisheries, ships and mills in your towns, and set the rules for shipping your goods." },
+    { key: "people", name: "The People", title: "The People", icon: "deskPeople", legacy: null,
+      blurb: "Who may settle, how land is sold, and schools. Happy, growing towns are the heart of the colony." },
+    { key: "assembly", name: "The Assembly", title: "The Assembly", icon: "deskAssembly", legacy: "assembly",
+      blurb: "How your colony answers Britain, and who sits on your Council." },
+    { key: "letters", name: "Letters", title: "Letters from London", icon: "deskLetters", legacy: "letters",
+      blurb: "What Britain is doing, and your letters to the Crown and to the other colonies." },
+    { key: "militia", name: "Militia", title: "The Militia", icon: "deskMilitia", legacy: null,
+      blurb: "Drill your men and raise militia companies, so your colony can defend itself." },
+    { key: "frontier", name: "Frontier", title: "The Frontier", icon: "deskFrontier", legacy: null,
+      blurb: "The western lands beyond the mountains: settle them, or keep the peace with Britain." }
+  ];
+  const DESK_BY_KEY = {}; DESKS.forEach(function (d) { DESK_BY_KEY[d.key] = d; });
+  // Which desk each law lives on. A building's desk comes from its kind (BUILD_DESK); the other orders from their type (ORDER_DESK).
+  const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier" };
+  const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
+  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "letters", petition: "letters", muster: "militia" };
+  const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
+  // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
+  const OLD_NAMES = { policies: "assembly", assembly: "assembly", orders: "trade", ledger: "trade", britain: "letters", letters: "letters" };
+  function deskKeyOf(name) { if (!name) return null; const n = String(name).replace(/^desk-/, ""); return DESK_BY_KEY[n] ? n : OLD_NAMES[n] || null; }
+  function deskOfEntry(e) {
+    if (e.policy) return LAW_DESK[e.policy.key] || "assembly";
+    const o = e.order; if (!o) return "trade";
+    if (o.type === "invest") return BUILD_DESK[o.sector] || "trade";
+    return ORDER_DESK[o.type] || "trade";
+  }
+  // What a desk's screen events call it: its desk id, and (for three desks) the old id the advisor's steps still wait for.
+  function screenIds(key) { const d = DESK_BY_KEY[key]; return d.legacy ? ["desk-" + key, d.legacy] : ["desk-" + key]; }
+  function emitScreen(kind, key) { screenIds(key).forEach(function (id) { say("screen:" + kind, { id: id }); }); }
   const SECTOR_SHORT = { farms: "Farms", plantations: "Plantation", fisheries: "Fishery", lumber: "Lumber", shipyards: "Shipyard", mills: "Mill", trading: "Trading house", schools: "School", militia: "Militia" };
   const NUM_FMT = new Intl.NumberFormat("en-US");
 
@@ -83,8 +111,9 @@
   // Hooks the page (game.js) hands in: onYearDone(result) and onGameEnd(result) as before; onEndYear() runs the end-of-year sweep;
   // onContinue(result) after "What happened"; onChange() after any order or law changed (so badges and the tray redraw);
   // onPerson(id) and onEmptySlot() for clicks in the Council row and on empty order slots.
+  let pickCache = {};   // Randolph's pick per desk, worked out when the desk opens (not on every click)
   let hooks = { onYearDone: function () {}, onGameEnd: function () {}, onContinue: null, onEndYear: null, onChange: function () {}, onPerson: function () {}, onEmptySlot: function () {}, onOpenScreen: function () {} };
-  let tab = "policies", notice = "", playing = false, scrollReset = false, openId = null;
+  let desk = "treasury", notice = "", playing = false, scrollReset = false, openId = null;
 
   function init(h) {
     hooks = Object.assign(hooks, h || {});
@@ -126,13 +155,14 @@
     scrollReset = false;
     if (typeof DolCards !== "undefined" && DolCards.beginDraw) DolCards.beginDraw();   // ask the action catalogue afresh for this draw
     p.textContent = "";
+    p.setAttribute("data-tut", "desk-" + desk + "-panel");
     // Each fact is asked for once per render and handed down (meters() already holds the order counts).
-    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders;
+    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, D = DESK_BY_KEY[desk];
     // header
     const head = el("div", "dhead");
     const title = el("div", "dtitle"); title.appendChild(el("small", null, "Year")); title.appendChild(el("b", null, String(DolPlay.year())));
     head.appendChild(title);
-    head.appendChild(el("div", "dsub", SCREEN_TITLE[idOf(tab)] || "Decisions"));
+    const sub = el("div", "dsub"); sub.appendChild(iconEl(D.icon, 26)); sub.appendChild(el("span", null, D.title)); head.appendChild(sub);
     head.appendChild(button("×", "dclose", hide)).setAttribute("aria-label", "Close decisions");
     p.appendChild(head);
     // money strip: Coin now, what the draft costs, People
@@ -143,28 +173,35 @@
     strip.appendChild(stat("Left over", num(m.coin - cost), m.coin - cost < 0 ? "bad" : ""));
     strip.appendChild(stat("People", people(m.people)));
     p.appendChild(strip);
-    // tabs
+    // the seven desks, as a row of small icons, so you can move between them without going back to the tray
     const tabs = el("div", "dtabs"); tabs.setAttribute("role", "tablist");
-    SCREENS.forEach(function (sc) {
-      const t = [sc[0], sc[2]];
-      const b = button(t[1], "dtab" + (tab === t[0] ? " on" : ""), function () { const was = idOf(tab); tab = t[0]; notice = ""; scrollReset = true; renderPanel(); say("screen:close", { id: was }); openId = idOf(tab); say("screen:open", { id: openId }); });
-      keyed(b, "tab:" + t[0]); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", tab === t[0] ? "true" : "false");
+    DESKS.forEach(function (d) {
+      const b = button("", "dtab" + (desk === d.key ? " on" : ""), function () { switchDesk(d.key); });
+      b.appendChild(iconEl(d.icon, 24)); b.title = d.name; b.setAttribute("aria-label", d.name);
+      keyed(b, "tab:" + d.key); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", desk === d.key ? "true" : "false");
       tabs.appendChild(b);
     });
     p.appendChild(tabs);
     const body = el("div", "dbody");
-    if (tab === "policies") renderPolicies(body, legal); else if (tab === "orders") renderOrders(body, legal, chk, used); else renderBritain(body, m);
+    renderDesk(body, D, legal, m, chk, used);
     p.appendChild(body);
     // footer: messages and the big DONE button
     const foot = el("div", "dfoot");
     if (notice) foot.appendChild(el("p", "dnotice", notice));
-    foot.appendChild(el("p", "dslots", ordersWord(used) + (used.missionSlot ? " · Mission " + used.mission + " of " + used.missionSlot : "")));
+    foot.appendChild(el("p", "dslots", ordersWord(used)));   // ordersWord already names the Mission slot
     const done = keyed(button("End the year", "done", onDone), "done");
     if (chk && chk.ok === false) done.classList.add("warn");
     foot.appendChild(done);
     p.appendChild(foot);
     body.scrollTop = keepScroll;
     if (focusKey) { const again = Array.from(p.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === focusKey; }); if (again) again.focus({ preventScroll: true }); }
+  }
+  // Move to another desk while the panel is open: close events for the old one, open events for the new one, and a fresh pick.
+  function switchDesk(key) {
+    if (key === desk) return;
+    const was = desk; desk = key; notice = ""; scrollReset = true; delete pickCache[key];
+    renderPanel(); emitScreen("close", was); openId = key; emitScreen("open", key);
+    refreshTray();
   }
   // "What it does, what it costs" and the Pros \u00b7 Cons \u00b7 Next year fold-out under a button, when the action catalogue (DolActions)
   // knows the action. The fold-out only works out its numbers when opened (DolCards.foldout), so the panel stays light.
@@ -179,41 +216,144 @@
   }
   function stat(label, value, cls) { const s = el("div", "stat" + (cls ? " " + cls : "")); s.appendChild(el("small", null, label)); s.appendChild(el("b", null, value)); return s; }
 
-  function renderPolicies(body, legal) {
-    body.appendChild(el("p", "dhelp", "Policies are free. Each one lasts all year. Pick one choice for each."));
-    const draft = DolPlay.draft(), keys = Object.keys(legal.policies);
-    keys.forEach(function (key) {
-      const pol = legal.policies[key], lab = POLICY_LABELS[key] || { name: key, hint: "", options: {} };
-      const chosen = draft.pol && draft.pol[key] != null ? draft.pol[key] : pol.current;
-      const box = el("div", "policy");
-      box.appendChild(el("h4", null, lab.name));
-      if (lab.hint) box.appendChild(el("p", "phint", lab.hint));
-      const row = el("div", "choices"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", lab.name);
-      pol.options.forEach(function (opt) {
-        const b = button(lab.options[opt] || opt, "choice" + (opt === chosen ? " on" : ""), function () {
-          const r = DolPlay.setPolicy(key, opt);
-          notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
-          if (!r || r.ok !== false) say("policy:set", { key: key, value: opt });
-          rerender();
-        });
-        keyed(b, "pol:" + key + ":" + opt); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false");
-        row.appendChild(b);
-      });
-      box.appendChild(row);
-      if (typeof DolCards !== "undefined" && DolCards.actionsFor) {
-        const f = withFold(el("span"), DolCards.actionsFor("colony", {}).filter(function (a) { return a.policy && a.policy.key === key; }), {});
-        if (f.className === "ordwrap") { f.removeChild(f.firstChild); box.appendChild(f); }
-      }
-      if (chosen !== pol.current) box.appendChild(el("p", "pnow", "Now: " + (lab.options[pol.current] || pol.current) + ". This changes when you press DONE."));
-      body.appendChild(box);
+  // ---- 3a. One desk ----------------------------------------------------------------------------------------------
+  // Every desk has the same layout: what it is for, Randolph's pick, your orders so far, then Laws, Orders, "Build in a town" and
+  // People (invitations), then "Coming soon". All of it comes from the action catalogue (DolActions), sorted onto desks by deskOfEntry().
+  function actionsFor(level, ctx) {
+    if (typeof DolCards !== "undefined" && DolCards.actionsFor) return DolCards.actionsFor(level, ctx);
+    return typeof DolActions !== "undefined" ? DolActions.list({ level: level, town: ctx && ctx.town }) : [];
+  }
+  function myTowns() {
+    const T = typeof T13 !== "undefined" ? T13 : null;
+    return T && T.TOWNS ? T.TOWNS.filter(function (t) { return DolPlay.mapId(t.colony) === DolPlay.player(); }) : [];
+  }
+  // The entries on one desk: { colony: [...], towns: [{ id, name, entries }] }.
+  function deskEntries(key) {
+    const out = { colony: actionsFor("colony", {}).filter(function (e) { return deskOfEntry(e) === key; }), towns: [] };
+    if (DESK_TOWNS[key]) myTowns().forEach(function (t) {
+      const list = actionsFor("town", { town: t.id }).filter(function (e) { return deskOfEntry(e) === key; });
+      if (list.length) out.towns.push({ id: t.id, name: t.name, entries: list });
     });
+    return out;
+  }
+  function sameOrder(a, b) { return a && b && a.type === b.type && Object.keys(a).every(function (k) { return k === "cost" || k === "why" || k === "legal" || JSON.stringify(a[k]) === JSON.stringify(b[k]); }); }
+  function inDraft(e, draft, legal) {
+    if (e.policy) return (draft.pol && draft.pol[e.policy.key] != null ? draft.pol[e.policy.key] : legal.policies[e.policy.key].current) === e.policy.value;
+    return draft.list.some(function (o) { return sameOrder(e.order, o); });
+  }
+  function coinCost(e) { return e.cost && typeof e.cost.coin === "number" ? e.cost.coin : 0; }
+  function costWord(e) { const c = coinCost(e); return c > 0 ? num(c) + " Coin" : (e.cost && e.cost.goods && Object.keys(e.cost.goods).length ? "Goods" : "Free"); }
+
+  // Randolph's pick: the one legal action on this desk with the best next year, by a simple rule: first a better place in the table,
+  // then more Coin at the year's end. Each candidate costs one preview (a year played on a copy), so this runs once when the desk opens.
+  const PICK_MAX = 12;
+  function computePick(key, ents, draft, legal, coinNow) {
+    if (typeof DolActions === "undefined" || !DolActions.preview) return null;
+    let cands = ents.colony.slice(), seen = {};
+    ents.towns.forEach(function (t) { t.entries.forEach(function (e) { const sec = e.order && e.order.sector; if (e.legal && !seen[sec]) { seen[sec] = true; cands.push(e); } }); });   // one town per kind of building
+    // A wise advisor doesn't recommend a quick profit that angers Britain or the people (smuggling, high taxes): leave out
+    // anything whose "touches" make Britain or Mood worse, so the pick is a safe, sensible step.
+    cands = cands.filter(function (e) { const t = e.touches || {}; return e.legal !== false && !e.current && !inDraft(e, draft, legal) && coinCost(e) <= coinNow + 0.001 && !(t.britain < 0) && !(t.mood < 0); }).slice(0, PICK_MAX);
+    let best = null;
+    cands.forEach(function (e) {
+      let r = null; try { r = DolActions.preview(e); } catch (x) { r = null; }
+      if (!r || !r.ok || !r.diff) return;
+      const score = r.diff.rank * 100 + r.diff.coinEnd;
+      if (!best || score > best.score) best = { entry: e, score: score, lines: r.lines, diff: r.diff };
+    });
+    if (best && best.score > 0.05) return best;
+    // Building always costs Coin this year, so it rarely "wins" next year's numbers; it pays back later. If nothing beats
+    // standing still, suggest the cheapest safe building (a good first step), rather than nothing at all.
+    let cheap = null;
+    cands.forEach(function (e) { if (e.order && e.order.type === "invest" && (!cheap || coinCost(e) < coinCost(cheap))) cheap = e; });
+    if (cheap) { let r = null; try { r = DolActions.preview(cheap); } catch (x) { r = null; } return { entry: cheap, score: 0, lines: r && r.lines, diff: r && r.diff, longTerm: true }; }
+    return { none: true };
+  }
+  function pickBox(D, ents, draft, legal, m) {
+    const key = D.key;
+    if (!pickCache[key] || pickCache[key].year !== DolPlay.year()) pickCache[key] = { year: DolPlay.year(), pick: computePick(key, ents, draft, legal, m.coin) };
+    const pk = pickCache[key].pick;
+    const box = el("div", "randolph"); box.setAttribute("data-tut", "randolph-pick");
+    box.appendChild(el("small", "rlabel", "Randolph's pick"));
+    if (!pk || pk.none) { box.appendChild(el("p", "rnone", "Nothing here stands out this year. Keep things as they are, or look at the other desks.")); return box; }
+    const e = pk.entry, done = inDraft(e, draft, legal);
+    box.appendChild(el("b", "rname", e.label));
+    const why = pk.lines.slice(0, 2).map(function (l) { return l.text; }).join(" · ");
+    if (why) box.appendChild(el("p", "rwhy", "Next year: " + why + "."));
+    const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) box.appendChild(tn);
+    const go = keyed(button(done ? "Done" : (e.policy ? "Set this law" : "Add this order" + (coinCost(e) > 0 ? " (" + num(coinCost(e)) + " Coin)" : "")), "rgo", function () { doEntry(e); }), "pick:" + e.id);
+    if (done) go.disabled = true;
+    box.appendChild(go);
+    return box;
+  }
+  // Do what an entry says: set the law or add the order. Tells the bus (policy:set / order:add) once it worked.
+  function doEntry(e) {
+    if (e.legal === false) { notice = "Not now: " + (e.why || "this order is not allowed"); renderPanel(); return; }
+    let r;
+    if (e.policy) { r = DolPlay.setPolicy(e.policy.key, e.policy.value); if (!r || r.ok !== false) say("policy:set", { key: e.policy.key, value: e.policy.value }); }
+    else r = addDraftOrder(e.order);
+    notice = r && r.ok === false ? (r.errors || ["That cannot be done."]).join(" ") : "";
+    rerender();
   }
 
-  function renderOrders(body, legal, chk, used) {
-    body.appendChild(el("p", "dhelp", used.slots == null ? "Give as many orders as you can pay for" + (used.missionSlot ? ", plus " + used.missionSlot + " extra for your Mission" : "") + ". Tap an order to add it." : "You have " + used.slots + " orders this year" + (used.missionSlot ? ", plus " + used.missionSlot + " extra for your Mission" : "") + ". Tap an order to add it."));
+  function renderDesk(body, D, legal, m, chk, used) {
+    const draft = DolPlay.draft(), ents = deskEntries(D.key);
+    body.appendChild(el("p", "dhelp", D.blurb));
+    if (D.key === "letters") renderBritain(body, m);
+    body.appendChild(pickBox(D, ents, draft, legal, m));
+    renderChosen(body, legal, chk, used, draft);
+    if (D.key === "treasury" && typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
+    // Laws first
+    const laws = ents.colony.filter(function (e) { return e.policy; }), lawKeys = [];
+    laws.forEach(function (e) { if (lawKeys.indexOf(e.policy.key) < 0) lawKeys.push(e.policy.key); });
+    if (lawKeys.length) {
+      body.appendChild(el("h4", "dgroup", "Laws"));
+      body.appendChild(el("p", "dhelp", "Laws are free. Each one lasts all year. Pick one choice for each."));
+      lawKeys.forEach(function (key) { renderLaw(body, key, legal, laws.filter(function (e) { return e.policy.key === key; })); });
+    }
+    // then Orders (the colony-wide ones that are not invitations)
+    const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.id.indexOf("recruit") !== 0 && e.kind !== "build"; });
+    if (orders.length) {
+      const box = el("div", "ogroup"); box.appendChild(el("h4", "dgroup", "Orders"));
+      orders.forEach(function (e) { box.appendChild(actButton(e, {})); });
+      body.appendChild(box);
+    }
+    // Build in a town (each town with its name and a link to go there)
+    if (ents.towns.length) {
+      body.appendChild(el("h4", "dgroup", "Build in a town"));
+      ents.towns.forEach(function (t) {
+        const box = el("div", "ogroup townbox");
+        const row = el("div", "townhead"); row.appendChild(el("b", null, t.name));
+        row.appendChild(button("Go to town", "small tlink", function () { goToTown(t.id); })).setAttribute("aria-label", "Go to " + t.name);
+        box.appendChild(row);
+        t.entries.forEach(function (e) { box.appendChild(actButton(e, { town: t.id })); });
+        body.appendChild(box);
+      });
+    }
+    // then People: invitations to your Council
+    const invites = ents.colony.filter(function (e) { return e.kind === "invite"; });
+    if (invites.length) {
+      const box = el("div", "ogroup"); box.appendChild(el("h4", "dgroup", "People"));
+      invites.forEach(function (e) { box.appendChild(actButton(e, { person: e.order && e.order.person })); });
+      body.appendChild(box);
+    }
+    if (!laws.length && !orders.length && !ents.towns.length && !invites.length) body.appendChild(el("p", "dhelp", "Nothing to do here yet. New things open as the years go by."));
+    // Coming soon: the locked buildings that belong on this desk
+    if (typeof DolCards !== "undefined" && DolCards.comingSoonList) {
+      const soon = DolCards.comingSoonList(null).filter(function (it) { return (BUILD_DESK[it.sector] || "trade") === D.key; });
+      if (soon.length) body.appendChild(DolCards.soonNode(soon));
+    }
+  }
+  function goToTown(id) {
+    hide();
+    if (typeof T13 !== "undefined" && T13.page && T13.page.openTown) T13.page.openTown(id);
+  }
+
+  // "Your orders this year", with Remove buttons, and the comeback paths when the charter is suspended. Every desk shows it, so a
+  // problem with your orders (the red text) is never hidden on another desk.
+  function renderChosen(body, legal, chk, used, draft) {
     if (legal.status === "suspended") body.appendChild(el("p", "dnotice", "Britain has suspended your charter. You have fewer orders."));
-    // the chosen list
-    const draft = DolPlay.draft(), mine = el("div", "chosen");
+    const mine = el("div", "chosen");
     mine.appendChild(el("h4", null, "Your orders this year (" + (used.slots == null ? used.normal : used.normal + " of " + used.slots) + (used.missionSlot ? ", mission " + used.mission + " of " + used.missionSlot : "") + ")"));
     if (!draft.list.length) mine.appendChild(el("p", "empty", "Nothing chosen yet. You may end the year with no orders."));
     draft.list.forEach(function (o, i) {
@@ -223,7 +363,6 @@
     });
     if (chk && chk.ok === false && chk.errors && chk.errors.length) mine.appendChild(el("p", "dnotice", chk.errors.join(" ")));
     body.appendChild(mine);
-    // comeback paths (only when the charter is suspended)
     if (legal.paths && legal.paths.length) {
       const box = el("div", "policy"); box.appendChild(el("h4", null, "Comeback path"));
       const row = el("div", "choices");
@@ -233,50 +372,50 @@
       });
       box.appendChild(row); body.appendChild(box);
     }
-    // everything you can add, in groups
-    const townBuilding = typeof DolPlay.townActions === "function";   // with towns, buildings are chosen on the map (town cards)
-    if (townBuilding) body.appendChild(el("p", "dhelp", "To build something, click a town on the map. This Ledger holds your other orders."));
-    if (typeof DolCards !== "undefined" && DolCards.comingSoonList) {
-      const soon = DolCards.comingSoonList(null);   // colony-wide goals only
-      if (soon.length) body.appendChild(DolCards.soonNode(soon));
-    }
-    ORDER_GROUPS.forEach(function (g) {
-      if (townBuilding && g[0] === "invest") return;
-      if (g[0] === "recruit" && typeof DolPlay.invitable === "function") { renderInvites(body, legal); return; }
-      let items = legal[g[0]];
-      if (!items) return;
-      if (!Array.isArray(items)) items = [items];
-      if (!items.length) return;
-      const box = el("div", "ogroup"); box.appendChild(el("h4", null, g[1]));
-      items.forEach(function (o, i) {
-        const btn = keyed(orderButton(o, g[0]), "ord:" + g[0] + ":" + i);
-        box.appendChild(g[0] === "invest" || typeof DolCards === "undefined" || !DolCards.findAction ? btn : withFold(btn, DolCards.findAction("colony", {}, cleanOrder(o)), {}));
-      });
-      body.appendChild(box);
-    });
   }
 
-  // "Invite a person to your Council": one button per person who could be invited this year.
-  function renderInvites(body, legal) {
-    const ids = DolPlay.invitable();
-    if (!ids.length) return;
-    const box = el("div", "ogroup"); box.appendChild(el("h4", null, "Invite someone to your Council"));
-    const rec = legal.recruit || {};
-    ids.forEach(function (id, i) {
-      const p = typeof DolPeople !== "undefined" && DolPeople.get ? DolPeople.get(id) : null;
-      const b = el("button", "order" + (rec.legal === false ? " off" : "")); b.type = "button";
-      const top = el("span", "otop"); top.appendChild(el("b", null, "Invite " + (p ? p.name : id))); top.appendChild(el("em", null, rec.cost > 0 ? num(rec.cost) + " Coin" : "Free")); b.appendChild(top);
-      if (p && p.role) b.appendChild(el("span", "owhy", p.role));
-      if (rec.legal === false && rec.why) b.appendChild(el("span", "owhy", "Not now: " + rec.why));
-      b.addEventListener("click", function () {
-        if (rec.legal === false) { notice = "Not now: " + (rec.why || "this order is not allowed"); renderPanel(); return; }
-        const r = addDraftOrder({ type: "recruit", person: id });
-        notice = r && r.ok === false ? (r.errors || ["That order cannot be added."]).join(" ") : "";
+  // One law: a row of choices (one per option) with what each touches, then the Pros / Cons / Next year fold-out for all of them.
+  function renderLaw(body, key, legal, entries) {
+    const draft = DolPlay.draft(), pol = legal.policies[key], lab = POLICY_LABELS[key] || { name: key, hint: "", options: {} };
+    const chosen = draft.pol && draft.pol[key] != null ? draft.pol[key] : pol.current;
+    const box = el("div", "policy");
+    box.appendChild(el("h4", null, lab.name));
+    if (lab.hint) box.appendChild(el("p", "phint", lab.hint));
+    const row = el("div", "choices"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", lab.name);
+    pol.options.forEach(function (opt) {
+      const col = el("div", "chwrap");
+      const b = button(lab.options[opt] || opt, "choice" + (opt === chosen ? " on" : ""), function () {
+        const r = DolPlay.setPolicy(key, opt);
+        notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
+        if (!r || r.ok !== false) say("policy:set", { key: key, value: opt });
         rerender();
       });
-      box.appendChild(withFold(keyed(b, "inv:" + i), typeof DolCards !== "undefined" && DolCards.findAction ? DolCards.findAction("person", { person: id }, { type: "recruit", person: id }) : null, { person: id }));
+      keyed(b, "pol:" + key + ":" + opt); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false");
+      col.appendChild(b);
+      const ent = entries.filter(function (e) { return e.policy.value === opt; })[0];
+      const tn = ent && typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(ent) : null; if (tn) col.appendChild(tn);
+      row.appendChild(col);
     });
+    box.appendChild(row);
+    const f = withFold(el("span"), entries, {});
+    if (f.className === "ordwrap") { f.removeChild(f.firstChild); box.appendChild(f); }
+    if (chosen !== pol.current) box.appendChild(el("p", "pnow", "Now: " + (lab.options[pol.current] || pol.current) + ". This changes when you press DONE."));
     body.appendChild(box);
+  }
+
+  // One order from the catalogue: a button with its name and cost, why not if it cannot be done, the "touches" icons, and the fold-out.
+  function actButton(e, ctx) {
+    const wrap = el("div", "ordwrap actwrap");
+    const b = el("button", "order" + (e.legal === false ? " off" : "")); b.type = "button";
+    const top = el("span", "otop"); top.appendChild(el("b", null, e.label)); top.appendChild(el("em", null, costWord(e))); b.appendChild(top);
+    if (e.legal === false) { b.appendChild(el("span", "owhy", "Not now: " + e.why)); b.setAttribute("aria-disabled", "true"); }
+    b.addEventListener("click", function () { doEntry(e); });
+    keyed(b, "act:" + e.id);
+    wrap.appendChild(b);
+    if (e.legal !== false && e.what) wrap.appendChild(el("span", "ocost", e.what + (DolCards.costText ? " Costs: " + DolCards.costText(e) + "." : "")));
+    const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) wrap.appendChild(tn);
+    if (typeof DolCards !== "undefined" && DolCards.foldout) { const f = DolCards.foldout([e], ctx || {}, { noTut: true, touches: tn }); if (f) wrap.appendChild(f); }
+    return wrap;
   }
   // Add or remove an order and tell the message bus once it worked. (Town cards do the same through DolCards.)
   function addDraftOrder(order) {
@@ -288,27 +427,6 @@
     const r = DolPlay.removeOrder(i);
     if (r && r.ok !== false) say("order:remove", { order: r.order || {} });
     return r;
-  }
-
-  function orderButton(o, group) {
-    const b = el("button", "order" + (o.legal ? "" : " off")); b.type = "button";
-    const top = el("span", "otop");
-    let label = orderLabel(o);
-    if (group === "invest") label = "Build " + (SECTOR_LABELS[o.sector] || o.sector) + (o.tier && o.tier.n ? " (tier " + o.tier.n + " of " + o.tier.of + ")" : " (level " + o.level + ")");
-    if (group === "mission" && o.text) label = o.text;
-    top.appendChild(el("b", null, label));
-    top.appendChild(el("em", null, o.cost > 0 ? num(o.cost) + " Coin" : "Free"));
-    b.appendChild(top);
-    if (group === "mission" && o.stepsNeeded) b.appendChild(el("span", "owhy", "Steps done: " + o.steps + " of " + o.stepsNeeded));
-    if (!o.legal && o.why) b.appendChild(el("span", "owhy", "Not now: " + o.why));
-    if (!o.legal) b.setAttribute("aria-disabled", "true");
-    b.addEventListener("click", function () {
-      if (!o.legal) { notice = "Not now: " + (o.why || "this order is not allowed"); renderPanel(); return; }
-      const r = addDraftOrder(cleanOrder(o));
-      notice = r && r.ok === false ? (r.errors || ["That order cannot be added."]).join(" ") : "";
-      rerender();
-    });
-    return b;
   }
 
   function renderBritain(body, m) {
@@ -336,7 +454,7 @@
     // With the page's end-of-year sweep wired in, it runs the whole thing (DolPlay.done, the sweep, the result card).
     if (hooks.onEndYear) { hooks.onEndYear(); return; }
     const r = DolPlay.done();
-    if (!r || r.ok === false) { notice = ((r && r.errors) || ["Something is wrong with your orders."]).join(" "); tab = "orders"; renderPanel(); return; }
+    if (!r || r.ok === false) { notice = ((r && r.errors) || ["Something is wrong with your orders."]).join(" "); desk = "trade"; renderPanel(); return; }
     notice = ""; hide();
     hooks.onYearDone(r);
     showChanged(r);
@@ -446,7 +564,7 @@
 
   // ---- 3b. The Orders tray and the Council row ---------------------------------------------------------------------------------
   // The tray sits at the bottom of the map: Coin, the year, four order slots (like cards) and a Mission slot, then the buttons that
-  // open the Assembly, Letters from London and the Ledger, and the big End the year button. The Council row (round portraits of
+  // open the seven desks, and the big End the year button. The Council row (round portraits of
   // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
   // data-tut="..." marks the pieces the advisor can point at.
   const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission" };
@@ -602,8 +720,8 @@
     const s = el("button", "tslot empty" + (mission ? " mission" : "") + (adder ? " adder" : "")); s.type = "button";
     s.appendChild(el("span", "tplus", mission ? "★" : "+"));
     s.appendChild(el("small", null, mission ? "Mission" : adder ? "Add an order" : "Empty order"));
-    s.title = mission ? "Your Mission slot: set your mission in the Ledger." : adder ? "Add an order: click a town on the map to choose what to do there." : "An empty order slot. Click a town on the map to choose what to do there.";
-    s.addEventListener("click", function () { if (mission) showScreen("ledger"); else if (hooks.onEmptySlot) hooks.onEmptySlot(); });
+    s.title = mission ? "Your Mission slot: set your mission in the Assembly." : adder ? "Add an order: click a town on the map to choose what to do there." : "An empty order slot. Click a town on the map to choose what to do there.";
+    s.addEventListener("click", function () { if (mission) showScreen("desk-assembly"); else if (hooks.onEmptySlot) hooks.onEmptySlot(); });
     return s;
   }
 
@@ -649,15 +767,20 @@
       e.setAttribute("data-tut", "mission-slot"); ms.appendChild(e); top.appendChild(ms);
     }
     tray.appendChild(top);
-    // bottom row: the three screens and the big button
+    // bottom row: the seven desks and the big button
     const bot = el("div", "trow tbtns");
-    [["assembly", "Assembly", "assembly-btn", "Set your laws for the year"], ["letters", "Letters from London", "letters-btn", "What Britain is doing, and where the colonies are heading"], ["ledger", "Ledger", "ledger-btn", "Your other orders: petitions, aid, militia, invitations, deals, mission"]].forEach(function (b) {
-      const bt = button(b[1], "tbtn" + (openId === b[0] && ui.panel && !ui.panel.hidden ? " on" : ""), function () { showScreen(b[0]); });
-      bt.setAttribute("data-tut", b[2]); bt.title = b[3]; bot.appendChild(bt);
+    const desks = el("div", "tdesks");
+    DESKS.forEach(function (d) {
+      const on = openId === d.key && ui.panel && !ui.panel.hidden;
+      const bt = button("", "tbtn tdesk" + (on ? " on" : ""), function () { showScreen("desk-" + d.key); });
+      bt.appendChild(iconEl(d.icon, 24)); bt.appendChild(el("span", "tlab", d.name));
+      bt.setAttribute("data-tut", "desk-" + d.key); bt.title = d.name + ": " + d.blurb; bt.setAttribute("aria-label", d.name);
+      desks.appendChild(bt);
     });
+    bot.appendChild(desks);
     bot.appendChild(el("span", "spacer"));
     const end = button("End the year", "tend" + (chk && chk.ok === false ? " warn" : ""), onDone); end.setAttribute("data-tut", "end-year");
-    end.title = chk && chk.ok === false ? "Something is wrong with your orders: open the Ledger to see what" : "Everyone has decided: let the year play out";
+    end.title = chk && chk.ok === false ? "Something is wrong with your orders: open a desk to see what" : "Everyone has decided: let the year play out";
     bot.appendChild(end);
     tray.appendChild(bot);
     refreshCouncil();
@@ -693,26 +816,29 @@
   }
 
   // ---- 5. Public functions -----------------------------------------------------------------------------------------------
-  // Open one of the three screens: "assembly" (laws), "ledger" (other orders) or "letters" (Britain, forecast, meters).
-  // The old names ("policies", "orders", "britain") still work. Asking for the one already open closes it.
+  // Open one of the seven desks: "desk-treasury", "desk-trade", "desk-people", "desk-assembly", "desk-letters", "desk-militia", "desk-frontier".
+  // The old names still work: "assembly" and "policies" open The Assembly, "ledger" and "orders" open Trade and Works, "letters" and "britain"
+  // open Letters. Asking for the desk already open closes it.
   function showScreen(id) {
-    const t = tabOf(id);
-    if (!t) return;
-    if (openId === idOf(t) && ui.panel && !ui.panel.hidden) { hide(); return; }
-    showDecisions(t);
+    const k = deskKeyOf(id);
+    if (!k) return;
+    if (openId === k && ui.panel && !ui.panel.hidden) { hide(); return; }
+    showDecisions(k);
   }
-  function showDecisions(whichTab) {
+  function showDecisions(which) {
     closeCard();
-    if (whichTab && tabOf(whichTab)) tab = tabOf(whichTab);
+    const k = deskKeyOf(which);
+    if (k) desk = k;
     if (DolPlay.isOver()) { showEnding(); return; }
     const prev = openId && !ui.panel.hidden ? openId : null;
-    if (prev && prev !== idOf(tab)) say("screen:close", { id: prev });
+    if (prev && prev !== desk) emitScreen("close", prev);
+    if (prev !== desk) delete pickCache[desk];      // Randolph's pick is worked out afresh each time a desk opens
     ui.panel.hidden = false; renderPanel(); refreshTray();
-    if (prev !== idOf(tab)) { openId = idOf(tab); say("screen:open", { id: openId }); }
+    if (prev !== desk) { openId = desk; emitScreen("open", desk); }
   }
   function hide() {
     if (ui.panel) ui.panel.hidden = true;
-    if (openId) { const id = openId; openId = null; say("screen:close", { id: id }); }
+    if (openId) { const k = openId; openId = null; emitScreen("close", k); }
     refreshTray();
   }
   // Redraw the tray and the Council row (the name is kept from the old Decisions chip, which the tray replaces).
@@ -726,5 +852,5 @@
 
   globalThis.DolPanels = { init: init, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
     refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,
-    openScreenId: function () { return ui.panel && !ui.panel.hidden ? openId : null; } };
+    openScreenId: function () { if (!(ui.panel && !ui.panel.hidden && openId)) return null; const d = DESK_BY_KEY[openId]; return d.legacy || "desk-" + openId; } };
 })();

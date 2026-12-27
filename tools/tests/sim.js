@@ -320,6 +320,76 @@ function quick() {
     }
   });
 
+  // 12. Engine review fixes: the draft's honest costs (see validateOrders in sim.js).
+  {
+    const IMPI = R.GOODS.map((g) => g.id).indexOf("imports"), TIMBI = R.GOODS.map((g) => g.id).indexOf("timber");
+    const POLB = R.POLICY_KEYS.indexOf("boycott");
+    check(IMPI >= 0 && TIMBI >= 0 && POLB >= 0, "test setup: good or policy ids changed");
+    // A state at a chosen year, played forward by the computers, then cloned so each check starts fresh.
+    function stateAt(year, seed) {
+      let s = S.newGame(seed, { humans: [] });
+      while (s.year < year) { const o = {}; IDS.forEach((id) => { o[id] = S.computerOrders(s, id); }); s = S.resolveYear(s, o).state; }
+      return JSON.parse(JSON.stringify(s));
+    }
+    // 12a. Boycott + the same sector twice: the second level needs Imported Goods the first already used.
+    {
+      const s = stateAt(1765, 5), vi = IDS.indexOf("virginia"), c = s.c[vi];
+      c.coin = 500; c.pol[POLB] = 1;
+      const sector = R.SECTORS.map((x) => x.id).find((id) => {
+        const k = R.SECTORS.map((x) => x.id).indexOf(id), ic = S.investQuote(s, "virginia", id), t2 = JSON.parse(JSON.stringify(s));
+        t2.c[vi].g[IMPI] = ic.goods[IMPI];
+        return ic.goods[IMPI] > 0 && S.validateOrders(t2, "virginia", { list: [{ type: "invest", sector: id }] }).ok;
+      });
+      check(!!sector, "test setup: found no sector that uses Imported Goods and is open in 1765");
+      if (sector) {
+        c.g[IMPI] = S.investQuote(s, "virginia", sector).goods[IMPI];
+        check(S.validateOrders(s, "virginia", { list: [{ type: "invest", sector }] }).ok, "one order with exactly enough Imported Goods should be fine under the boycott");
+        check(!S.validateOrders(s, "virginia", { list: [{ type: "invest", sector }, { type: "invest", sector }] }).ok, "a second order for the same sector must be refused: the first used the only Imported Goods");
+      }
+    }
+    // 12b. Accepted orders build: Coin exactly equal to the validated cost, goods all bought, nine orders.
+    {
+      const s = stateAt(1768, 6), id = "massachusetts", ci = IDS.indexOf(id), c = s.c[ci];
+      c.coin = 5000; c.g = c.g.map(() => 0);
+      const list = [];
+      for (let rep = 0; rep < 2; rep++) R.SECTORS.forEach((sec) => {
+        if (list.length < 9 && S.validateOrders(s, id, { list: list.concat([{ type: "invest", sector: sec.id }]) }).ok) list.push({ type: "invest", sector: sec.id });
+      });
+      check(list.length >= 6, "test setup: wanted a long list of building orders, got " + list.length);
+      const v = S.validateOrders(s, id, { list });
+      c.coin = v.cost;
+      check(S.validateOrders(s, id, { list }).ok, "the exact-Coin draft should validate");
+      const before = c.s.reduce((a, b) => a + b, 0), o = {}; IDS.forEach((x) => { o[x] = x === id ? { list } : S.computerOrders(s, x); });
+      const r = S.resolveYear(s, o).state, after = r.c[ci].s.reduce((a, b) => a + b, 0);
+      check(after - before === list.length, "orders accepted at their exact validated cost should all build: " + (after - before) + " of " + list.length);
+    }
+    // 12c. Goods given away in a deal are gone before the building is built.
+    {
+      const s = stateAt(1767, 7), id = "virginia", c = s.c[IDS.indexOf(id)];
+      c.g = c.g.map(() => 0); c.g[TIMBI] = 10; c.coin = 500;
+      const shipyards = { type: "invest", sector: "shipyards" }, solo = S.validateOrders(s, id, { list: [shipyards] });
+      check(solo.ok && solo.cost > 0, "test setup: a shipyard alone should validate");
+      c.coin = solo.cost + 0.01;
+      const deal = { type: "deal", with: "maryland", give: { good: "timber", amount: 10 }, get: { good: "provisions", amount: 10 } };
+      check(S.validateOrders(s, id, { list: [shipyards] }).ok, "the shipyard should be affordable with its Timber in the storehouse");
+      check(!S.validateOrders(s, id, { list: [deal, shipyards] }).ok && !S.validateOrders(s, id, { list: [shipyards, deal] }).ok, "Timber given in a deal must not also count toward the shipyard");
+    }
+    // 12d. No computer colony loses its whole year: if it can afford a building above its reserve, its list is not empty.
+    [11, 12, 13].forEach((seed) => {
+      let s = S.newGame(seed, { humans: [] });
+      while (s.year <= R.YEAR_END) {
+        const o = {};
+        IDS.forEach((id, i) => {
+          o[id] = S.computerOrders(s, id);
+          const c = s.c[i], reserve = R.PERSONALITIES[s.pers[i]].reserve, L = S.legalOrders(s, id), boycotting = o[id].pol && o[id].pol.boycott === "join" && R.BOYCOTT_YEARS.indexOf(s.year) >= 0;
+          const could = L.invest.some((e) => e.legal && e.cost <= c.coin - reserve - 1e-9 && !(boycotting && e.goods[IMPI] > c.g[IMPI]));
+          if (could && !c.st) check(o[id].list.length > 0, "a computer colony ended " + s.year + " with no orders though it could afford a building: " + id + " seed " + seed);
+        });
+        s = S.resolveYear(s, o).state;
+      }
+    });
+  }
+
   if (failures) { print("Dawn of Liberty sim: FAILED (" + failures + " problems)"); return; }
   print("Dawn of Liberty sim: ok");
 }

@@ -513,10 +513,12 @@
     refreshAll();
   }
   // What you built where (DolPlay.townBuildings) goes to the map, which draws it at street level.
+  let testBuilt = null;   // screenshots only: &built=fisheries:5@norfolk sets town building counts for drawing
   function syncBuilt() {
     if (typeof DolPlay.townBuildings !== "function" || !state.player) return;
     const built = {};
     T13.townsOf(state.player).forEach(function (t) { const b = DolPlay.townBuildings(t.id); if (b && Object.keys(b).length) built[t.id] = b; });
+    if (testBuilt) Object.keys(testBuilt).forEach(function (id) { built[id] = Object.assign({}, built[id] || {}, testBuilt[id]); });
     map.view.built = built;
   }
   // Redraw the badges, the tray and the Council row, and the open Ledger/Assembly screen. Several changes in a row (an order and its
@@ -705,8 +707,8 @@
     // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
     // player's own save. So they switch autosave off first: URL tricks never touch the real save. This comes BEFORE the
     // advisor starts, because the advisor's own progress is a save too: a test link must not reset or overwrite it.
-    if (["years", "changed", "ending", "vote", "order"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
-    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "screen"].some(function (k) { return q.get(k) !== null; });
+    if (["years", "changed", "ending", "vote", "order", "built"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
+    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "screen", "built"].some(function (k) { return q.get(k) !== null; });
     testMode = testLink;
     if (have("DolAdvisor")) { if (testLink) DolAdvisor.setSaving(false); DolAdvisor.init(); }   // before game:start, so it hears it
     buildCards(); buildJumpList();
@@ -744,6 +746,11 @@
           const tg = map.townTarget(townId);
           map.flyTo({ x: w.x + (slot[0].u * ct - slot[0].v * st) / k, y: w.y + (slot[0].u * st + slot[0].v * ct) / k, z: tg.z * 2.2 }, 0, true);
         }
+      }
+      if (q.get("built")) {   // test option: &built=fisheries:5@norfolk,shipyards:3@norfolk
+        testBuilt = {};
+        q.get("built").split(",").forEach(function (e) { const m = /^(\w+):(\d+)@(\w+)$/.exec(e); if (m && T13.townById[m[3]]) { (testBuilt[m[3]] = testBuilt[m[3]] || {})[m[1]] = parseInt(m[2], 10); } });
+        syncBuilt(); map.view.version++; map.requestDraw();
       }
       const zoomBy = parseFloat(q.get("zoomby") || "1");
       if (zoomBy > 0 && zoomBy !== 1) map.setView(map.cam.x, map.cam.y, map.cam.z * zoomBy);

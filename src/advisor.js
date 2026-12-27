@@ -43,7 +43,7 @@ var DolAdvisor = (function () {
   var pendingAdvice = false, adviceYear = 0;   // advice is due once the year's news card is closed
   var snapNow = null, snapPrev = null;  // standings at the start of this year and of the year before, to explain a falling rank
   var names = {};                       // every bus event we listen to
-  var TRAY_TARGETS = ["tray", "tray-slot", "mission-slot", "end-year", "assembly-btn", "letters-btn", "ledger-btn", "coin"];
+  var TRAY_TARGETS = ["tray", "tray-slot", "mission-slot", "end-year", "assembly-btn", "letters-btn", "ledger-btn", "coin", "desks", "desk-treasury", "desk-trade", "desk-people", "desk-assembly", "desk-letters", "desk-militia", "desk-frontier"];
   var els = {};                         // root, dim, bubble, portrait, name, role, say, next, show, off, btn
 
   // ---- Saving ---------------------------------------------------------------------------------------------------
@@ -662,6 +662,7 @@ var DolAdvisor = (function () {
     try {
       var q = new URLSearchParams(window.location.search);
       if (q.get("tutorial") === "reset") { idx = 0; finished = false; on = true; save(); }
+      if (q.get("tutorial") === "off") { on = false; }   // screenshots and tests: no advisor bubble (not saved)
       if (q.get("tut")) pendingJump = q.get("tut");
     } catch (e) { /* old browser: skip the options */ }
 

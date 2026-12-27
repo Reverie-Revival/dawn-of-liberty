@@ -33,7 +33,7 @@ const PREFS = { stance: "petition", boycott: "follow", followN: 3, joinPat: 30, 
 // Put planner orders into the DolPlay draft through the public functions, exactly as a screen would.
 function draftFrom(orders) {
   Object.keys(orders.pol || {}).forEach((k) => { const r = P.setPolicy(k, orders.pol[k]); check(r.ok, "setPolicy " + k + " refused: " + r.errors); });
-  (orders.list || []).forEach((o) => { const r = P.addOrder(o); check(r.ok, "addOrder " + o.type + " refused: " + r.errors); });
+  (orders.list || []).forEach((o) => { const r = P.addOrder(o); check(r.ok || /^none of your towns/.test(String(r.errors[0])), "addOrder " + o.type + " refused: " + r.errors); });   // the engine planner may pick a building no town of a northern colony can host (plantations); the screen rightly refuses it
   if (orders.path) { const r = P.setPath(orders.path); check(r.ok, "setPath refused: " + r.errors); }
 }
 // One year through DolPlay with the planner's orders for the human seat.
@@ -819,6 +819,25 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(u0.slots === null && u0.missionSlot === 1 && u0.normal === 0, "slotsUsed shape wrong: " + JSON.stringify(u0));
   P.addOrder({ type: "petition" }); P.addOrder({ type: "invest", sector: "farms", town: "norfolk" }); P.addOrder({ type: "invest", sector: "farms", town: "richmond" });
   check(P.slotsUsed().normal >= 2 && P.meters().orders.slots === null, "meters().orders should show no limit");
+}
+
+// 21. Town needs are re-checked for the whole draft; removing a prerequisite takes its dependents with it.
+// Fails if an untagged building no town can host is accepted, or if removeOrder strands a later order.
+{
+  P.start("massachusetts", 5);
+  const np = P.addOrder({ type: "invest", sector: "plantations" });
+  check(np.ok === false && /none of your towns/.test(np.errors[0]) && P.draft().list.length === 0, "an untagged plantation in the North should be refused with a reason");
+  // Sawmill needs a mill (lumber level 3 needs mills level 1): raise lumber until it stops, add a mill, raise lumber again.
+  P.start("virginia", 5);
+  { const rec = savedRecord(), st = S.restore(rec.snap); st.c[S.ids.indexOf("virginia")].coin = 900; rec.snap = S.snapshot(st); BOX[KEY] = JSON.stringify(rec); P.load(); }   // plenty of Coin
+  let guard = 0; while (guard++ < 6 && P.addOrder({ type: "invest", sector: "lumber" }).ok);
+  const nLumber = P.draft().list.length;
+  const mill = P.addOrder({ type: "invest", sector: "mills" }), saw = P.addOrder({ type: "invest", sector: "lumber" });
+  check(mill.ok && saw.ok, "test setup: a mill should unlock the next lumber level (" + JSON.stringify([mill.errors, saw.errors]) + ", " + nLumber + " lumber first)");
+  if (mill.ok && saw.ok) {
+    const rm = P.removeOrder(nLumber);
+    check(rm.ok && rm.removed.length === 1 && rm.removed[0].sector === "lumber" && /^Also removed: Lumber/.test(rm.note) && P.draft().list.length === nLumber, "removing the mill should also remove the sawmill order: " + JSON.stringify(rm));
+  }
 }
 
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }

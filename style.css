@@ -396,3 +396,35 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 @keyframes adderpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 .soonbox, .dsoon { margin: 8px 0; }
 .dbody .dc-soonbox { color: var(--ink, #2a1d0a); }
+
+/* ---- Chunk B: the seven desks (tray buttons, the desk panel, Randolph's pick) and the "touches" icons ------------------------------ */
+.tdesks { display: flex; gap: 4px; flex-wrap: nowrap; }
+.tray .tbtn.tdesk { display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 6px; font-size: 13px; white-space: nowrap; }
+.tray .tbtn.tdesk .dolicon { width: 24px; height: 24px; }
+@media (max-width: 1180px) { .tray .tbtn.tdesk .tlab { display: none; } .tray .tbtn.tdesk { padding: 5px 7px; } }   /* narrow: icons only, the name is in the tooltip */
+@media (max-width: 900px) { .tdesks { gap: 3px; } .tray .tbtn.tdesk { padding: 4px 5px; } .tray .tbtn.tdesk .dolicon { width: 26px; height: 26px; } }
+#decide .dsub { display: flex; align-items: center; gap: 8px; font-style: normal; font-size: 17px; color: #fff1c4; }
+#decide .dtabs .dtab { display: flex; align-items: center; justify-content: center; padding: 4px 0; min-height: 36px; }
+#decide .dtabs .dtab .dolicon { display: block; }
+#decide .dgroup { margin: 14px 0 4px; padding-bottom: 3px; border-bottom: 1px solid rgba(201,162,75,0.4); font-size: 16px; }
+#decide .townbox { margin-bottom: 10px; }
+#decide .townhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 0; color: #fff1c4; font-size: 14.5px; }
+#decide .tlink { margin: 6px 0; }
+#decide .actwrap { gap: 3px; margin-bottom: 4px; }
+#decide .chwrap { flex: 1 1 auto; display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+#decide .chwrap .tches { justify-content: center; }
+#decide .randolph { margin: 8px 0 10px; padding: 9px 12px; border: 1px solid var(--gold); border-left-width: 4px; border-radius: 6px; background: linear-gradient(rgba(224,189,101,0.2), rgba(224,189,101,0.07)); }
+#decide .randolph .rlabel { color: var(--gold); }
+#decide .randolph .rname { display: block; font-size: 16px; color: #fff1c4; margin: 2px 0; }
+#decide .randolph .rwhy, #decide .randolph .rnone { font-size: 13px; line-height: 1.35; margin: 3px 0 5px; color: var(--paper); }
+#decide .randolph .rgo { margin-top: 6px; min-height: 36px; }
+#decide .randolph .rgo:disabled { opacity: 0.55; }
+/* touches: a small icon with a green (better) or red (worse) ring and arrow */
+.tches { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0; }
+.tch { display: inline-flex; align-items: center; gap: 1px; padding: 1px 4px 1px 1px; border-radius: 12px; border: 1.5px solid #8a8f96; background: rgba(0,0,0,0.25); font-size: 10px; line-height: 1; }
+.tch .dolicon { width: 16px; height: 16px; display: block; }
+.tch .tmark { font-size: 9px; font-weight: 700; }
+.tch.up { border-color: #5fae5a; background: rgba(95,174,90,0.28); } .tch.up .tmark { color: #5fd16a; }
+.tch.down { border-color: #c8473d; background: rgba(200,71,61,0.26); } .tch.down .tmark { color: #ff8a7a; }
+.tch.flat { opacity: 0.6; } .tch.flat .tmark { color: #aab; }
+.dolcard .tch.up .tmark { color: #2f7a2a; } .dolcard .tch.down .tmark { color: #a8382e; } .dolcard .tch { background: rgba(255,255,255,0.35); }

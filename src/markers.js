@@ -22,6 +22,8 @@ var DolMarkers = (function () {
     shipyards: "Shipyard", fisheries: "Fishery", trading: "Trading house", mills: "Mill", schools: "School", militia: "Militia",
     farms: "Farms", plantations: "Plantation", lumber: "Lumber", petition: "Petition", aid: "Aid", sympathy: "Aid", muster: "Muster",
     recruit: "Invite", deal: "Trade deal", mission: "Mission", tick: "Order placed", coin: "Coin",
+    goods: "Goods", mood: "Mood", britain: "Britain", unity: "Unity", frontier: "Frontier",
+    deskTreasury: "Treasury", deskWorks: "Trade and Works", deskPeople: "The People", deskAssembly: "The Assembly", deskLetters: "Letters", deskMilitia: "Militia", deskFrontier: "Frontier",
     food: "Food", tobacco: "Tobacco", timber: "Timber", furs: "Furs", rum: "Rum", imports: "Imported Goods", people: "People"
   };
   // Town mood faces (phase 1): green smile, yellow straight face, red frown. The words are what a tag or screen reader says.
@@ -111,6 +113,55 @@ var DolMarkers = (function () {
     tick: function (c) { c.lineWidth = 3.4; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); c.moveTo(5.5, 12.5); c.lineTo(10.2, 17.2); c.lineTo(18.8, 7); c.stroke(); }
   };
   GLYPHS.sympathy = GLYPHS.aid;
+  // Desk icons (the seven desks on the tray) and "touches" icons (what an action moves: Coin, goods, People, Mood, Britain, Unity, Frontier).
+  GLYPHS.deskTreasury = function (c) { // a stack of coins
+    [15.5, 11, 6.5].forEach(function (y) { c.fillRect(4.5, y, 15, 3.6); c.beginPath(); c.ellipse(12, y + 3.6, 7.5, 2.6, 0, 0, 6.2832); c.fill(); c.beginPath(); c.ellipse(12, y, 7.5, 2.6, 0, 0, 6.2832); c.fill(); });
+    c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1; [14.1, 9.6].forEach(function (y) { c.beginPath(); c.ellipse(12, y + 3.6, 7.5, 2.6, 0, 0.1, 3.04); c.stroke(); }); c.restore();
+  };
+  GLYPHS.deskWorks = function (c) { // a crane: tower, jib, hook
+    c.fillRect(6, 7, 2, 14.5); c.fillRect(3.5, 20, 7, 2);
+    c.beginPath(); c.moveTo(4, 7); c.lineTo(21.5, 7); c.lineTo(21.5, 9); c.lineTo(4, 9); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(7, 3); c.lineTo(13, 7); c.lineTo(7, 7); c.closePath(); c.fill();
+    c.lineWidth = 1.2; c.beginPath(); c.moveTo(19, 9); c.lineTo(19, 14.5); c.stroke(); c.fillRect(16.5, 14.5, 5, 4);
+  };
+  GLYPHS.deskPeople = function (c) { // a family: two grown-ups and a child
+    [7, 17].forEach(function (x) { c.beginPath(); c.arc(x, 6.5, 2.8, 0, 6.2832); c.fill(); c.beginPath(); c.moveTo(x - 4.4, 19.5); c.quadraticCurveTo(x - 4, 10.5, x, 10.5); c.quadraticCurveTo(x + 4, 10.5, x + 4.4, 19.5); c.closePath(); c.fill(); });
+    c.beginPath(); c.arc(12, 12.5, 2.3, 0, 6.2832); c.fill(); c.beginPath(); c.moveTo(8.8, 21); c.quadraticCurveTo(9, 15.5, 12, 15.5); c.quadraticCurveTo(15, 15.5, 15.2, 21); c.closePath(); c.fill();
+  };
+  GLYPHS.deskAssembly = function (c) { // a Capitol dome on columns
+    c.beginPath(); c.moveTo(5.5, 11.5); c.quadraticCurveTo(5.5, 4.5, 12, 4.5); c.quadraticCurveTo(18.5, 4.5, 18.5, 11.5); c.closePath(); c.fill();
+    c.fillRect(11.4, 1.5, 1.2, 3.2); c.fillRect(3.5, 12.5, 17, 1.8);
+    [5.5, 9.5, 13.5, 17.5].forEach(function (x) { c.fillRect(x, 14.8, 1.6, 5); }); c.fillRect(3, 20.2, 18, 1.8);
+  };
+  GLYPHS.deskLetters = function (c) { // a quill pen
+    c.beginPath(); c.moveTo(20.5, 2.5); c.quadraticCurveTo(9, 3, 7.5, 13.5); c.lineTo(10.5, 16.5); c.quadraticCurveTo(21, 14, 20.5, 2.5); c.closePath(); c.fill();
+    c.lineWidth = 1.6; c.beginPath(); c.moveTo(8.5, 15.5); c.lineTo(3, 21.5); c.stroke();
+    c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1; c.beginPath(); c.moveTo(18, 5); c.lineTo(9.5, 14.5); c.stroke(); c.restore();
+  };
+  GLYPHS.deskMilitia = GLYPHS.muster;
+  GLYPHS.deskFrontier = function (c) { // a compass: ring, needle
+    c.lineWidth = 1.8; c.beginPath(); c.arc(12, 12, 9, 0, 6.2832); c.stroke();
+    c.beginPath(); c.moveTo(12, 3.8); c.lineTo(15, 12); c.lineTo(12, 20.2); c.lineTo(9, 12); c.closePath(); c.fill();
+    c.save(); c.globalCompositeOperation = "destination-out"; c.beginPath(); c.moveTo(12, 12); c.lineTo(15, 12); c.lineTo(12, 20.2); c.lineTo(9, 12); c.closePath(); c.fill(); c.restore();
+    c.beginPath(); c.arc(12, 12, 1.5, 0, 6.2832); c.fill();
+  };
+  GLYPHS.goods = GLYPHS.trading;
+  GLYPHS.mood = function (c) { // a smiling face outline
+    c.lineWidth = 1.9; c.beginPath(); c.arc(12, 12, 8.5, 0, 6.2832); c.stroke();
+    c.beginPath(); c.arc(9, 9.8, 1.3, 0, 6.2832); c.arc(15, 9.8, 1.3, 0, 6.2832); c.fill();
+    c.lineWidth = 1.7; c.lineCap = "round"; c.beginPath(); c.moveTo(7.5, 14); c.quadraticCurveTo(12, 19, 16.5, 14); c.stroke();
+  };
+  GLYPHS.britain = function (c) { // a crown
+    c.beginPath(); c.moveTo(3.5, 18.5); c.lineTo(3.5, 7.5); c.lineTo(8, 12); c.lineTo(12, 5); c.lineTo(16, 12); c.lineTo(20.5, 7.5); c.lineTo(20.5, 18.5); c.closePath(); c.fill();
+    c.fillRect(3.5, 19.5, 17, 2);
+  };
+  GLYPHS.unity = function (c) { // two linked rings
+    c.lineWidth = 2.2; c.beginPath(); c.arc(8.5, 12, 5.8, 0, 6.2832); c.stroke(); c.beginPath(); c.arc(15.5, 12, 5.8, 0, 6.2832); c.stroke();
+  };
+  GLYPHS.frontier = function (c) { // a pine tree
+    [[3, 10, 7.5], [7.5, 14, 9.5], [11.5, 18, 11.5]].forEach(function (t) { c.beginPath(); c.moveTo(12, t[0] - 0.5); c.lineTo(12 + t[2] / 2, t[1] + 1.5); c.lineTo(12 - t[2] / 2, t[1] + 1.5); c.closePath(); c.fill(); });
+    c.fillRect(11, 17.5, 2, 4.5);
+  };
   // The goods on the resource bar. Most reuse the building glyphs (food = wheat, tobacco = leaf, timber = logs, imports = crate),
   // so one set of drawings serves the whole game; furs and rum are new.
   GLYPHS.food = GLYPHS.farms; GLYPHS.tobacco = GLYPHS.plantations; GLYPHS.timber = GLYPHS.lumber; GLYPHS.imports = GLYPHS.trading; GLYPHS.people = GLYPHS.recruit;

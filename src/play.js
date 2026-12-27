@@ -290,10 +290,39 @@ var DolPlay = (function () {
     return { normal: normal, slots: null, mission: mission, missionSlot: rules().MISSION_SLOT };   // slots: null = no limit on orders
   }
   // Try a changed draft: keep it only if the engine accepts it.
-  function tryDraft(next) {
+  // Two judges must agree: the engine (Coin, goods, tiers, boycott) and the town needs (harbour, river, size), re-checked
+  // for EVERY tagged order at its own place in the draft, so adding or removing one order cannot leave a later one stranded.
+  function judgeDraft(next) {
     var v = sim().validateOrders(G.state, G.eid, engineOrders(next));
-    if (v.ok) { G.draft = next; persist(); }   // the draft is saved too, so a reload keeps it
-    return { ok: v.ok, errors: v.errors };
+    if (!v.ok) return { ok: false, errors: v.errors };
+    var problem = draftProblem(next.list);
+    return problem ? { ok: false, errors: [problem] } : { ok: true, errors: [] };
+  }
+  function tryDraft(next) {
+    var j = judgeDraft(next);
+    if (j.ok) { G.draft = next; persist(); }   // the draft is saved too, so a reload keeps it
+    return { ok: j.ok, errors: j.errors };
+  }
+  // Walk a draft in order and return the first town-need problem ("" when fine). levels follow the draft so far, so a second
+  // order for a sector is judged at the next level. A building with no town named is fine only if SOME town of the colony
+  // could host it right now.
+  function draftProblem(list) {
+    var levels = G.state.c[sim().ids.indexOf(G.eid)].s.slice(), towns = townsOfColony(G.eid), R = rules();
+    for (var n = 0; n < list.length; n++) {
+      var o = list[n], p = tagProblem(o, 0, levels);
+      if (p) return p;
+      if (o.type === "invest") {
+        var k = sectorIndex(o.sector);
+        if (o.town === undefined && towns.length && k >= 0 && levels[k] < sim().sectorMax(k)) {
+          var st = sim().stepInfo(G.state.year, levels, k, levels[k]), anyFits = towns.some(function (t) {
+            return fitsSector(t, o.sector) && !townNeeds(t, st.needs).some(function (x) { return x.met === false; });
+          });
+          if (!anyFits) return "none of your towns can host " + R.SECTORS[k].name + " at that level yet";
+        }
+        if (k >= 0) levels[k]++;
+      }
+    }
+    return "";
   }
   function setPolicy(key, value) {
     need();
@@ -303,7 +332,7 @@ var DolPlay = (function () {
   // Is this tag allowed on this order? Returns a problem sentence, or "" when fine.
   // priorCount (optional) = how many earlier orders in the draft raise the same sector; with it the town's own needs
   // (a harbour, a big enough town) are checked for the level this order would reach.
-  function tagProblem(o, priorCount) {
+  function tagProblem(o, priorCount, levels) {
     if (o.town !== undefined) {
       if (o.type !== "invest") return "a town can only be named on a building order";
       var t = townRow(o.town);
@@ -311,7 +340,7 @@ var DolPlay = (function () {
       if (mapId(t.colony) !== G.player) return t.name + " is not in your colony";
       if (!fitsSector(t, o.sector)) return t.name + " is not a good place for " + o.sector;
       if (priorCount !== undefined) {
-        var sk = sectorIndex(o.sector), st = sk >= 0 ? sim().stepInfo(G.state.year, projectedLevels(), sk, projectedLevels()[sk]) : null;
+        var lv = levels || projectedLevels(), sk = sectorIndex(o.sector), st = sk >= 0 && lv[sk] < sim().sectorMax(sk) ? sim().stepInfo(G.state.year, lv, sk, lv[sk]) : null;
         var tn = st ? townNeeds(t, st.needs).filter(function (n) { return n.met === false; }) : [];
         if (tn.length) return t.name + " is not ready: " + tn[0].text.replace(/^Needs /, "needs ");
       }
@@ -356,9 +385,22 @@ var DolPlay = (function () {
     need();
     if (!(index >= 0 && index < G.draft.list.length)) return { ok: false, errors: ["no such order"] };
     var gone = copy(G.draft.list[index]);
-    var next = copy(G.draft); next.list.splice(index, 1);
+    // Take it out, then keep each later order only if the draft still holds up. An order that fails now needed what we
+    // removed (a Sawmill needs its mill), so it goes too, and we say so. Orders before it are untouched.
+    var next = copy(G.draft); next.list = G.draft.list.slice(0, index);
+    var dropped = [];
+    G.draft.list.slice(index + 1).forEach(function (o) {
+      var trial = copy(next); trial.list.push(copy(o));
+      if (judgeDraft(trial).ok) next = trial; else dropped.push(copy(o));
+    });
     var r = tryDraft(next);
-    if (r.ok) r.order = gone;
+    if (r.ok) {
+      r.order = gone; r.removed = dropped;
+      if (dropped.length) {
+        var R = rules(), label = function (o) { var k = o.type === "invest" ? sectorIndex(o.sector) : -1; return k >= 0 ? R.SECTORS[k].name : o.type; };
+        r.note = "Also removed: " + dropped.map(label).join(", ") + " (it needed " + (gone.type === "invest" ? "the " + label(gone).toLowerCase() : "that order") + ")";
+      }
+    }
     return r;
   }
   function setPath(path) {

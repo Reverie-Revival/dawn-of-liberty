@@ -6,7 +6,7 @@
 //
 // What an entry looks like (all plain data, safe to copy):
 //   { id, level: "colony"|"town"|"person", kind, label, what, cost: { coin, goods: { timber: 1 }, total }, upkeep: { coin, goods },
-//     pros: [text], cons: [text], legal: true|false, why: "Not now: ..." or "", order: {...} OR policy: { key, value }, current? }
+//     pros: [text], cons: [text], touches: { coin: 1, mood: -1, ... } (what it moves: +1 better, -1 worse), legal: true|false, why: "Not now: ..." or "", order: {...} OR policy: { key, value }, current? }
 //   - To DO an entry: DolPlay.addOrder(entry.order) or DolPlay.setPolicy(entry.policy.key, entry.policy.value).
 //   - DolActions.preview(entry) = what changes next year if you do it (with minus without), from the rules engine.
 //
@@ -89,6 +89,23 @@ var DolActions = (function () {
     deal:        { what: "Swap goods with another colony.", pros: ["Turns a surplus into something you need.", "Both colonies gain Goodwill."], cons: ["The other colony must agree.", "It uses one of your orders."] }
   };
 
+  // WHAT EACH CHOICE TOUCHES (the "touches" icons on every card; a choice that moves only one thing is not a real choice, so each has two or more).
+  // +1 = better, -1 = worse, for: coin, goods, people, mood (Contentment), britain (Suspicion/Favor), unity (Goodwill, Service), frontier (Frontier Peace and Defense).
+  // These are the plain direction only. When a card's fold-out is open, the icons are coloured from the real numbers instead (cards.js).
+  var TOUCHES = {
+    "tax:low": { coin: -1, mood: 1, people: 1 }, "tax:normal": { coin: 1, mood: 1 }, "tax:high": { coin: 1, mood: -1, people: -1 },
+    "land:cheap": { people: 1, mood: 1, coin: -1 }, "land:normal": { coin: 1, people: 1 }, "land:strict": { coin: 1, people: -1, mood: -1 },
+    "tol:open": { people: 1, mood: -1 }, "tol:main": { people: -1, mood: 1 },
+    "stance:comply": { britain: 1, unity: -1 }, "stance:petition": { britain: 1, unity: 1 }, "stance:defy": { unity: 1, britain: -1 },
+    "west:honour": { britain: 1, frontier: 1, coin: -1 }, "west:push": { coin: 1, people: 1, britain: -1, frontier: -1 },
+    "trade:legal": { britain: 1, goods: -1 }, "trade:smuggleLittle": { goods: 1, britain: -1 }, "trade:smuggleLot": { goods: 1, britain: -1, coin: 1 },
+    "boycott:no": { coin: 1, unity: -1 }, "boycott:join": { unity: 1, coin: -1, britain: -1 },
+    farms: { goods: 1, mood: 1, coin: -1 }, plantations: { coin: 1, goods: 1, mood: -1 }, fisheries: { goods: 1, coin: 1 }, lumber: { goods: 1, coin: -1 },
+    shipyards: { coin: 1, goods: -1 }, mills: { goods: 1, coin: 1 }, trading: { coin: 1, unity: 1 }, schools: { people: 1, unity: 1, coin: -1 }, militia: { frontier: 1, coin: -1 },
+    aidCommon: { unity: 1, coin: -1 }, aidSympathy: { unity: 1, coin: -1 }, muster: { frontier: 1, coin: -1, britain: -1 }, petition: { britain: 1, unity: -1 },
+    mission: { unity: 1, coin: -1 }, invite: { unity: 1, coin: -1 }, leader: { unity: 1, coin: -1 }, deal: { goods: 1, unity: 1 }
+  };
+
   // ---------------------------------------------------------------------------------------------------------
   // SMALL HELPERS
   // ---------------------------------------------------------------------------------------------------------
@@ -131,7 +148,7 @@ var DolActions = (function () {
         var t = LAWS[key][opt];
         out.push({ id: "law:" + key + ":" + opt, level: "colony", kind: "law", label: LAWS[key].title + ": " + opt.replace("smuggleLittle", "smuggle a little").replace("smuggleLot", "smuggle a lot"),
           what: fill(t.what), cost: { coin: 0, goods: {}, total: 0 }, upkeep: { coin: 0, goods: {} }, pros: fillAll(t.pros), cons: fillAll(t.cons),
-          policy: { key: key, value: opt }, current: opt === cur, legal: true, why: "" });
+          policy: { key: key, value: opt }, current: opt === cur, legal: true, why: "", touches: copy(TOUCHES[key + ":" + opt] || {}) });
       });
     });
     return out;
@@ -139,7 +156,7 @@ var DolActions = (function () {
 
   function orderEntry(id, level, kind, label, what, order, cost, texts) {
     return withLegal({ id: id, level: level, kind: kind, label: label, what: what, cost: cost, upkeep: { coin: 0, goods: {} },
-      pros: fillAll(texts.pros), cons: fillAll(texts.cons), order: order });
+      pros: fillAll(texts.pros), cons: fillAll(texts.cons), order: order, touches: copy(TOUCHES[Object.keys(OTHER).filter(function (k) { return OTHER[k] === texts; })[0]] || {}) });
   }
 
   function personName(id) { var P = typeof DolPeople !== "undefined" && DolPeople.get ? DolPeople.get(id) : null; return P ? P.name : id; }
@@ -200,7 +217,7 @@ var DolActions = (function () {
       }
       var what = tx.what.replace("{cash}", goodNameOf("cash")) + (makeBits.length ? " Makes " + makeBits.join(" and ") + " a year." : "");
       var e = withLegal({ id: "build:" + townId + ":" + ta.sector, level: "town", kind: "build", label: tierDef ? "Build " + tierDef.build + " in " + ta.townName : ta.label, what: fill(what + (tierDef ? " " + tierDef.what : "")),
-        cost: { coin: inv.coin, goods: buildGoods, total: inv.cost }, upkeep: upkeep, pros: pros, cons: cons, order: copy(ta.order), fits: ta.fits, tier: ta.tier, needs: copy(ta.needs), welcome: ta.welcome });
+        cost: { coin: inv.coin, goods: buildGoods, total: inv.cost }, upkeep: upkeep, pros: pros, cons: cons, touches: copy(TOUCHES[ta.sector] || {}), order: copy(ta.order), fits: ta.fits, tier: ta.tier, needs: copy(ta.needs), welcome: ta.welcome });
       out.push(e);
     });
     return out;
@@ -253,7 +270,7 @@ var DolActions = (function () {
   }
 
   // How many entries there are of each kind: handy for a test and for a quick look.
-  function reasonsTable() { return { laws: LAWS, sectors: SECTOR_TEXT, other: OTHER }; }
+  function reasonsTable() { return { laws: LAWS, sectors: SECTOR_TEXT, other: OTHER, touches: TOUCHES }; }
 
   return { list: list, preview: preview, reasons: reasonsTable };
 })();

@@ -1069,7 +1069,7 @@
             const hw = sp.w / 2 + pad, hd = (sp.kind === "wharf" ? sp.len / 2 + 4 : sp.d / 2) + pad, cvv = sp.kind === "wharf" ? sp.shoreV - 6 + (sp.len + 6) / 2 : sp.v;
             if (Math.abs(lu - sp.u) <= hw && Math.abs(lv - cvv) <= hd) {
               const info = T13.BUILDING_INFO[sp.kind] || ["Building", ""];
-              return { type: "building", id: t.id + ":" + sp.order, town: t.id, kind: sp.kind, order: sp.order, sector: sp.sector || null, name: sp.sector ? Town.BUILT_NAMES[sp.sector] : sp.kind === "notable" ? (T13.NOTABLE[t.id] || info[0]) : info[0] };
+              return { type: "building", id: t.id + ":" + sp.order, town: t.id, kind: sp.kind, order: sp.order, sector: sp.sector || null, name: sp.sector ? (sp.tierName || Town.BUILT_NAMES[sp.sector]) : sp.kind === "notable" ? (T13.NOTABLE[t.id] || info[0]) : info[0] };
             }
           }
         }

@@ -34,15 +34,15 @@
   // reuse the last spot). `near` says where it likes to stand: the shore, the river, or anywhere inland (from `phase`
   // degrees round the town, `from` metres out, so the different kinds do not all crowd the same side).
   const BUILT = {
-    shipyards:   { kind: "shipyard",     name: "Shipyard",       w: 34, d: 30, count: 2, near: "shore" },
-    fisheries:   { kind: "fishery",      name: "Fishery",        w: 28, d: 20, count: 2, near: "shore" },
-    trading:     { kind: "tradinghouse", name: "Trading house",  w: 32, d: 22, count: 2, near: "shore" },
-    mills:       { kind: "gristmill",    name: "Mill",           w: 20, d: 16, count: 2, near: "river" },
-    schools:     { kind: "schoolhouse",  name: "School",         w: 20, d: 14, count: 2, near: "inland", phase: 200, from: 150 },
-    militia:     { kind: "drillgreen",   name: "Militia drill green", w: 46, d: 36, count: 2, near: "inland", phase: 80, from: 150 },
-    farms:       { kind: "farm",         name: "Farm",           w: 58, d: 42, count: 3, near: "inland", phase: 300, from: 260 },
-    plantations: { kind: "plantation",   name: "Plantation",     w: 72, d: 52, count: 2, near: "inland", phase: 340, from: 300 },
-    lumber:      { kind: "logyard",      name: "Lumber yard",    w: 38, d: 28, count: 2, near: "inland", phase: 150, from: 200 },
+    shipyards:   { kind: "shipyard",     name: "Shipyard",       w: 52, d: 44, count: 1, near: "shore" },
+    fisheries:   { kind: "fishery",      name: "Fishery",        w: 46, d: 30, count: 1, near: "shore" },
+    trading:     { kind: "tradinghouse", name: "Trading house",  w: 44, d: 30, count: 1, near: "shore" },
+    mills:       { kind: "gristmill",    name: "Mill",           w: 28, d: 20, count: 1, near: "river" },
+    schools:     { kind: "schoolhouse",  name: "School",         w: 32, d: 24, count: 1, near: "inland", phase: 200, from: 150 },
+    militia:     { kind: "drillgreen",   name: "Militia drill green", w: 52, d: 42, count: 1, near: "inland", phase: 80, from: 150 },
+    farms:       { kind: "farm",         name: "Farm",           w: 62, d: 46, count: 1, near: "inland", phase: 300, from: 260 },
+    plantations: { kind: "plantation",   name: "Plantation",     w: 74, d: 54, count: 1, near: "inland", phase: 340, from: 300 },
+    lumber:      { kind: "logyard",      name: "Lumber yard",    w: 40, d: 30, count: 1, near: "inland", phase: 150, from: 200 },
   };
   Town.BUILT = BUILT;
   Town.BUILT_NAMES = {}; Object.keys(BUILT).forEach(function (k) { Town.BUILT_NAMES[k] = BUILT[k].name; });
@@ -456,10 +456,9 @@
     Object.keys(built).forEach(function (sector) {
       const slots = plan.builtSlots && plan.builtSlots[sector];
       if (!slots || !(built[sector] > 0)) return;
-      for (let i = 0; i < Math.min(built[sector], slots.length); i++) {
-        const sl0 = slots[i];
-        specials.push({ kind: sl0.kind, sector: sector, u: sl0.u, v: sl0.v, w: sl0.w, d: sl0.d, a: 0, unlock: 0, wheel: sl0.wheel, built: true, order: BUILT_ORDER_BASE + specials.length });
-      }
+      // one building per sector, drawn bigger and richer for each tier the count has reached
+      const sl0 = slots[0], ti = tierInfo(sector, built[sector]);
+      specials.push({ kind: sl0.kind, sector: sector, u: sl0.u, v: sl0.v, w: sl0.w, d: sl0.d, a: 0, unlock: 0, wheel: sl0.wheel, built: true, tier: ti.tier, tierName: ti.name, count: built[sector], order: BUILT_ORDER_BASE + specials.length });
     });
     const shipsForced = buildings.ships | 0;
     const ships = plan.ships.filter(function (sh, i) { return sh.unlock <= pop || i < shipsForced; });
@@ -535,7 +534,7 @@
     const out = [];
     Object.keys(BUILT).forEach(function (sector) {
       const slots = plan.builtSlots && plan.builtSlots[sector], n = taken[sector] || 0;
-      if (!slots || n >= slots.length || out.length >= MAX_LOTS) return;
+      if (!slots || n >= 1 || out.length >= MAX_LOTS) return;
       const sl0 = slots[n];
       out.push({ sector: sector, kind: sl0.kind, u: sl0.u, v: sl0.v, w: sl0.w, d: sl0.d, name: BUILT[sector].name });
     });
@@ -963,119 +962,278 @@
   }
   function fence(ctx, x, y, w, d, px) { ctx.strokeStyle = "rgba(95,70,40,0.8)"; ctx.lineWidth = Math.max(0.7, 1.1 * px); ctx.setLineDash([2.2, 1.6]); ctx.strokeRect(x, y, w, d); ctx.setLineDash([]); }
 
+  // A small boat seen from above, pointing along angle a.
+  function boat(ctx, g, x, y, len, a, sail) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+    ctx.fillStyle = "rgba(40,50,50,0.25)"; ctx.beginPath(); ctx.ellipse(g.sunU * 1.2, g.sunV * 1.2, len / 2, len * 0.22, 0, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = "#5b3f27"; ctx.beginPath(); ctx.ellipse(0, 0, len / 2, len * 0.22, 0, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = "#a98657"; ctx.beginPath(); ctx.ellipse(0, 0, len * 0.4, len * 0.14, 0, 0, 6.2832); ctx.fill();
+    if (sail) { ctx.fillStyle = "#f1ead6"; ctx.beginPath(); ctx.moveTo(-len * 0.1, 0); ctx.lineTo(len * 0.3, 0); ctx.lineTo(-len * 0.1, len * 0.3); ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+  }
+  // A hull on the stocks (bow toward +y, the water), ribs showing; len and wid in metres.
+  function hull(ctx, g, x, y, L, W, planked) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = "rgba(55,40,20,0.28)"; ctx.beginPath(); ctx.ellipse(g.sunU * 2, g.sunV * 2, L / 2, W / 2, 0, 0, 6.2832); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.quadraticCurveTo(L * 0.18, W / 2, -L * 0.42, W * 0.42); ctx.lineTo(-L / 2, W * 0.28); ctx.lineTo(-L / 2, -W * 0.28); ctx.lineTo(-L * 0.42, -W * 0.42); ctx.quadraticCurveTo(L * 0.18, -W / 2, L / 2, 0); ctx.closePath();
+    ctx.fillStyle = planked ? "#b8946a" : "#a98657"; ctx.fill(); ctx.strokeStyle = "#5b3f27"; ctx.lineWidth = Math.max(0.7, 1 * g.px); ctx.stroke();
+    ctx.strokeStyle = "rgba(70,45,25,0.8)"; ctx.lineWidth = Math.max(0.4, 0.6 * g.px); ctx.beginPath();
+    for (let x2 = -L * 0.4; x2 < L * 0.42; x2 += 3.2) { const hh = W * 0.45 * Math.sqrt(Math.max(0, 1 - Math.pow(x2 / (L * 0.5), 2))); ctx.moveTo(x2, -hh); ctx.lineTo(x2, hh); }
+    ctx.stroke(); ctx.restore();
+  }
+  function slipway(ctx, x, y0, len, px) {   // a wooden ramp of cross-timbers running from y0 down to y0+len
+    ctx.fillStyle = "#b79f6a"; ctx.fillRect(x - 6, y0, 12, len);
+    ctx.strokeStyle = "rgba(70,50,28,0.55)"; ctx.lineWidth = Math.max(0.5, 0.7 * px); ctx.beginPath();
+    for (let y = y0 + 2; y < y0 + len; y += 2.4) { ctx.moveTo(x - 6, y); ctx.lineTo(x + 6, y); }
+    ctx.stroke(); ctx.strokeRect(x - 6, y0, 12, len);
+  }
+  function dryingRack(ctx, g, x0, x1, y) {   // a pole with a row of silvery fish
+    ctx.strokeStyle = "#5a4326"; ctx.lineWidth = Math.max(0.6, 0.9 * g.px); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    ctx.fillStyle = "#cfd8d4"; ctx.beginPath();
+    for (let x = x0 + 1; x < x1 - 1; x += 2.2) { ctx.moveTo(x + 1, y + 1); ctx.ellipse(x, y + 1.1 + g.upV * 0.2, 0.9, 1.7, 0, 0, 6.2832); }
+    ctx.fill();
+  }
+  function wheelAt(ctx, g, x, y, r) {   // a mill wheel seen from above: a short dark block with a pale hub
+    ctx.fillStyle = "#5c3f26"; ctx.fillRect(x - 1.6, y - r, 3.2, 2 * r);
+    ctx.fillStyle = "#8a6238"; ctx.fillRect(x - 0.7, y - r, 1.4, 2 * r);
+  }
+  function pennant(ctx, g, fx, fy, h, col) {
+    ctx.strokeStyle = "#5a4326"; ctx.lineWidth = Math.max(0.7, 1 * g.px); ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + g.upU * h, fy + g.upV * h); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(fx + g.upU * h, fy + g.upV * h); ctx.lineTo(fx + g.upU * h * 0.8 + 3.6, fy + g.upV * h * 0.8); ctx.lineTo(fx + g.upU * h * 0.6, fy + g.upV * h * 0.6); ctx.closePath(); ctx.fill();
+  }
+  function tent(ctx, g, x, y) {
+    ctx.fillStyle = "rgba(55,40,20,0.25)"; ctx.fillRect(x + g.sunU * 1.5, y + g.sunV * 1.5, 5, 4);
+    ctx.fillStyle = "#efe6cc"; ctx.fillRect(x, y, 5, 2); ctx.fillStyle = "#cdbf9c"; ctx.fillRect(x, y + 2, 5, 2);
+    ctx.strokeStyle = "rgba(70,50,28,0.6)"; ctx.lineWidth = Math.max(0.4, 0.6 * g.px); ctx.strokeRect(x, y, 5, 4);
+  }
+  function starFort(ctx, g, cx, cy, R) {   // a five-point star fort: earth walls, ditch line, a flag in the middle
+    const pts = [];
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? R * 0.55 : R; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9]); }
+    const path = function (ox, oy) { ctx.beginPath(); pts.forEach(function (p, i) { if (i) ctx.lineTo(p[0] + ox, p[1] + oy); else ctx.moveTo(p[0] + ox, p[1] + oy); }); ctx.closePath(); };
+    ctx.fillStyle = "rgba(55,40,20,0.26)"; path(g.sunU * 2.5, g.sunV * 2.5); ctx.fill();
+    ctx.fillStyle = "#8a7248"; path(0, 0); ctx.fill();
+    ctx.fillStyle = "#b39a68"; path(g.upU * 1.8, g.upV * 1.8); ctx.fill(); ctx.strokeStyle = "#4a3523"; ctx.lineWidth = Math.max(0.7, 1 * g.px); ctx.stroke();
+    ctx.fillStyle = "#a6bf6c"; ctx.beginPath(); pts.forEach(function (p, i) { const x = cx + (p[0] - cx) * 0.55, y = cy + (p[1] - cy) * 0.55; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#3a3a3a"; [[0, -1], [0.95, -0.3], [-0.95, -0.3]].forEach(function (c) { ctx.beginPath(); ctx.arc(cx + c[0] * R * 0.85, cy + c[1] * R * 0.78, 1, 0, 6.2832); ctx.fill(); });
+    pennant(ctx, g, cx, cy, 12, "#b94a3a");
+  }
+  function fieldPatch(ctx, x, y, w, d, col, rowCol, px, horizontal) {
+    ctx.fillStyle = col; ctx.fillRect(x, y, w, d); rows(ctx, x, y, w, d, 3, rowCol, Math.max(0.8, 1.2 * px), horizontal);
+    ctx.strokeStyle = "rgba(95,70,40,0.5)"; ctx.lineWidth = Math.max(0.4, 0.6 * px); ctx.strokeRect(x, y, w, d);
+  }
+  function millAt(ctx, g, x, y, w, d, wheelSide) {   // stone mill with its wheel on the side facing the water
+    ctx.fillStyle = COLORS.river; ctx.fillRect(x + w / 2 - 2, wheelSide > 0 ? y + d - 1 : y - 7, 4, 8);
+    box(ctx, g, x, y, w, d, 5, "#c9b48a", "#7b5738");
+    wheelAt(ctx, g, x + w / 2, wheelSide > 0 ? y + d + 1 : y - 1, 2.4);
+  }
+
+  // Which tier (0 to 3) a count of raised levels has reached, using R.TIERS bands; and its name.
+  function tierInfo(sector, count) {
+    const T = typeof DolRules !== "undefined" && DolRules.TIERS && DolRules.TIERS[sector];
+    let i = 0;
+    if (T && T.length) {
+      for (let k = 0; k < T.length; k++) if (count >= T[k].levels[0]) i = k;
+      return { tier: i, name: T[i].name };
+    }
+    i = count <= 2 ? 0 : count <= 4 ? 1 : count === 5 ? 2 : 3;
+    return { tier: i, name: BUILT[sector].name };
+  }
+  Town.tierInfo = tierInfo;
+
   function drawBuilt(ctx, sp, upU, upV, sunU, sunV, detail, px) {
     const g = { upU: upU, upV: upV, sunU: sunU, sunV: sunV, px: px };
-    const W = sp.w / BUILT_SCALE, D = sp.d / BUILT_SCALE, hw = W / 2, hd = D / 2;
+    const W = sp.w / BUILT_SCALE, D = sp.d / BUILT_SCALE, hw = W / 2, hd = D / 2, t = sp.tier | 0;
     ctx.save();
     ctx.translate(sp.u, sp.v);
     ctx.scale(BUILT_SCALE, BUILT_SCALE);
     ctx.lineJoin = "round"; ctx.lineCap = "round";
-    const k = sp.kind;
+    const k = sp.kind, wheel = sp.wheel || 1;
     if (k === "shipyard") {
-      // A long shed on the land side, a wooden slipway running down into the water, and a ship's hull on the stocks.
-      ctx.fillStyle = "#cdb98a"; ctx.fillRect(-hw, -hd, W, D);               // trampled yard
-      const sx = 3;                                                                   // slipway centre line
-      ctx.fillStyle = "#b79f6a"; ctx.fillRect(sx - 6, -hd + 8, 12, D - 8 + 22);
-      ctx.strokeStyle = "rgba(70,50,28,0.55)"; ctx.lineWidth = Math.max(0.5, 0.7 * px); ctx.beginPath();
-      for (let y = -hd + 10; y < hd + 30; y += 2.4) { ctx.moveTo(sx - 6, y); ctx.lineTo(sx + 6, y); }
-      ctx.stroke(); ctx.strokeRect(sx - 6, -hd + 8, 12, D - 8 + 22);
-      box(ctx, g, -hw + 1, -hd + 1, 15, 9, 4, "#a8895a", "#7b5738");                  // the work shed
-      // the hull: pointed bow towards the water, ribs showing because it is not planked yet
-      ctx.save(); ctx.translate(sx, hd - 6); ctx.rotate(Math.PI / 2);
-      const L = 25, W = 8;
-      ctx.fillStyle = "rgba(55,40,20,0.28)"; ctx.beginPath(); ctx.ellipse(sunU * 2, sunV * 2, L / 2, W / 2, 0, 0, 6.2832); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.quadraticCurveTo(L * 0.18, W / 2, -L * 0.42, W * 0.42); ctx.lineTo(-L / 2, W * 0.28); ctx.lineTo(-L / 2, -W * 0.28); ctx.lineTo(-L * 0.42, -W * 0.42); ctx.quadraticCurveTo(L * 0.18, -W / 2, L / 2, 0); ctx.closePath();
-      ctx.fillStyle = "#a98657"; ctx.fill(); ctx.strokeStyle = "#5b3f27"; ctx.lineWidth = Math.max(0.7, 1 * px); ctx.stroke();
-      ctx.strokeStyle = "rgba(70,45,25,0.8)"; ctx.lineWidth = Math.max(0.4, 0.6 * px); ctx.beginPath();
-      for (let x = -L * 0.4; x < L * 0.42; x += 3.2) { const hh = W * 0.45 * Math.sqrt(Math.max(0, 1 - Math.pow(x / (L * 0.5), 2))); ctx.moveTo(x, -hh); ctx.lineTo(x, hh); }
-      ctx.stroke(); ctx.restore();
-      ctx.strokeStyle = "#5a4326"; ctx.lineWidth = Math.max(0.8, 1.2 * px); ctx.beginPath(); ctx.moveTo(-8, hd - 12); ctx.lineTo(-8 + upU * 9, hd - 12 + upV * 9); ctx.stroke(); // a derrick pole
-    } else if (k === "fishery") {
-      // fish-drying racks (poles with rows of silvery fish) and two small boats pulled up on the shore
-      ctx.fillStyle = "#d8cc9c"; ctx.fillRect(-hw, -hd, W, D);
-      box(ctx, g, -hw + 1, -hd + 1, 10, 7, 3, "#c9b48a", "#6c553b");
-      for (let r = 0; r < 3; r++) {
-        const y = -hd + 12 + r * 3.4;
-        ctx.strokeStyle = "#5a4326"; ctx.lineWidth = Math.max(0.6, 0.9 * px); ctx.beginPath(); ctx.moveTo(-hw + 12, y); ctx.lineTo(hw - 1, y); ctx.stroke();
-        ctx.fillStyle = "#cfd8d4"; ctx.beginPath();
-        for (let x = -hw + 13; x < hw - 2; x += 2.2) { ctx.moveTo(x + 1, y + 1); ctx.ellipse(x, y + 1.1 + upV * 0.2, 0.9, 1.7, 0, 0, 6.2832); }
-        ctx.fill();
+      // Water is toward +y. Tier 0: boatyard shed and a small hull. 1: slipway with a big hull. 2: two slipways and a long ropewalk.
+      ctx.fillStyle = "#cdb98a"; ctx.fillRect(-hw, -hd, W, D);
+      if (t === 0) {
+        box(ctx, g, -hw + 2, -hd + 2, 14, 9, 4, "#a8895a", "#7b5738");
+        hull(ctx, g, 4, hd - 14, 14, 5.5, false);
+        crate(ctx, g, hw - 9, -hd + 3, 4); barrel(ctx, g, hw - 7, -hd + 12, 1.7);
+      } else if (t === 1) {
+        slipway(ctx, 3, -hd + 8, D - 8 + 22, px);
+        box(ctx, g, -hw + 1, -hd + 1, 15, 9, 4, "#a8895a", "#7b5738");
+        hull(ctx, g, 3, hd - 8, 25, 8, false);
+        ctx.strokeStyle = "#5a4326"; ctx.lineWidth = Math.max(0.8, 1.2 * px); ctx.beginPath(); ctx.moveTo(-9, hd - 12); ctx.lineTo(-9 + upU * 9, hd - 12 + upV * 9); ctx.stroke();
+        crate(ctx, g, hw - 8, -hd + 3, 4);
+      } else {
+        const xs = [-hw * 0.38, hw * 0.12];
+        xs.forEach(function (x, i) { slipway(ctx, x, -hd + 14, D - 14 + 22, px); hull(ctx, g, x, hd - 8, i ? 25 : 22, 8, i === 0); });
+        box(ctx, g, -hw + 1, -hd + 1, 17, 9, 4, "#a8895a", "#7b5738");
+        ctx.fillStyle = "#c9b48a"; ctx.fillRect(hw * 0.35 - 3, -hd + 4, 6, D - 10);          // the ropewalk: a long thin shed
+        box(ctx, g, hw * 0.45, -hd + 2, 7, D - 16, 3, "#b49a6a", "#6c553b");
+        ctx.strokeStyle = "#7a6238"; ctx.lineWidth = Math.max(0.5, 0.8 * px); ctx.beginPath(); ctx.moveTo(hw * 0.45 + 3.5, -hd + 2); ctx.lineTo(hw * 0.45 + 3.5, hd - 12); ctx.stroke();
+        pennant(ctx, g, hw - 5, -hd + 4, 10, "#b94a3a");
       }
-      [[-hw + 5, hd - 3, 0.05], [hw - 8, hd - 2, -0.1]].forEach(function (b) {
-        ctx.save(); ctx.translate(b[0], b[1]); ctx.rotate(Math.PI / 2 + b[2]);
-        ctx.fillStyle = "#5b3f27"; ctx.beginPath(); ctx.ellipse(0, 0, 5.5, 2, 0, 0, 6.2832); ctx.fill();
-        ctx.fillStyle = "#a98657"; ctx.beginPath(); ctx.ellipse(0, 0, 4.4, 1.3, 0, 0, 6.2832); ctx.fill(); ctx.restore();
-      });
-    } else if (k === "tradinghouse") {
-      // a brick counting house with a big loading door, crates and barrels stacked beside it
-      ctx.fillStyle = "#d3c08f"; ctx.fillRect(-hw, -hd, W, D);
-      box(ctx, g, -hw + 1, -hd + 1, 20, 11, 5, "#b9553b", "#626d78");
-      ctx.fillStyle = "#4a3523"; ctx.fillRect(-hw + 7, -hd + 12, 5, 1.6);                // door on the front wall
-      crate(ctx, g, hw - 9, -hd + 2, 4); crate(ctx, g, hw - 9, -hd + 7.5, 4); crate(ctx, g, hw - 4.5, -hd + 5, 4);
-      barrel(ctx, g, hw - 12, hd - 3, 1.7); barrel(ctx, g, hw - 8, hd - 3.5, 1.7); barrel(ctx, g, hw - 4, hd - 3, 1.7);
-      crate(ctx, g, -hw + 1, hd - 6, 4); crate(ctx, g, -hw + 6, hd - 5, 3.4);
-      ctx.strokeStyle = "#5a4326"; ctx.lineWidth = Math.max(0.7, 1 * px); ctx.beginPath(); const fx = -hw + 18, fy = -hd + 2;   // a pole with a pennant
-      ctx.moveTo(fx, fy); ctx.lineTo(fx + upU * 9, fy + upV * 9); ctx.stroke();
-      ctx.fillStyle = "#b94a3a"; ctx.beginPath(); ctx.moveTo(fx + upU * 9, fy + upV * 9); ctx.lineTo(fx + upU * 7.2 + 3.6, fy + upV * 7.2); ctx.lineTo(fx + upU * 5.5, fy + upV * 5.5); ctx.closePath(); ctx.fill();
-    } else if (k === "gristmill") {
-      // a stone mill; its wheel hangs over a little channel of water, on the side that faces the river or sea
-      const sg = Wheel || 1;
-      ctx.fillStyle = COLORS.river; ctx.fillRect(-2, sg > 0 ? hd - 1 : -hd - 7, 4, 8);   // millrace
-      box(ctx, g, -hw + 2, -hd + 2, W - 4, D - 4, 5, "#c9b48a", "#7b5738");
-      ctx.fillStyle = "#5c3f26"; ctx.fillRect(-4, sg > 0 ? hd - 1 : -hd - 2, 8, 3);       // the wheel seen edge-on
-      ctx.fillStyle = "#e8e0c8"; ctx.beginPath(); ctx.arc(g.upU * 8 + 3, g.upV * 8 + 1, 1.2, 0, 6.2832); ctx.fill(); // little vent
-      crate(ctx, g, hw - 4, -hd + 2, 3);
-    } else if (k === "schoolhouse") {
-      // a whitewashed one-room school with a small bell cupola and a fenced yard
-      ctx.fillStyle = "#c4cf8a"; ctx.fillRect(-hw, -hd, W, D); fence(ctx, -hw, -hd, W, D, px);
-      box(ctx, g, -hw + 3, -hd + 2, 14, 8, 4, "#f0e8d2", "#8d3c2d");
-      const bx = -hw + 10, by = -hd + 6;
-      ctx.fillStyle = "#f3ecd8"; ctx.fillRect(bx - 1.3 + upU * 6, by - 1.3 + upV * 6, 2.6, 2.6);
-      ctx.fillStyle = "#6a7580"; ctx.fillRect(bx - 1.8 + upU * 7.6, by - 1.8 + upV * 7.6, 3.6, 1.8);
-      ctx.fillStyle = "#d6b24a"; ctx.fillRect(hw - 4, hd - 4, 1.6, 1.6);
-    } else if (k === "drillgreen") {
-      // an open green with a tall flagpole, a drill-master's hut and rows of posts where companies line up
-      ctx.fillStyle = "#a6bf6c"; ctx.fillRect(-hw, -hd, W, D);
-      ctx.strokeStyle = "rgba(235,230,190,0.9)"; ctx.lineWidth = Math.max(0.8, 1.2 * px); ctx.strokeRect(-hw + 1, -hd + 1, W - 2, D - 2);
-      ctx.fillStyle = "#6a4b2c"; ctx.beginPath();
-      for (let r = 0; r < 2; r++) for (let i = 0; i < 7; i++) { const x = -hw + 14 + i * 4.4, y = hd - 9 + r * 5; ctx.moveTo(x + 0.7, y); ctx.arc(x, y, 0.7, 0, 6.2832); }
-      ctx.fill();
-      box(ctx, g, hw - 12, -hd + 3, 9, 6, 3, "#d3bf93", "#7b5738");
-      const fx = -hw + 7, fy = -hd + 6;
-      ctx.strokeStyle = "#e9e1c8"; ctx.lineWidth = Math.max(0.8, 1.3 * px); ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + upU * 15, fy + upV * 15); ctx.stroke();
-      const tx = fx + upU * 15, ty = fy + upV * 15;
-      for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? "#f4efe0" : "#b94a3a"; ctx.fillRect(tx + 0.5 + i * 1.7, ty - 0.4 + i * 0.02 + (i % 2) * 0.01, 1.7, 3.2); }
-    } else if (k === "farm") {
-      // ploughed field in neat furrows with a fence and a red barn in one corner (no people)
-      ctx.fillStyle = "#cdb785"; ctx.fillRect(-hw, -hd, W, D);
-      rows(ctx, -hw + 2, -hd + 2, W - 4, D - 14, 3.2, "rgba(86,128,60,0.85)", Math.max(0.9, 1.4 * px), true);
-      rows(ctx, -hw + 2, hd - 11, W - 22, 9, 3.0, "rgba(120,92,50,0.5)", Math.max(0.6, 0.9 * px), true);
-      fence(ctx, -hw, -hd, W, D, px);
-      box(ctx, g, hw - 17, hd - 12, 14, 9, 4, "#b9553b", "#6c553b");
-    } else if (k === "plantation") {
-      // long rows of cash crops, a big house with a porch and a drying barn. (How the people who worked such land lived is told on its card, once the owner has reviewed that text.)
-      ctx.fillStyle = "#c9b27c"; ctx.fillRect(-hw, -hd, W, D);
-      rows(ctx, -hw + 2, -hd + 2, W - 4, D - 20, 3.4, "rgba(70,120,52,0.9)", Math.max(1, 1.6 * px), false);
-      ctx.fillStyle = "rgba(70,120,52,0.55)"; ctx.beginPath();
-      for (let x = -hw + 4; x < hw - 3; x += 3.4) for (let y = -hd + 4; y < hd - 18; y += 5.5) { ctx.moveTo(x + 1.1, y); ctx.arc(x, y, 1.1, 0, 6.2832); }
-      ctx.fill();
-      fence(ctx, -hw, -hd, W, D, px);
-      ctx.fillStyle = "#e6d9b4"; ctx.fillRect(-hw + 6, hd - 15, 24, 3); // porch floor
-      box(ctx, g, -hw + 8, hd - 15, 20, 11, 5, "#f0e8d2", "#7b5738");
-      box(ctx, g, hw - 22, hd - 14, 16, 9, 4, "#9b7b52", "#6c553b");
-    } else if (k === "logyard") {
-      // stacks of cut logs (round ends seen from above), a saw frame and a few stumps
-      ctx.fillStyle = "#cdbd8a"; ctx.fillRect(-hw, -hd, W, D);
-      for (let r = 0; r < 3; r++) {
-        const y = -hd + 5 + r * 6.5;
-        for (let i = 0; i < 4; i++) {
-          const x = -hw + 5 + i * 3.4;
-          for (let n = 0; n < 3; n++) { ctx.fillStyle = "#8a6238"; ctx.beginPath(); ctx.arc(x + upU * n * 1.5, y + upV * n * 1.5, 1.7, 0, 6.2832); ctx.fill(); ctx.strokeStyle = "#4a3320"; ctx.lineWidth = Math.max(0.3, 0.5 * px); ctx.stroke(); ctx.fillStyle = "#d9b27a"; ctx.beginPath(); ctx.arc(x + upU * n * 1.5, y + upV * n * 1.5, 0.8, 0, 6.2832); ctx.fill(); }
+    } else if (k === "fishery") {
+      // Water toward +y. Boats and racks; tier 2 adds salt pans and a market hall.
+      ctx.fillStyle = "#d8cc9c"; ctx.fillRect(-hw, -hd, W, D);
+      if (t === 0) {
+        box(ctx, g, -hw + 1, -hd + 1, 9, 6, 3, "#c9b48a", "#6c553b");
+        dryingRack(ctx, g, -hw + 12, hw - 2, -hd + 4);
+        boat(ctx, g, -hw + 7, hd - 4, 9, Math.PI / 2 + 0.05, false); boat(ctx, g, 2, hd - 4, 9, Math.PI / 2 - 0.1, false); boat(ctx, g, hw - 8, hd - 5, 8, Math.PI / 2 + 0.1, false);
+      } else {
+        const hallW = t >= 2 ? 15 : 0;
+        box(ctx, g, -hw + 1, -hd + 1, 10, 7, 3, "#c9b48a", "#6c553b");
+        for (let r = 0; r < 4; r++) dryingRack(ctx, g, -hw + 12, hw - 1 - hallW, -hd + 3 + r * 3.6);
+        for (let i = 0; i < 5; i++) boat(ctx, g, -hw + 6 + i * ((W - 12) / 4), hd - 4 - (i % 2) * 1.5, 9, Math.PI / 2 + (i % 3 - 1) * 0.08, i % 2 === 0);
+        if (t >= 2) {
+          for (let i = 0; i < 4; i++) {   // salt pans: shallow white-crusted squares
+            const px0 = -hw + 3 + i * 6.2;
+            ctx.fillStyle = "#9fc1c4"; ctx.fillRect(px0, -hd + 18, 5, 6); ctx.fillStyle = "#f4f2ea"; ctx.fillRect(px0 + 0.8, -hd + 18.8, 3.4, 4.4);
+          }
+          box(ctx, g, hw - 15, -hd + 2, 14, 10, 5, "#d8c8a0", "#8d3c2d");        // the fish market hall
+          ctx.fillStyle = "#4a3523"; ctx.fillRect(hw - 11, -hd + 12, 6, 1.5);
+          barrel(ctx, g, hw - 14, -hd + 16, 1.5); barrel(ctx, g, hw - 10, -hd + 16.5, 1.5);
         }
       }
-      box(ctx, g, hw - 14, -hd + 3, 11, 7, 3, "#a8895a", "#7b5738");
-      ctx.strokeStyle = "#5a4326"; ctx.lineWidth = Math.max(0.8, 1.2 * px); ctx.beginPath(); ctx.moveTo(hw - 14, hd - 5); ctx.lineTo(hw - 4, hd - 5); ctx.moveTo(hw - 12, hd - 3); ctx.lineTo(hw - 6, hd - 7); ctx.stroke();
-      ctx.fillStyle = "#c79a5e"; ctx.beginPath(); [[-hw + 6, hd - 4], [-hw + 12, hd - 5], [-hw + 19, hd - 3.5]].forEach(function (p) { ctx.moveTo(p[0] + 1.5, p[1]); ctx.arc(p[0], p[1], 1.5, 0, 6.2832); }); ctx.fill();
+    } else if (k === "tradinghouse") {
+      // Water toward +y. Tier 0: a store. 1: warehouse with crates. 2: merchant house and a ship at the wharf.
+      ctx.fillStyle = "#d3c08f"; ctx.fillRect(-hw, -hd, W, D);
+      if (t === 0) {
+        box(ctx, g, -hw + 3, -hd + 3, 14, 9, 4, "#b9553b", "#626d78");
+        ctx.fillStyle = "#4a3523"; ctx.fillRect(-hw + 8, -hd + 12, 4, 1.4);
+        crate(ctx, g, hw - 10, -hd + 4, 3.6); barrel(ctx, g, hw - 8, -hd + 12, 1.6);
+      } else if (t === 1) {
+        box(ctx, g, -hw + 1, -hd + 1, 20, 11, 5, "#b9553b", "#626d78");
+        ctx.fillStyle = "#4a3523"; ctx.fillRect(-hw + 7, -hd + 12, 5, 1.6);
+        crate(ctx, g, hw - 9, -hd + 2, 4); crate(ctx, g, hw - 9, -hd + 7.5, 4); crate(ctx, g, hw - 4.5, -hd + 5, 4);
+        barrel(ctx, g, hw - 12, hd - 3, 1.7); barrel(ctx, g, hw - 8, hd - 3.5, 1.7); barrel(ctx, g, hw - 4, hd - 3, 1.7);
+        crate(ctx, g, -hw + 1, hd - 6, 4); crate(ctx, g, -hw + 6, hd - 5, 3.4);
+        pennant(ctx, g, -hw + 18, -hd + 2, 9, "#b94a3a");
+      } else {
+        box(ctx, g, -hw + 1, -hd + 1, 22, 12, 6, "#b9553b", "#626d78");               // the merchant house
+        box(ctx, g, -hw + 25, -hd + 3, 11, 9, 4, "#a8895a", "#7b5738");               // a warehouse beside it
+        ctx.fillStyle = "#4a3523"; ctx.fillRect(-hw + 8, -hd + 13, 5, 1.6);
+        ctx.fillStyle = "#b79f6a"; ctx.fillRect(hw - 14, hd - 12, 6, 14);              // the wharf
+        crate(ctx, g, hw - 13, hd - 10, 3.4); barrel(ctx, g, hw - 11, hd - 4, 1.5);
+        ctx.save(); ctx.translate(hw - 5, hd - 2); ctx.rotate(Math.PI / 2);          // the ship alongside
+        ctx.fillStyle = "rgba(40,50,50,0.25)"; ctx.beginPath(); ctx.ellipse(g.sunU * 1.5, g.sunV * 1.5, 11, 3.6, 0, 0, 6.2832); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(11, 0); ctx.quadraticCurveTo(4, 4, -9, 3.4); ctx.lineTo(-11, 2); ctx.lineTo(-11, -2); ctx.lineTo(-9, -3.4); ctx.quadraticCurveTo(4, -4, 11, 0); ctx.closePath();
+        ctx.fillStyle = "#6a4a2c"; ctx.fill(); ctx.strokeStyle = "#3d2a18"; ctx.lineWidth = Math.max(0.6, 0.9 * px); ctx.stroke();
+        ctx.fillStyle = "#f1ead6"; [-5, 1, 6].forEach(function (mx) { ctx.fillRect(mx - 0.8, -2.8, 1.6, 5.6); });
+        ctx.restore();
+        pennant(ctx, g, -hw + 20, -hd + 2, 10, "#b94a3a");
+      }
+    } else if (k === "gristmill") {
+      ctx.fillStyle = "#cdbf94"; ctx.fillRect(-hw, -hd, W, D);
+      if (t === 0) {
+        millAt(ctx, g, -hw + 3, -hd + 3, W - 6, D - 8, wheel);
+        crate(ctx, g, hw - 5, -hd + 3, 3);
+      } else {
+        const w2 = (W - 8) / 2;
+        millAt(ctx, g, -hw + 2, -hd + 3, w2, D - 8, wheel);
+        millAt(ctx, g, hw - 2 - w2, -hd + 3, w2, D - 8, wheel);
+        barrel(ctx, g, 0, hd - 2, 1.5); crate(ctx, g, -3, -hd + 1, 3);
+      }
+    } else if (k === "schoolhouse") {
+      ctx.fillStyle = "#c4cf8a"; ctx.fillRect(-hw, -hd, W, D);
+      const bell = function (bx, by, h) {
+        ctx.fillStyle = "#f3ecd8"; ctx.fillRect(bx - 1.3 + upU * h, by - 1.3 + upV * h, 2.6, 2.6);
+        ctx.fillStyle = "#6a7580"; ctx.fillRect(bx - 1.8 + upU * (h + 1.6), by - 1.8 + upV * (h + 1.6), 3.6, 1.8);
+      };
+      if (t === 0) {
+        fence(ctx, -hw, -hd, W, D, px);
+        box(ctx, g, -hw + 3, -hd + 3, 10, 7, 3, "#f0e8d2", "#8d3c2d");
+      } else if (t === 1) {
+        fence(ctx, -hw, -hd, W, D, px);
+        box(ctx, g, -hw + 3, -hd + 2, 14, 8, 4, "#f0e8d2", "#8d3c2d");
+        bell(-hw + 10, -hd + 6, 6);
+        ctx.fillStyle = "#d6b24a"; ctx.fillRect(hw - 4, hd - 4, 1.6, 1.6);
+      } else if (t === 2) {
+        box(ctx, g, -hw + 2, -hd + 2, 22, 10, 5, "#d8b090", "#626d78");
+        box(ctx, g, -hw + 25, -hd + 3, 5, 8, 4, "#d8b090", "#626d78");
+        bell(-hw + 13, -hd + 7, 7);
+        fence(ctx, -hw, -hd, W, D, px);
+      } else {
+        box(ctx, g, -hw + 2, -hd + 2, 26, 11, 6, "#b9553b", "#626d78");               // a brick college hall
+        box(ctx, g, -hw + 4, -hd + 14, 11, 6, 4, "#b9553b", "#626d78");
+        box(ctx, g, hw - 15, -hd + 14, 11, 6, 4, "#b9553b", "#626d78");
+        const cx = -hw + 15, cy = -hd + 7.5;                                         // cupola with a dome
+        ctx.fillStyle = "#f3ecd8"; ctx.fillRect(cx - 2.2 + upU * 7, cy - 2.2 + upV * 7, 4.4, 4.4);
+        ctx.fillStyle = "#e9e1c8"; ctx.beginPath(); ctx.arc(cx + upU * 11, cy + upV * 11, 3.2, 0, 6.2832); ctx.fill(); ctx.strokeStyle = "#6a7580"; ctx.lineWidth = Math.max(0.5, 0.8 * px); ctx.stroke();
+        ctx.fillStyle = "#d6b24a"; ctx.beginPath(); ctx.arc(cx + upU * 14, cy + upV * 14, 0.9, 0, 6.2832); ctx.fill();
+      }
+    } else if (k === "drillgreen") {
+      ctx.fillStyle = "#a6bf6c"; ctx.fillRect(-hw, -hd, W, D);
+      if (t <= 1) {
+        ctx.strokeStyle = "rgba(235,230,190,0.9)"; ctx.lineWidth = Math.max(0.8, 1.2 * px); ctx.strokeRect(-hw + 1, -hd + 1, W - 2, D - 2);
+        if (t === 0) {
+          ctx.fillStyle = "#6a4b2c"; ctx.beginPath();
+          for (let r = 0; r < 2; r++) for (let i = 0; i < 6; i++) { const x = -hw + 14 + i * 4.4, y = hd - 8 + r * 4.5; ctx.moveTo(x + 0.7, y); ctx.arc(x, y, 0.7, 0, 6.2832); }
+          ctx.fill();
+          pennant(ctx, g, -hw + 7, -hd + 6, 15, "#b94a3a");
+        } else {
+          box(ctx, g, -hw + 3, -hd + 3, 18, 9, 4, "#d3bf93", "#7b5738");                // the drill hall
+          box(ctx, g, hw - 11, -hd + 4, 7, 7, 3, "#8a8f94", "#5e656c");                // powder magazine: stone, small
+          ctx.fillStyle = "#6a4b2c"; ctx.beginPath();
+          for (let i = 0; i < 6; i++) { const x = -hw + 8 + i * 4.4, y = hd - 6; ctx.moveTo(x + 0.7, y); ctx.arc(x, y, 0.7, 0, 6.2832); }
+          ctx.fill();
+          pennant(ctx, g, hw - 20, -hd + 14, 13, "#b94a3a");
+        }
+      } else {
+        ctx.fillStyle = "#b4c880"; ctx.fillRect(-hw, -hd, W, D);
+        starFort(ctx, g, t === 3 ? -hw * 0.3 : 0, 0, Math.min(hd, hw) * (t === 3 ? 0.75 : 0.85));
+        if (t === 3) for (let r = 0; r < 3; r++) for (let i = 0; i < 2; i++) tent(ctx, g, hw - 14 + i * 7, -hd + 5 + r * 8);   // minutemen tents
+      }
+    } else if (k === "farm") {
+      ctx.fillStyle = "#cdb785"; ctx.fillRect(-hw, -hd, W, D);
+      if (t === 0) {
+        fieldPatch(ctx, -hw + 2, -hd + 2, W * 0.44, D - 4, "#c6b27c", "rgba(86,128,60,0.85)", px, true);
+        fieldPatch(ctx, -hw + W * 0.5, -hd + 2, W * 0.46, D * 0.5, "#d2bd86", "rgba(120,92,50,0.55)", px, false);
+        box(ctx, g, hw - 14, hd - 12, 11, 8, 3, "#e0d2ae", "#7b5738");
+      } else if (t === 1) {
+        rows(ctx, -hw + 2, -hd + 2, W - 4, D - 14, 3.2, "rgba(86,128,60,0.85)", Math.max(0.9, 1.4 * px), true);
+        rows(ctx, -hw + 2, hd - 11, W - 22, 9, 3.0, "rgba(120,92,50,0.5)", Math.max(0.6, 0.9 * px), true);
+        fence(ctx, -hw, -hd, W, D, px);
+        box(ctx, g, hw - 17, hd - 12, 14, 9, 4, "#b9553b", "#6c553b");
+      } else {
+        fieldPatch(ctx, -hw + 2, -hd + 2, W * 0.55, D * 0.55, "#e3cf8a", "rgba(214,176,70,0.9)", px, false);   // golden wheat
+        fieldPatch(ctx, -hw + 2, -hd + D * 0.55 + 3, W * 0.55, D * 0.45 - 5, "#e3cf8a", "rgba(214,176,70,0.9)", px, true);
+        fieldPatch(ctx, -hw + W * 0.6, -hd + 2, W * 0.38, D * 0.4, "#d8c27c", "rgba(214,176,70,0.85)", px, true);
+        fence(ctx, -hw, -hd, W, D, px);
+        box(ctx, g, hw - 14, hd - 22, 12, 8, 4, "#b9553b", "#6c553b");                  // barn
+        millAt(ctx, g, hw - 16, hd - 11, 12, 8, 1);                                      // the farm's grist mill
+      }
+    } else if (k === "plantation") {
+      ctx.fillStyle = "#c9b27c"; ctx.fillRect(-hw, -hd, W, D);
+      const fieldD = t === 0 ? D - 4 : D - 20;
+      rows(ctx, -hw + 2, -hd + 2, W - 4, fieldD, 3.4, "rgba(70,120,52,0.9)", Math.max(1, 1.6 * px), false);
+      ctx.fillStyle = "rgba(70,120,52,0.55)"; ctx.beginPath();
+      for (let x = -hw + 4; x < hw - 3; x += 3.4) for (let y = -hd + 4; y < -hd + fieldD; y += 5.5) { ctx.moveTo(x + 1.1, y); ctx.arc(x, y, 1.1, 0, 6.2832); }
+      ctx.fill();
+      fence(ctx, -hw, -hd, W, D, px);
+      if (t >= 1) {
+        ctx.fillStyle = "#e6d9b4"; ctx.fillRect(-hw + 6, hd - 15, 26, 3);
+        box(ctx, g, -hw + 8, hd - 15, 22, 11, 5, "#f0e8d2", "#7b5738");
+        box(ctx, g, hw - 30, hd - 14, 12, 9, 4, "#9b7b52", "#6c553b");                  // drying barns
+        box(ctx, g, hw - 16, hd - 14, 12, 9, 4, "#9b7b52", "#6c553b");
+      }
+    } else if (k === "logyard") {
+      ctx.fillStyle = "#cdbd8a"; ctx.fillRect(-hw, -hd, W, D);
+      if (t === 0) {
+        for (let r = 0; r < 2; r++) for (let i = 0; i < 3; i++) {
+          const x = -hw + 5 + i * 3.6, y = -hd + 5 + r * 6.5;
+          for (let n = 0; n < 3; n++) { ctx.fillStyle = "#8a6238"; ctx.beginPath(); ctx.arc(x + upU * n * 1.5, y + upV * n * 1.5, 1.7, 0, 6.2832); ctx.fill(); ctx.strokeStyle = "#4a3320"; ctx.lineWidth = Math.max(0.3, 0.5 * px); ctx.stroke(); ctx.fillStyle = "#d9b27a"; ctx.beginPath(); ctx.arc(x + upU * n * 1.5, y + upV * n * 1.5, 0.8, 0, 6.2832); ctx.fill(); }
+        }
+        box(ctx, g, hw - 13, -hd + 3, 10, 7, 3, "#a8895a", "#7b5738");                   // the camp hut
+        ctx.fillStyle = "#c79a5e"; ctx.beginPath(); [[-hw + 6, hd - 4], [-hw + 12, hd - 5], [-hw + 19, hd - 3.5]].forEach(function (p) { ctx.moveTo(p[0] + 1.5, p[1]); ctx.arc(p[0], p[1], 1.5, 0, 6.2832); }); ctx.fill();
+      } else {
+        const sg = wheel;
+        ctx.fillStyle = COLORS.river; ctx.fillRect(hw - 16, sg > 0 ? hd - 6 : -hd - 2, 5, 9);   // the mill leat
+        box(ctx, g, -hw + 2, -hd + 3, W * 0.55, 10, 5, "#a8895a", "#7b5738");                    // the sawmill shed
+        wheelAt(ctx, g, -hw + 2 + W * 0.55, -hd + 8, 4);                                          // its water wheel
+        for (let r = 0; r < 2; r++) for (let i = 0; i < 4; i++) {                                // log stacks and sawn boards
+          const x = -hw + 5 + i * 3.6, y = hd - 6 - r * 5;
+          ctx.fillStyle = "#8a6238"; ctx.beginPath(); ctx.arc(x + upU * 1.5, y + upV * 1.5, 1.7, 0, 6.2832); ctx.fill(); ctx.fillStyle = "#d9b27a"; ctx.beginPath(); ctx.arc(x + upU * 1.5, y + upV * 1.5, 0.8, 0, 6.2832); ctx.fill();
+        }
+        ctx.fillStyle = "#d9c08c"; ctx.fillRect(hw - 14, hd - 12, 10, 4); ctx.fillStyle = "#c2a56e"; ctx.fillRect(hw - 14, hd - 7, 10, 4);
+      }
     }
     ctx.restore();
   }
