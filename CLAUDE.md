@@ -43,8 +43,10 @@ owner asks. Hidden Chrome only: `~/Documents/Enterprise/data/tools/headless-chro
 
 ## Git
 - Commit finished work to `main` locally with a clear message.
-- **Pushing `main` publishes the live site:** push only when the owner says so, after `tools/stamp-versions.sh` and
-  `tools/check.sh`, and a code review for bigger changes; then check the live site. Never force-push.
+- **Pushing `main` publishes the live site**, and the owner tests from the live site: push each finished piece of
+  work without asking (standing yes, 2026-12-27), after `tools/stamp-versions.sh` and `tools/check.sh` pass; run a
+  code review for bigger changes (right after the push is fine); then check the live site. Never force-push, and
+  never push half-built or failing work.
 
 ## Security hard rules (no session waives these)
 - No secret values in any file, command, log, commit or reply.
