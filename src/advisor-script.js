@@ -26,19 +26,26 @@ var DolAdvisorScript = (function () {
     var n = document.querySelector(sel);
     return !!n && !n.hidden && n.offsetWidth > 0 && n.offsetHeight > 0;
   }
+  function noGoalCard() { return typeof document !== "undefined" && !onScreen('.dolcard[data-kind="goal"]'); }
   function noNewsCard() { return typeof document !== "undefined" && !onScreen('[data-tut="news-card"]'); }
   function noChangedCard() { return typeof document !== "undefined" && !onScreen('[data-tut="changed-card"]'); }
 
   var steps = [
     // ---------------------------------------------------------------- 1763: the first year, thing by thing
     { id: "welcome", year: 1763, target: null, wait: "next",
-      say: function (a) { return "Welcome, young leader! I am " + a.name + ". You lead Virginia's Assembly now, and I will be at your elbow. Here is how it goes: every colony decides at once each year, then the year plays out for all of them together. Shall we begin?"; } },
+      say: function (a) { return "Welcome, young leader! I am " + a.name + ". Your goal: make Virginia the colony history remembers best. In 1776 all thirteen colonies are ranked 1 to 13. You also help decide whether America declares independence, and that changes what counts most."; } },
+
+    { id: "goal", year: 1763, target: { tut: "card" }, wait: "goal:close", skipIf: noGoalCard,
+      say: "Read this card: it is what you are playing for. Close it when you are ready." },
 
     { id: "news", year: 1763, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
       say: "Each year starts with the news. Read it: it tells you what Britain wants this year. Close the card when you are ready." },
 
     { id: "coin", year: 1763, target: { tut: "coin" }, wait: "next",
       say: "This is your Coin, the money of your colony. Orders cost Coin, so spend it wisely. Next to it you can see the year. We start in 1763, and the road to independence is long." },
+
+    { id: "standings", year: 1763, target: { tut: "standings" }, wait: "next",
+      say: "This badge shows your place among the thirteen colonies if the game ended today. Click it any time to see everyone's score." },
 
     { id: "colony", year: 1763, target: null, wait: "next",
       say: "And here is Virginia, all of it! Look at the little badges on the towns. Each badge shows something that town can do for you this year: a ship, a sheaf of wheat, a book. Not every town can do everything." },
@@ -125,16 +132,16 @@ var DolAdvisorScript = (function () {
   // Each is a nudge for the year's big event or a plain strategy hint. Dates marked "verify" are from memory and wait for the
   // history check before the owner relies on them.
   var tips = {
-    1766: "A new year. Tempers are still warm after the Stamp Act. Look at the Forecast in your Letters to see where the colonies stand.", // verify: Stamp Act repealed in 1766
+    1766: "A new year. Tempers are still warm after the Stamp Act. Look at the Forecast in your Letters, and check your standing badge to see how Virginia ranks.", // verify: Stamp Act repealed in 1766
     1767: "More taxes may be coming from London. Keep some Coin in your chest, because surprises cost money.", // verify: Townshend duties 1767
     1768: "Remember your Council. A person you invited last year is working for you now. Have you invited anyone new?",
-    1769: "Hint: a few good orders beat many scattered ones. Build where a town is strong already.",
+    1769: "Hint: a few good orders beat many scattered ones. Build where a town is strong already. Then click your standing badge to see if it helped.",
     1770: "Trouble is stirring in the cities. A calm colony grows faster, so watch your laws.", // verify: Boston Massacre 1770
     1771: "A quiet year can be a good year to build. Try a school or a mill.",
     1772: "Check your Letters. Britain's mood tells you how far you can push.",
     1773: "Tea is the talk of the ports. Look at the news card carefully this year.", // verify: Tea Act 1773
     1774: "The colonies are drawing together. Look at the Forecast, because friends matter now.", // verify: First Continental Congress 1774
-    1775: "This is the last year before the great choice. Spend your Coin and your orders on what matters most."
+    1775: "This is the last year before the great choice. Check your standing, then spend your Coin and your orders on what matters most."
   };
   var tipYears = Object.keys(tips).map(Number).sort();
   tipYears.forEach(function (y) {

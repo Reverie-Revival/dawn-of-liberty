@@ -224,6 +224,7 @@ var DolPlay = (function () {
     var e = eng(mapColonyId);
     if (!e) throw new Error("DolPlay: unknown colony " + mapColonyId);
     if (seed === undefined || seed === null) seed = (Date.now() % 2147483647) + 1;
+    stCache = null;
     G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null,
       built: {}, council: [], last: null };
     G.council = startingCouncil();
@@ -250,6 +251,7 @@ var DolPlay = (function () {
     if (!s || !s.snap || !s.player) return false;
     var state;
     try { state = sim().restore(s.snap); eng(s.player); } catch (err) { return false; }
+    stCache = null;
     G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
       built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null };
     G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
@@ -437,11 +439,43 @@ var DolPlay = (function () {
   function lastResult() { need(); return G.last ? copy(G.last) : null; }
 
   // ---------------------------------------------------------------------------------------------------------
+  // STANDINGS: "if the game ended today" (goal-and-standings spec). Read-only: finalScores runs on a COPY of the
+  // state (it calls finalVote(null) itself when there is no result), so the real game, and every later result, are untouched.
+  // ---------------------------------------------------------------------------------------------------------
+  var stCache = null;      // { key, value }: one answer per year per game, because the screens ask often
+  function standings() {
+    need();
+    var key = G.player + "|" + G.state.year + "|" + (G.final ? "f" : "");
+    if (stCache && stCache.key === key) return copy(stCache.value);
+    var fs = sim().finalScores(copy(G.state)), mine = null, leader = null;
+    var rows = fs.scores.map(function (r) {
+      var row = { rank: r.rank, id: mapId(r.id), name: r.name, total: r.total, wealth: r.wealth, people: r.people, service: r.service,
+        influence: r.influence, mission: r.mission, you: r.id === G.eid };
+      if (row.you) mine = { wealth: r.wealth, people: r.people, service: r.service, influence: r.influence, mission: r.mission, total: r.total, rank: r.rank };
+      if (r.rank === 1) leader = { id: row.id, name: row.name };
+      return row;
+    });
+    var E = rules().ENDINGS[fs.ending];
+    var value = { ending: fs.ending, endingName: fs.endingName, mult: copy(E.mult), rank: mine.rank, of: rows.length, leader: leader, rows: rows,
+      mine: { wealth: mine.wealth, people: mine.people, service: mine.service, influence: mine.influence, mission: mine.mission, total: mine.total } };
+    stCache = { key: key, value: value };
+    return copy(value);
+  }
+
+  // Your secret Mission: its text and how many steps are done of how many are needed.
+  function mission() {
+    need();
+    var m = sim().legalOrders(G.state, G.eid).mission;
+    return m ? { text: m.text, done: m.steps, needed: m.stepsNeeded } : null;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
   // RESOLVING A YEAR
   // ---------------------------------------------------------------------------------------------------------
   function done() {
     need();
     if (isOver()) return { ok: false, errors: ["the game is over: time for the vote"] };
+    var rankBefore = standings().rank;
     var mine = engineOrders(G.draft), v = sim().validateOrders(G.state, G.eid, mine);
     if (!v.ok) return { ok: false, errors: v.errors };     // nothing changes: the year does not advance
     var S = G.state, ids = sim().ids, played = S.year;
@@ -475,7 +509,9 @@ var DolPlay = (function () {
     stepTowns(builtNow);
     var after = { coin: G.state.c[ids.indexOf(G.eid)].coin, people: colonyPeople(G.state, G.eid) };
     var towns = townsOfColony(G.eid).map(function (t) { return { id: t.id, name: t.name, before: townsBefore[t.id], after: G.towns[t.id] }; });
-    var result = { ok: true, year: played, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver(),
+    stCache = null;
+    var st = standings();
+    var result = { ok: true, year: played, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver(),
       built: builtList, joined: joined };
     G.last = copy(result);      // kept in the save, so a reload can still show "What happened"
     persist();
@@ -553,6 +589,6 @@ var DolPlay = (function () {
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
-    townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult
+    townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
   };
 })();

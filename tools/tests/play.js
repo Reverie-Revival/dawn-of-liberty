@@ -547,5 +547,35 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(P.done().ok, "play on after an old save");
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// 20. Standings are read-only and well formed.
+// Fails if standings() changes the game (a different save or different later results), has the wrong shape, or
+// done() forgets rankBefore / rankAfter / leader.
+{
+  function runGame(peek) {
+    P.start("virginia", 9);
+    const snaps = [];
+    for (let y = 1763; y <= 1775; y++) {
+      if (peek) {
+        const st = P.standings(), saveBefore = savedRecord().snap;
+        P.standings(); P.mission();
+        check(savedRecord().snap === saveBefore, "standings() changed the save in " + y);
+        check(st.rows.length === 13 && st.of === 13, "standings should have 13 rows");
+        check(st.rows.every((r, i) => r.rank === i + 1), "standings ranks should run 1 to 13");
+        check(st.rows.filter((r) => r.you).length === 1 && st.rows.filter((r) => r.you)[0].rank === st.rank, "exactly one row should be you, at your rank");
+        check(st.leader.id === st.rows[0].id && MAP_IDS.indexOf(st.rows[0].id) >= 0 && st.rows[0].id !== undefined, "leader should be row 1 with a map id");
+        check(typeof st.endingName === "string" && st.mult && typeof st.mult.service === "number" && typeof st.mine.total === "number", "standings missing ending or mine");
+        const ms = P.mission(); check(ms && ms.text && ms.needed > 0 && ms.done >= 0, "mission() should give text and steps");
+      }
+      const r = playYear();
+      check(r.ok && typeof r.rankBefore === "number" && typeof r.rankAfter === "number" && r.leader && r.leader.name, "done() should carry rankBefore, rankAfter and leader");
+      snaps.push(savedRecord().snap);
+    }
+    snaps.push(JSON.stringify(P.vote("yes").scores));
+    return snaps.join("|");
+  }
+  check(runGame(false) === runGame(true), "calling standings() every year changed the game");
+}
+
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }
 print("Dawn of Liberty play: ok");

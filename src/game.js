@@ -53,6 +53,7 @@
     pops: {},              // town id -> people living there now (starts from data.js; DolPlay.allTownPeople() replaces it each year)
     level: 1,
     sweeping: false,       // true while the end-of-year sweep runs
+    goalFirst: false,      // true from a new game until its goal card closes (the news waits behind it)
     newsOpen: false,       // true while the news card for a year is showing
   };
   T13.TOWNS.forEach(function (t) { state.pops[t.id] = t.pop; });
@@ -337,6 +338,8 @@
   // Tell the advisor and everyone else the game began (the advisor was started in boot, so it hears this), then show the news.
   function announceStart(opts, withNews) {
     bus("game:start", { colony: state.player, loaded: !!opts.load });
+    // A brand-new game opens with the goal card; the 1763 news follows when it closes (see the goal:close listener in boot).
+    if (withNews && !opts.load && !opts.instant && have("DolCards")) { state.goalFirst = true; bus("year:start", { year: DolPlay.year() }); if (!DolCards.open({ kind: "goal", id: "goal" })) { state.goalFirst = false; showNews(DolPlay.year()); } return; }
     if (withNews) showNews(DolPlay.year()); else bus("year:start", { year: DolPlay.year() });
   }
 
@@ -648,6 +651,9 @@
       onPerson: function (id) { openPerson(id); },
       onEmptySlot: function () { if (map.level() !== 2) goLevel(2); if (have("DolMarkers")) DolMarkers.pulse(); },
     });
+    // The goal card is shown once, before the first news. When it closes, the 1763 news follows. The flag is cleared first so a
+    // card that replaces the goal card (the news itself) cannot start this twice.
+    DolBus.on("goal:close", function () { if (!state.goalFirst) return; state.goalFirst = false; showNews(DolPlay.year()); });
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
     DolBus.on("card:open", function (d) { if (d.kind === "news") markNewsCard(); else { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); } });

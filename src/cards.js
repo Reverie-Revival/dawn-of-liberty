@@ -243,6 +243,109 @@ var DolCards = (function () {
     return card;
   }
 
+
+  // ---- 4b. The goal and the standings (spec: docs/decisions/2026-12-27-goal-and-standings.md) -------------------------
+  // The four endings in plain words: what makes each happen (design doc section 10.2). The "what counts extra" part is NOT
+  // typed here: it is worked out from the engine's own numbers (DolRules.ENDINGS), so the card can never disagree with the scoring.
+  const ENDING_ORDER = ["declaration", "divided", "olive", "peace"];
+  const ENDING_HOW = {
+    declaration: "9 or more colonies vote yes, and the colonies are united and strong.",
+    divided: "Independence passes, but narrowly or while the colonies are weak.",
+    olive: "The vote fails, but Parliament backs down.",
+    peace: "The vote fails, and Britain is far stronger."
+  };
+  const PART_NAMES = { wealth: "Wealth", people: "People", service: "Service", influence: "Influence", mission: "Mission" };
+  // One plain tip per part of your Legacy.
+  const PART_TIPS = {
+    wealth: "Build farms, mills and trade, and keep your Coin growing.",
+    people: "Grow your towns, and open schools.",
+    service: "Give to the common cause or join a boycott.",
+    influence: "Keep Britain's goodwill, invite people to your Council and open schools.",
+    mission: "Spend your Mission slot each year on your secret errand."
+  };
+  function rulesNow() { return typeof DolRules !== "undefined" ? DolRules : null; }
+  // "Service and Influence count extra" / "Service counts less", read from an ending's multipliers.
+  function joinWords(list) { return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]; }
+  function countsText(E) {
+    const more = [], less = [];
+    Object.keys(PART_NAMES).forEach(function (k) { const m = E.mult[k]; if (m > 1) more.push(PART_NAMES[k]); else if (m < 1) less.push(PART_NAMES[k]); });
+    if (E.favor) more.push("the King's Favor");
+    if (E.defenseBonus) more.push("Defense");
+    const out = [];
+    if (more.length) out.push(joinWords(more) + (more.length > 1 ? " count" : " counts") + " extra");
+    if (less.length) out.push(joinWords(less) + (less.length > 1 ? " count" : " counts") + " less");
+    return out.length ? out.join("; ") : "Everything counts the same";
+  }
+  function ordinal(n) { const v = n % 100, s = ["th", "st", "nd", "rd"]; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+  function podiumPicture() {
+    const p = newPicture(), c = p.c;
+    sky(c, "#d9c999", "#f3e6c4");
+    rect(c, 112, 62, 76, 70, "#c9a24b", INK); rect(c, 36, 84, 76, 48, "#bfae8a", INK); rect(c, 188, 98, 76, 34, "#b0855a", INK);
+    c.fillStyle = INK; c.font = "bold 28px Georgia, serif"; c.textAlign = "center"; c.fillText("1", 150, 100); c.fillText("2", 74, 114); c.fillText("3", 226, 124);
+    poly(c, [[150, 20], [156, 36], [172, 36], [159, 46], [164, 60], [150, 51], [136, 60], [141, 46], [128, 36], [144, 36]], "#e8c24b", INK);
+    return p.cv;
+  }
+  function plainTable(cls, head, rows) {
+    const t = el("table", cls), hr = el("tr");
+    head.forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    const th = el("thead"); th.appendChild(hr); t.appendChild(th);
+    const tb = el("tbody");
+    rows.forEach(function (r) {
+      const tr = el("tr", r.cls || null);
+      r.cells.forEach(function (c) { tr.appendChild(el("td", null, c)); });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    return t;
+  }
+
+  function buildGoal() {
+    const D = plays(), R = rulesNow();
+    const name = safe(function () { return D.colonyName(D.player()); }, "your colony");
+    const card = { picture: podiumPicture(), name: "Your goal: make " + name + " the colony history remembers best", role: "What you are playing for",
+      story: ["In July 1776 all thirteen colonies are ranked 1 to 13 by their Legacy: Wealth, People, Service to the common cause, Influence, and your secret Mission. Every colony is racing you, and they all decide at the same time you do.",
+        "But you also decide America's fate. In 1776 the colonies vote on independence. How that vote goes picks one of four endings, and each ending changes what counts most. So you race the others while steering where all thirteen are heading."],
+      dyk: "", actions: [], extras: [], checked: true };
+    if (R && R.ENDINGS) {
+      const rows = ENDING_ORDER.filter(function (k) { return R.ENDINGS[k]; }).map(function (k) { return { cells: [R.ENDINGS[k].name, ENDING_HOW[k], countsText(R.ENDINGS[k])] }; });
+      const tbl = plainTable("dc-table dc-endings", ["Ending", "What makes it happen", "What counts"], rows); tbl.dataset.tut = "endings-table";
+      card.extras.push(el("p", "dc-label", "The four endings")); card.extras.push(tbl);
+    }
+    const m = safe(function () { return D.mission(); }, null);
+    card.extras.push(el("p", "dc-label", "Your secret Mission"));
+    card.extras.push(el("p", "dc-where", m ? m.text + " (" + m.done + " of " + m.needed + " steps done). Only you know it." : "Only you know it."));
+    card.extras.push(el("p", "dc-where", "Click the Standings badge under your Council any time to see how you are doing."));
+    return card;
+  }
+
+  function buildStandings() {
+    const D = plays(), st = has(D, "standings") ? safe(function () { return D.standings(); }, null) : null;
+    if (!st) return null;
+    const card = { picture: podiumPicture(), name: "You are " + ordinal(st.rank) + " of " + st.of, role: "Standings if the game ended today",
+      story: [st.rank === 1 ? "You lead the thirteen colonies, but a lot can change before 1776." : st.leader.name + " leads right now. A lot can change before 1776."],
+      dyk: "", actions: [], extras: [], checked: true };
+    const tbl = plainTable("dc-table dc-standings", ["", "Colony", "Legacy"], st.rows.map(function (r) {
+      return { cls: r.you ? "you" : "", cells: [String(r.rank), r.name + (r.you ? " (you)" : ""), String(Math.round(r.total))] };
+    }));
+    tbl.dataset.tut = "standings-table";
+    card.extras.push(tbl);
+    // your five parts, each with one plain tip
+    const R = rulesNow(), E = R && R.ENDINGS ? R.ENDINGS[st.ending] : null;
+    card.extras.push(el("p", "dc-label", "Your Legacy in five parts"));
+    const list = el("ul", "dc-options dc-parts");
+    Object.keys(PART_NAMES).forEach(function (k) {
+      const li = el("li", null, PART_NAMES[k] + ": " + Math.round(st.mine[k]) + (st.mult[k] !== 1 ? " (counts x" + st.mult[k] + ")" : "") + ". ");
+      li.appendChild(el("em", null, PART_TIPS[k]));
+      list.appendChild(li);
+    });
+    card.extras.push(list);
+    card.extras.push(el("p", "dc-label", "Heading for: " + st.endingName));
+    card.extras.push(el("p", "dc-where", E ? countsText(E) + " in this ending. The vote can still move: see the Forecast in Letters from London." : "The vote can still move."));
+    card.extras.push(button("Read your goal again", "dc-btn", function () { open({ kind: "goal", id: "goal" }); }));
+    card.extras.push(el("p", "dc-check", "All colonies' standings are shown for now; later, fog of war will hide some."));
+    return card;
+  }
+
   // ---- 5. The layer: one element, rebuilt each time a card opens ----------------------------------------------------
   let layer = null, current = null, openedAt = 0;
 
@@ -261,7 +364,7 @@ var DolCards = (function () {
 
   function render(spec, message) {
     const card = spec.kind === "person" ? buildPerson(spec.id) : spec.kind === "town" ? buildTown(spec.id) : spec.kind === "building" ? buildBuilding(spec.id, spec.town)
-      : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "law" ? buildLaw(spec.id) : null;
+      : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "law" ? buildLaw(spec.id) : spec.kind === "goal" ? buildGoal() : spec.kind === "standings" ? buildStandings() : null;
     if (!card) return false;
     const L = ensureLayer(); L.textContent = ""; L.dataset.kind = spec.kind;
     L.appendChild(button("\u00d7", "dc-close", close)).setAttribute("aria-label", "Close card");
@@ -312,7 +415,7 @@ var DolCards = (function () {
     if (!spec || !spec.kind) return false;
     const was = current;
     if (!render(spec)) return false;
-    if (was && (was.kind !== spec.kind || was.id !== spec.id)) say("card:close", { kind: was.kind, id: was.id });
+    if (was && (was.kind !== spec.kind || was.id !== spec.id)) { say("card:close", { kind: was.kind, id: was.id }); if (was.kind === "goal") say("goal:close", {}); }
     current = { kind: spec.kind, id: spec.id, town: spec.town };
     openedAt = Date.now();
     layer.classList.remove("show"); void layer.offsetWidth; layer.classList.add("show");   // restart the slide-in
@@ -325,6 +428,7 @@ var DolCards = (function () {
     const was = current; current = null;
     if (layer) { layer.hidden = true; layer.classList.remove("show"); }
     say("card:close", { kind: was.kind, id: was.id });
+    if (was.kind === "goal") say("goal:close", {});   // the game shows the 1763 news next; the advisor's "goal" step waits for this
   }
   function isOpen() { return !!current; }
   return { open: open, close: close, isOpen: isOpen };

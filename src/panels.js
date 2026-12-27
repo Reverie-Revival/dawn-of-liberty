@@ -332,6 +332,7 @@
     grid.appendChild(beforeAfter("Coin", num(r.before.coin), num(r.after.coin), delta(r.before.coin, r.after.coin, num), r.after.coin - r.before.coin));
     grid.appendChild(beforeAfter("People", people(r.before.people), people(r.after.people), delta(r.before.people, r.after.people, people), r.after.people - r.before.people));
     c.appendChild(grid);
+    const rl = rankLine(r); if (rl) c.appendChild(rl);
     // The Coin and People lines are already shown in the boxes above, so they are left out of the list.
     const events = (r.events || []).filter(function (e) { return !/^(People|Coin):/.test(e); });
     if (events.length) { const ul = el("ul", "events"); events.forEach(function (e) { ul.appendChild(el("li", null, e)); }); c.appendChild(ul); }
@@ -354,6 +355,15 @@
       if (hooks.onContinue) { hooks.onContinue(r); return; }   // the page shows next year's news
       if (r.over) showEnding(); else showDecisions();
     }));
+  }
+  function ordinal(n) { const v = n % 100, sfx = ["th", "st", "nd", "rd"]; return n + (sfx[(v - 20) % 10] || sfx[v] || sfx[0]); }
+  // "You rose from 7th to 5th" and who leads now. Older saves have no ranks, so then there is no line.
+  function rankLine(r) {
+    if (typeof r.rankBefore !== "number" || typeof r.rankAfter !== "number") return null;
+    const a = r.rankBefore, b = r.rankAfter;
+    const move = b < a ? "You rose from " + ordinal(a) + " to " + ordinal(b) : b > a ? "You fell from " + ordinal(a) + " to " + ordinal(b) : "You held " + ordinal(b);
+    const lead = r.leader && r.leader.name ? (b === 1 ? ". You lead the colonies" : ". " + r.leader.name + " leads") : "";
+    return el("p", "rankline", move + lead + ".");
   }
   function beforeAfter(label, a, b, d, raw) {
     const box = el("div", "bacell"); box.appendChild(el("small", null, label));
@@ -385,6 +395,9 @@
     const c = openCard("ending");
     c.appendChild(el("small", "kicker", "The Road to 1776"));
     c.appendChild(el("h2", null, res.endingName));
+    // Tie back to the goal the player was shown at the start.
+    const mine = (res.scores || []).filter(function (x) { return x.human || isMine(x.id); })[0];
+    if (mine) c.appendChild(el("p", "goalline", "You set out to make " + colonyName(DolPlay.player()) + " the colony history remembers best. You finished " + ordinal(mine.rank) + " of " + (res.scores || []).length + "."));
     if (ENDING_BLURB[res.endingName]) c.appendChild(el("p", "blurb", ENDING_BLURB[res.endingName]));
     const cols = el("div", "endcols");
     const left = el("div", "col"); left.appendChild(el("h3", null, "The roll call (north to south)"));
@@ -415,13 +428,31 @@
   // data-tut="..." marks the pieces the advisor can point at.
   const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission" };
   const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission" };
-  let tray = null, council = null, councilKey = "";
+  let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
     tray = el("section", "tray"); tray.id = "tray"; tray.hidden = true; tray.setAttribute("data-tut", "tray"); tray.setAttribute("aria-label", "Your orders this year");
     document.body.appendChild(tray);
     council = el("nav", "council"); council.id = "council"; council.hidden = true; council.setAttribute("data-tut", "council"); council.setAttribute("aria-label", "Your Council");
     document.body.appendChild(council);
+    // The Standings badge sits right under the Council: your place among the thirteen if the game ended today.
+    badge = el("button", "standbadge"); badge.type = "button"; badge.id = "standbadge"; badge.hidden = true; badge.setAttribute("data-tut", "standings");
+    badge.addEventListener("click", function () { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "standings", id: "standings" }); });
+    document.body.appendChild(badge);
+  }
+  // Rebuilt on every refresh: DolPlay keeps one answer per year, so asking again is cheap.
+  function refreshStandings() {
+    if (!badge) return;
+    let st = null;
+    if (playing) { try { st = DolPlay.standings(); } catch (e) { st = null; } }
+    badge.hidden = !st;
+    if (!st) return;
+    badge.textContent = "";
+    badge.appendChild(el("b", null, ordinal(st.rank) + " of " + st.of));
+    badge.appendChild(el("small", null, "Leader: " + (st.rank === 1 ? "you" : st.leader.name)));
+    badge.appendChild(el("small", null, "Heading for: " + st.endingName));
+    badge.title = "Where you stand if the game ended today. Click for all thirteen colonies.";
+    badge.setAttribute("aria-label", "Standings: " + ordinal(st.rank) + " of " + st.of + ". Click to open.");
   }
   // What an order costs, read from the engine's list of legal orders.
   function costOf(o, legal) {
@@ -466,7 +497,7 @@
   function refreshTray() {
     if (!tray) return;
     tray.hidden = !playing || !DolPlay || (typeof DolPlay.player === "function" && !safePlayer());
-    if (tray.hidden) { if (council) council.hidden = true; return; }
+    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; return; }
     const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, draft = DolPlay.draft();
     const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
     tray.textContent = "";
@@ -506,6 +537,7 @@
     bot.appendChild(end);
     tray.appendChild(bot);
     refreshCouncil();
+    refreshStandings();
   }
   function safePlayer() { try { return DolPlay.player(); } catch (e) { return null; } }
 
@@ -565,7 +597,7 @@
   function isDecisionsOpen() { return !!ui.panel && !ui.panel.hidden; }
   function isOpen() { return isDecisionsOpen() || (!!ui.modal && !ui.modal.hidden); }
   function isCardOpen() { return !!ui.modal && !ui.modal.hidden; }
-  function setTrayHidden(on) { if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); }
+  function setTrayHidden(on) { if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); }
 
   globalThis.DolPanels = { init: init, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
     refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,

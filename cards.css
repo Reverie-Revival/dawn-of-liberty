@@ -62,5 +62,16 @@
     max-height: min(62vh, calc(100vh - var(--card-tray-clear) - 70px)); overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 14px 14px 0 0; }
   .dolcard.show { animation-name: dc-up; }
   @keyframes dc-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
-  .dc-picwrap { margin: 10px 10px 0; } .dc-picwrap .dc-pic { max-height: 130px; object-fit: cover; }
+  .dc-picwrap { margin: 10px 10px 0; } .dc-picwrap .dc-pic { max-height: 130px; object-fit: cover; object-position: center 30%; }
 }
+
+/* Goal and Standings cards: small plain tables. "you" is the row for your colony. */
+.dc-table { width: 100%; margin: 6px 0 8px; border-collapse: collapse; font-size: 13.5px; line-height: 1.3; }
+.dc-table th { text-align: left; padding: 3px 5px; color: #8a6a2e; font-variant: small-caps; letter-spacing: 0.06em; border-bottom: 2px solid #b89a52; }
+.dc-table td { padding: 4px 5px; vertical-align: top; border-bottom: 1px solid #d8c88e; }
+.dc-table td:first-child { font-weight: 700; }
+.dc-standings td:first-child { width: 2em; text-align: right; }
+.dc-standings td:last-child, .dc-standings th:last-child { text-align: right; width: 3.4em; }
+.dc-table tr.you td { background: #f3d77a; font-weight: 700; }
+.dc-parts { list-style: none; padding-left: 0; }
+.dc-parts li { padding: 3px 0; border-bottom: 1px dotted #cdb97a; }
