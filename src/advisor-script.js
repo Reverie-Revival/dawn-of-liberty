@@ -31,82 +31,103 @@ var DolAdvisorScript = (function () {
   // Steps that point at something only on screen after the player does a thing: if it is not there, skip the step.
   function noTreasuryCard() { return typeof document !== "undefined" && !onScreen('[data-tut="treasury"]'); }
   function noProconToggle() { return typeof document !== "undefined" && !onScreen('[data-tut="procon"]'); }
+  // True when the town card is already open (so "click Norfolk" has already happened).
+  function townCardOpen() { return typeof document !== "undefined" && onScreen('.dolcard[data-kind="town"]'); }
+  function draftHasOrder() { try { return DolPlay.draft().list.length > 0; } catch (e) { return false; } }
   function noResourceBar() { return typeof document !== "undefined" && !onScreen('[data-tut="resources"]'); }
   function noChangedCard() { return typeof document !== "undefined" && !onScreen('[data-tut="changed-card"]'); }
 
+  // The opening, in order: the goal, the news, an offer of a tour, the tour (one short step per part of the desk), then the
+  // first year played by hand. Tour steps carry tour:true: the engine ignores what the player does while one is showing
+  // (Show me opens things itself), closes whatever Show me opened before the next step, and lets a replay start any year.
+  // `or` on a target is the fallback to ring while the thing Show me opens is not on screen yet.
   var steps = [
-    // ---------------------------------------------------------------- 1763: the first year, thing by thing
     { id: "welcome", year: 1763, target: null, wait: "next",
-      say: function (a) { return "Welcome, young leader! I am " + a.name + ". Your goal: make Virginia the colony history remembers best. In 1776 all thirteen colonies are ranked 1 to 13. You also help decide whether America declares independence, and that changes what counts most."; } },
+      say: function (a) { return "Welcome, young leader! I am " + a.name + ". Your goal: make Virginia the colony history remembers best. In 1776 all thirteen colonies are ranked 1 to 13, and the colonies also decide together whether to declare independence."; } },
 
     { id: "goal", year: 1763, target: { tut: "card" }, wait: "goal:close", skipIf: noGoalCard,
-      say: "Read your Objectives: it is what you are playing for, and it has your colony, your rank, and how to play. Close it when you are ready. You can open it again any time from the badge on the left." },
+      say: "This card is what you are playing for: your colony, your rank, and how to play. Read it, then close it. You can open it again any time from the rank badge." },
 
     { id: "news", year: 1763, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
-      say: "Each year starts with the news. Read it: it tells you what Britain wants this year. Close the card when you are ready." },
+      say: "Each year begins with the news. It tells you what Britain wants this year. Read it, then close the card." },
 
-    { id: "coin", year: 1763, target: { tut: "coin" }, wait: "next",
-      say: "This is your Coin, the money of your colony. Orders cost Coin, so spend it wisely. Next to it you can see the year. We start in 1763, and the road to independence is long." },
+    { id: "tour-offer", year: 1763, target: null, wait: "next",
+      say: "Shall I show you around your desk? It takes about two minutes, and I will point at everything.",
+      choices: [{ label: "Show me around", go: "next" }, { label: "Skip the tour", go: "first-year" }] },
 
-    { id: "resources", year: 1763, target: { tut: "resources" }, wait: "next", skipIf: noResourceBar,
-      say: "Along the top are your goods: Food to feed your people, Timber to build, and more. The little arrows show whether each one rose or fell last year. Hover over one, or tap it, and it tells you where it comes from and where it goes." },
+    // ---------------------------------------------------------------- the tour
+    { id: "resources", year: 1763, tour: true, target: { tut: "resources" }, wait: "next",
+      say: "These are your goods. Food feeds your people. Timber builds things. Tobacco sells for Coin. Imported Goods are needed for schools and for comfort. Tap one to see where it comes from." },
 
-    { id: "treasury-open", year: 1763, target: { tut: "coin" }, wait: "card:open", match: { kind: "treasury" }, canSkip: true,
-      say: "Money first. Click your Coin, here or on the top bar, to open the Treasury." },
+    { id: "treasury", year: 1763, tour: true, target: { tut: "treasury", or: { tut: "coin" } }, wait: "next", showMe: { openCard: "treasury" },
+      say: "This is your Treasury. Coin comes in from taxes and sales, and goes out for upkeep and orders. Press Show me to see this year line by line." },
 
-    { id: "treasury", year: 1763, target: { tut: "treasury" }, wait: "card:close", match: { kind: "treasury" }, canSkip: true, skipIf: noTreasuryCard,
-      say: "The Treasury shows this year line by line: taxes in, upkeep and orders out, and the Coin you will have left at the end. Change the tax law here and watch the numbers move. Close the card when you have looked." },
+    { id: "storehouse", year: 1763, tour: true, target: { tut: "storehouse", or: { tut: "resources" } }, wait: "next", showMe: { openCard: "storehouse" },
+      say: "The Storehouse is where your goods are kept. It shows what you have, what you made, and what was used." },
 
-    { id: "standings", year: 1763, target: { tut: "standings" }, wait: "next",
-      say: "This badge shows your place among the thirteen colonies if the game ended today. Click it any time to open your Objectives and see everyone's score." },
+    { id: "standings", year: 1763, tour: true, target: { tut: "standings" }, wait: "next", showMe: { openCard: "objectives" },
+      say: "This badge is your rank among the thirteen colonies if the game ended today. Press it any time to open your Objectives and see everyone's score." },
 
-    { id: "colony", year: 1763, target: null, wait: "next",
-      say: "And here is Virginia, all of it! Look at the little badges on the towns. Each badge shows something that town can do for you this year: a ship, a sheaf of wheat, a book. Not every town can do everything." },
+    { id: "council", year: 1763, tour: true, target: { tut: "council" }, wait: "next", showMe: { openScreen: "council" },
+      say: "These faces are your Council: the people who help you. I am one of them. Each can do things for you. Tap a face to meet them." },
 
-    { id: "click-norfolk", year: 1763, target: { town: "norfolk" }, wait: "town:select", match: { id: "norfolk" },
+    { id: "zoom", year: 1763, tour: true, target: { sel: ".zoomgroup" }, wait: "next", showMe: { goLevel: 1 }, after: { goLevel: 2 },
+      say: "Three zoom levels: all the colonies, your own colony, and one town up close. Press Show me to see all thirteen. I will take you back." },
+
+    { id: "tour-badges", year: 1763, tour: true, target: { town: "norfolk" }, wait: "next", showMe: { goLevel: 2 },
+      say: "Little badges on a town show what it can do this year: a ship, a sheaf of wheat, a book. Click a town to fly in and see more." },
+
+    { id: "tour-mood", year: 1763, tour: true, target: { tut: "town-mood" }, wait: "next", showMe: { openTown: "norfolk" },
+      say: "A town's face shows its mood. Green means happy, yellow means uneasy, red means angry. The card tells you why, so you can fix it." },
+
+    { id: "tour-tray", year: 1763, tour: true, target: { tut: "tray" }, wait: "next", showMe: { openScreen: "tray" },
+      say: "This is your Orders tray: your plans for the year. Every order you add costs Coin, and you will see your Coin count down." },
+
+    { id: "assembly", year: 1763, tour: true, target: { tut: "assembly-btn" }, wait: "next", showMe: { openScreen: "assembly" },
+      say: "The Assembly makes your laws. Laws are free to set, but every law has a price somewhere else." },
+
+    { id: "letters", year: 1763, tour: true, target: { tut: "letters-btn" }, wait: "next", showMe: { openScreen: "letters" },
+      say: "Letters from London tell you how Britain feels, and where the colonies are heading. Read them before you push your luck." },
+
+    { id: "tour-ledger", year: 1763, tour: true, target: { tut: "ledger-btn" }, wait: "next", showMe: { openScreen: "ledger" },
+      say: "The Ledger holds the other orders: sending aid, calling the militia, writing petitions, inviting people to your Council, and swapping goods with other colonies." },
+
+    { id: "tour-procon", year: 1763, tour: true, target: { tut: "procon", or: { tut: "tray" } }, wait: "next", showMe: { openTown: "norfolk" },
+      say: "Under every button there is a fold-out called Pros, Cons, Next year. Open it before you choose: it shows what you gain, what it costs, and what changes next year." },
+
+    { id: "tour-end", year: 1763, tour: true, target: { tut: "end-year" }, wait: "next",
+      say: "When you are ready, End the year. All thirteen colonies play out their year together. That is the whole desk! Now let us play your first year." },
+
+    // ---------------------------------------------------------------- the first year, by hand
+    { id: "first-year", year: 1763, target: null, wait: "next",
+      say: "Here is how a year goes: pick a town, build something, choose a law, then end the year. I will be right beside you." },
+
+    { id: "click-norfolk", year: 1763, target: { town: "norfolk" }, wait: "town:select", match: { id: "norfolk" }, skipIf: townCardOpen,
       showMe: { goTown: "norfolk", openTown: "norfolk" },
-      say: "Norfolk is our busiest port. Click it and let us see what it can do." },
+      say: "Norfolk is our busiest port. Click it to fly in and see what it can do." },
 
-    { id: "procon", year: 1763, target: { tut: "procon" }, wait: "procon:open", canSkip: true, skipIf: noProconToggle,
-      say: "Before you choose, press Pros, Cons, Next year under a button. It tells you what you gain, what it costs you, and what changes next year. Every choice has a price somewhere." },
+    { id: "procon", year: 1763, target: { tut: "procon" }, wait: "procon:open", canSkip: true, skipIf: function () { return noProconToggle() || draftHasOrder(); },
+      say: "Press Pros, Cons, Next year under a button before you choose. Look before you leap!" },
 
-    { id: "first-order", year: 1763, target: { card: "town" }, wait: "order:add",
+    { id: "first-order", year: 1763, target: { card: "town" }, wait: "order:add", skipIf: draftHasOrder,
       showMe: { openTown: "norfolk" },
-      say: "This is the town card. Under its story are the things you can do here this year. Pick something you can afford: Fisheries is a good start in a harbour town. Press its button to give the order." },
+      say: "Now build something you can afford. Fisheries is a good start in a harbour town. Press its button to give the order." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
-      say: "See? Your order dropped into the Orders tray, like a card into your hand. You get 4 orders a year, so choose with care." },
+      say: "See? Your order dropped into the Orders tray, and your Coin went down. You can add more orders if you have Coin left." },
 
     { id: "second-order", year: 1763, target: { tut: "tray" }, wait: "order:add", canSkip: true,
-      say: "You have room for more. Try a different kind of order in another town, such as cutting lumber or building a mill in Fredericksburg, if you can afford it. You can only give each kind of order once a year. Or press Next to move on." },
+      say: "You may give one more order, in another town if you like. Or press Next to move on." },
 
-    { id: "council", year: 1763, target: { tut: "council" }, wait: "person:select",
-      say: "These faces are your Council, the people who help you. I am one of them. Click a portrait to meet someone." },
-
-    { id: "council-help", year: 1763, target: { card: "person" }, wait: "next",
-      say: "Every person is good at something: the frontier, trade, schools. Inviting a new person to your Council costs one of your orders, so invite someone whose help you really need." },
-
-    { id: "assembly", year: 1763, target: { tut: "assembly-btn" }, wait: "screen:open", match: { id: "assembly" },
+    { id: "pick-law", year: 1763, target: { tut: "assembly-btn" }, wait: "policy:set", canSkip: true,
       showMe: { openScreen: "assembly" },
-      say: "Now the Assembly. This is where you make your laws for the year. Press the button to look." },
-
-    { id: "pick-law", year: 1763, target: null, wait: "policy:set", canSkip: true,
-      showMe: { openScreen: "assembly" },
-      say: "Pick a law. Laws cost no Coin, but I will tell you a secret: every choice has a price somewhere else." },
-
-    { id: "letters", year: 1763, target: { tut: "letters-btn" }, wait: "screen:open", match: { id: "letters" },
-      showMe: { openScreen: "letters" },
-      say: "Letters from London! They tell you how Britain feels and what Parliament is planning. The Forecast shows whether the colonies are heading toward independence. Watch it. Open it now." },
-
-    { id: "zoom", year: 1763, target: { tut: "zoom-3" }, wait: "level:change", match: { level: 3 }, canSkip: true,
-      showMe: { goTown: "norfolk", goLevel: 3 },
-      say: "One more trick. Zoom all the way in on Norfolk and you can walk its streets. What you build shows up there. Or press Next to skip." },
+      say: "Now pick a law in the Assembly. Laws cost no Coin, but every one has a price somewhere else." },
 
     { id: "end-year", year: 1763, target: { tut: "end-year" }, wait: "year:done",
-      say: "Ready? Then end the year. Every colony has chosen, and now all thirteen play out together. Press the button and watch." },
+      say: "Ready? End the year. Every colony has chosen, and now all thirteen play out together." },
 
     { id: "changed", year: 1763, target: { tut: "changed-card" }, wait: "changed:close", skipIf: noChangedCard,
-      say: "And here is what happened! Your town grew where you built. Where you build is where you grow. Close the card to start the next year." },
+      say: "Here is what happened! Look at your rank: did it go up or down? Close the card to start 1764. From now on I will give you my advice each year." },
 
     // ---------------------------------------------------------------- 1764: the Sugar Act, the Mission, Letters
     { id: "y64-news", year: 1764, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
@@ -167,5 +188,8 @@ var DolAdvisorScript = (function () {
   // A friendly line for the "tip" button when there is no step waiting (before the year has begun, or after the last).
   var generalTip = "Ask me any time. Press Show me when I point at something, and I will do it for you. Press Turn me off if you would rather play alone.";
 
-  return { steps: steps, tips: tips, generalTip: generalTip };
+  // Steps that were removed or renamed in earlier versions: a saved game pointing at one resumes at its replacement.
+  var aliases = { coin: "resources", "treasury-open": "treasury", colony: "tour-badges", "council-help": "council" };
+
+  return { steps: steps, tips: tips, generalTip: generalTip, aliases: aliases };
 })();

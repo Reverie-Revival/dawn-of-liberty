@@ -276,6 +276,13 @@ function quick() {
         const rep = r.report[id], coinLines = rep.lines.filter((l) => l.coin), sum = coinLines.reduce((t, l) => t + l.amount, 0);
         check(Math.abs(rep.coinStart + sum - rep.coinEnd) < 0.05 + 0.005 * coinLines.length, "ledger lines do not add up for " + id + " in " + y + ": " + rep.coinStart + " + " + sum + " vs " + rep.coinEnd);
         check(Math.abs(rep.coinEnd - r.state.c[i].coin) < 0.006, "the report's end Coin differs from the state for " + id);
+        // The storehouse adds up for every good: made + bought - used - sold - taken (by Britain) + traded - lost (over the cap) = change in stock.
+        // ("used" already counts goods that were bought and then used, so a shortfall year no longer looks too low.)
+        R.GOODS.forEach((gd, gi) => {
+          const g = rep.goods[gd.id], change = r.state.c[i].g[gi] - s.c[i].g[gi], sum = g.made + g.bought - g.used - g.sold - g.taken + g.traded - g.lost;
+          check(Math.abs(change - sum) < 0.1, "storehouse does not add up for " + gd.id + " in " + id + " " + y + ": stock moved " + change + " but the lines give " + sum);
+          check(g.ordered >= 0 && g.ordered <= g.used + 1e-9 + Math.max(0, -g.traded), "ordered goods exceed used/given for " + gd.id);
+        });
         R.GOODS.forEach((gd) => { const g = rep.goods[gd.id]; check(g && g.made >= 0 && g.used >= 0 && g.sold >= 0 && g.bought >= 0, "bad goods line " + gd.id + " for " + id); });
       });
       s = r.state;

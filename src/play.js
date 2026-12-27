@@ -577,7 +577,11 @@ var DolPlay = (function () {
   //   The other numbers are points added to (or taken from) the colony's Contentment (0 to 100).
   // The engine's Contentment already reacts slowly to taxes, so these are small: they show what the town feels THIS year.
   // ---------------------------------------------------------------------------------------------------------
-  var MOOD = { happyAt: 52, angryBelow: 38, taxLow: 3, taxHigh: -5, foodShort: -8, builtHere: 6, growing: 2, shrinking: -4, troops: -6 };
+  // Why these numbers (measured over robot games): the engine's Contentment sits near 50 to 58 in normal play and 40 to 50 under high
+  // taxes. So "typical" is 52: a colony at or above it is happy, one a little under is uneasy, and one 8 or more under it is angry.
+  // The old line for angry (38) was never reached, so every face was a smile. Towns also differ from each other now: big,
+  // crowded towns (crowdedAt people or more) feel prices and noise first, so they are a few points less content than small ones.
+  var MOOD = { typical: 52, happyAt: 52, angryBelow: 44, taxLow: 3, taxHigh: -5, foodShort: -8, builtHere: 6, growing: 2, shrinking: -4, troops: -6, crowded: -3, crowdedAt: 4000 };
   function faceOf(score) { return score >= MOOD.happyAt ? "happy" : score < MOOD.angryBelow ? "angry" : "uneasy"; }
   // ctx = { c: the colony's engine row, foodShort, builtHere, change (people now minus a year ago, 0 if unknown) }
   function moodFrom(t, ctx) {
@@ -587,6 +591,7 @@ var DolPlay = (function () {
     if (tax === "low") { score += MOOD.taxLow; why.push("Taxes are low."); }
     else if (tax === "high") { score += MOOD.taxHigh; why.push("Taxes are high."); }
     if (ctx.foodShort) { score += MOOD.foodShort; why.push("Not enough food: Food had to be bought."); }
+    if (ctx.pop >= MOOD.crowdedAt) { score += MOOD.crowded; why.push(t.name + " is crowded, and prices are rising."); }
     if (ctx.builtHere) { score += MOOD.builtHere; why.push("A new building brought work to " + t.name + "."); }
     if (ctx.change > 0) { score += MOOD.growing; why.push(t.name + " is growing."); }
     else if (ctx.change < 0) { score += MOOD.shrinking; why.push("People are leaving " + t.name + "."); }
@@ -598,7 +603,7 @@ var DolPlay = (function () {
     need();
     var t = townRow(townId);
     if (!t) return null;
-    var e = eng(t.colony), c = G.state.c[sim().ids.indexOf(e)], mine = e === G.eid, ctx = { c: c, foodShort: false, builtHere: false, change: 0 };
+    var e = eng(t.colony), c = G.state.c[sim().ids.indexOf(e)], mine = e === G.eid, ctx = { c: c, foodShort: false, builtHere: false, change: 0, pop: G.towns[townId] || t.pop };
     if (mine) {
       ctx.foodShort = !!(G.lastRep && G.lastRep.goods.provisions.bought > 0) || c.hg > 0;
       if (G.last) {
@@ -642,7 +647,8 @@ var DolPlay = (function () {
     out.goods = {};
     rules().GOODS.forEach(function (gd, g) {
       var key = GOOD_KEYS[gd.id], x = rep.goods[gd.id];
-      out.goods[key] = { name: goodName(key), now: c0.g[g], end: c1.g[g], made: x.made, used: x.used, sold: x.sold, bought: x.bought, taken: x.taken };
+      out.goods[key] = { name: goodName(key), now: c0.g[g], end: c1.g[g], made: x.made, used: x.used, sold: x.sold, bought: x.bought, taken: x.taken,
+        ordered: x.ordered };   // ordered = goods your draft's orders take out of the stock (buildings, deals): the screens show stock minus this
     });
     var fs = sim().finalScores(r.state), rankEnd = 0;
     fs.scores.forEach(function (row) { if (row.id === G.eid) rankEnd = row.rank; });
@@ -656,7 +662,7 @@ var DolPlay = (function () {
     var X = { state: r.state, towns: copy(G.towns), base: copy(G.base) };
     stepTowns(built, X);
     out.towns = townsOfColony(G.eid).map(function (t) {
-      var now = townMood(t.id), end = moodFrom(t, { c: c1, foodShort: rep.goods.provisions.bought > 0, builtHere: built.indexOf(t.id) >= 0, change: X.towns[t.id] - G.towns[t.id] });
+      var now = townMood(t.id), end = moodFrom(t, { c: c1, foodShort: rep.goods.provisions.bought > 0, builtHere: built.indexOf(t.id) >= 0, change: X.towns[t.id] - G.towns[t.id], pop: X.towns[t.id] });
       return { id: t.id, name: t.name, now: G.towns[t.id], end: X.towns[t.id], mood: { now: now.face, end: end.face }, score: { now: now.score, end: end.score }, reasonsEnd: end.reasons };
     });
     out.ledger = rep.lines.map(function (l) { return { key: l.key, label: l.label, amount: l.amount, coin: l.coin }; });

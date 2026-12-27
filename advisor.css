@@ -48,7 +48,7 @@
   min-height: 40px; min-width: 40px; padding: 6px 14px; font-size: 14px; border-radius: 6px; touch-action: manipulation;
   background: linear-gradient(#26323f, #1a2430); color: #f3e6c4; border: 1px solid #8a6a2e;
 }
-.adv-buttons button.adv-next, .adv-buttons button.adv-show { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
+.adv-buttons button.adv-next, .adv-buttons button.adv-show, .adv-buttons button.adv-choice { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
 .adv-buttons button:hover { filter: brightness(1.12); }
 .adv-buttons button:focus-visible, .adv-btn:focus-visible { outline: 3px solid #1d4a58; outline-offset: 2px; }
 .adv-buttons button[hidden] { display: none; }

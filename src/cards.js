@@ -337,8 +337,9 @@ var DolCards = (function () {
     { id: "rum",     name: "Rum",              keys: ["rum", "molasses"],                       icon: "rum",     tip: "Made in mills and distilleries; a popular trade good." },
     { id: "imports", name: "Imported Goods",   keys: ["imports", "imported", "importedgoods"],  icon: "imports", tip: "Cloth, tools and glass from Britain; schools and trading houses need them." }
   ];
-  const TOBACCO_COLONIES = { virginia: 1, maryland: 1, "north-carolina": 1 };   // elsewhere the cash crop is rice, indigo or grain
-  function goodName(def) { return def.id === "tobacco" && !TOBACCO_COLONIES[safe(function () { return plays().player(); }, "virginia")] ? "Cash crops" : def.name; }
+  // One table of names for the whole game lives in DolPlay.goodName (the cash crop differs by colony), so every screen agrees.
+  // The card's own "tobacco" is the engine's "cash" good. Fallback: the card's own plain name.
+  function goodName(def) { const D = plays(); return D && typeof D.goodName === "function" ? safe(function () { return D.goodName(def.id === "tobacco" ? "cash" : def.id); }, def.name) : def.name; }
   function n0(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
   // "12", "12.5", "-3" (never "12.0000001")
   function fmt(v) { v = n0(v); return Math.abs(v - Math.round(v)) < 0.05 ? NUM_FMT.format(Math.round(v)) : (Math.round(v * 10) / 10).toString(); }
@@ -351,7 +352,7 @@ var DolCards = (function () {
   }
   // Last year's change, for the arrows. Coin and People come from the last result; goods are remembered here from year to year
   // (a game loaded in the middle has no earlier year yet, so its goods show no arrow until the next year).
-  const hist = {};
+  let hist = {};   // cleared when a new game starts, so an old game's numbers never make arrows in the next one
   function remember(year, snap) { const k = (safe(function () { return plays().player(); }, "") || "") + "|" + year; if (!hist[k]) hist[k] = snap; return hist[k]; }
   function recalled(year) { return hist[(safe(function () { return plays().player(); }, "") || "") + "|" + year] || null; }
   function economy() {
@@ -566,8 +567,9 @@ var DolCards = (function () {
       pol.options.forEach(function (opt) {
         const b = button(opt.charAt(0).toUpperCase() + opt.slice(1), "dc-chip" + (opt === chosen ? " on" : ""), function () {
           const r = safe(function () { return D.setPolicy("tax", opt); }, null);
+          // The bus message makes the open card redraw itself (keeping the scroll place), so no second render here: drawing it
+          // twice was what threw the card back to the top.
           if (!r || r.ok !== false) say("policy:set", { key: "tax", value: opt });
-          render({ kind: "treasury", id: "treasury" });
         });
         b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false"); row.appendChild(b);
       });
@@ -684,6 +686,7 @@ var DolCards = (function () {
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen()) { close(); e.preventDefault(); e.stopPropagation(); } });
     // Taking an order back out of the tray changes what the open card should offer (the button works again).
     if (typeof DolBus !== "undefined" && DolBus && DolBus.on) {
+      DolBus.on("game:start", function () { hist = {}; });
       DolBus.on("order:remove", function () { if (current) redraw(); });
       // The money and goods screens follow the draft live: any order or law changing redraws them (keeping the scroll place).
       ["order:add", "policy:set"].forEach(function (n) { DolBus.on(n, function () { if (current && LIVE[current.kind]) redraw(); }); });
@@ -767,10 +770,13 @@ var DolCards = (function () {
   function open(spec) {
     if (!spec || !spec.kind) return false;
     if (ALIAS[spec.kind]) spec = { kind: ALIAS[spec.kind], id: "objectives", town: spec.town };
+    if (spec.kind === "objectives") spec = { kind: "objectives", id: "objectives", town: spec.town };   // one id, so reopening it is never "a different card"
     const was = current;
     if (!render(spec)) return false;
-    if (was && (was.kind !== spec.kind || was.id !== spec.id)) { say("card:close", { kind: was.kind, id: was.id }); if (was.kind === "objectives") say("goal:close", {}); }
+    // `current` is updated BEFORE the close events go out: a listener that opens another card (the game's news) then sees the
+    // right card as open, and the outer open() can no longer overwrite what that listener did.
     current = { kind: spec.kind, id: spec.id, town: spec.town };
+    if (was && (was.kind !== spec.kind || was.id !== spec.id)) { say("card:close", { kind: was.kind, id: was.id }); if (was.kind === "objectives") say("goal:close", {}); }
     openedAt = Date.now();
     layer.classList.remove("show"); void layer.offsetWidth; layer.classList.add("show");   // restart the slide-in
     layer.scrollTop = 0; const body = layer.querySelector(".dc-body"); if (body) body.scrollTop = 0;

@@ -3,7 +3,8 @@
 // file is the "engine" that plays them. It learns what the player did by listening to the message bus (bus.js), so it
 // never needs to know how other parts of the game work.
 //
-// Public: DolAdvisor.init(), .isOn(), .setOn(bool), .reset(), .jump(stepId), .setSaving(bool)
+// Public: DolAdvisor.init(), .isOn(), .setOn(bool), .reset(), .jump(stepId), .setSaving(bool), .tour() (replay the opening
+// tour), .advice() (the "My advice this year" tips, also behind the round button)
 var DolAdvisor = (function () {
   "use strict";
 
@@ -32,8 +33,16 @@ var DolAdvisor = (function () {
   var pendingJump = null;               // ?tut=<id> waits until the game has started
   var showTimer = 0, rafId = 0, pollTimer = 0, stable = 0, lastKey = "";
   var saving = true;                    // false for URL test links: they must not overwrite the player's real progress
-  var seen = {};                        // wait events that already happened, by name: { "news:close": <year they happened> }
-  var TRACKED = ["news:close", "changed:close"];   // the "close the card" events the player can fire before the advisor asks for them
+  // Wait events that already happened, by name: { "order:add": [{ year, data }] }. A step whose event the player already
+  // caused (closed the card early, pressed Fisheries before the advisor asked) is skipped instead of waiting forever.
+  // Every event any step waits for is remembered (see init); a step that uses an event up "consumes" it, so the next step
+  // that waits for the same kind of event (a second order) waits for a fresh one.
+  var seen = {};
+  var quiet = false;                    // true while the advisor itself opens or closes things: those events are not the player's
+  var advising = false;                 // the "My advice this year" chain is on screen: no script step may take the bubble
+  var pendingAdvice = false, adviceYear = 0;   // advice is due once the year's news card is closed
+  var snapNow = null, snapPrev = null;  // standings at the start of this year and of the year before, to explain a falling rank
+  var names = {};                       // every bus event we listen to
   var TRAY_TARGETS = ["tray", "tray-slot", "mission-slot", "end-year", "assembly-btn", "letters-btn", "ledger-btn", "coin"];
   var els = {};                         // root, dim, bubble, portrait, name, role, say, next, show, off, btn
 
@@ -53,6 +62,7 @@ var DolAdvisor = (function () {
     on = s.on !== false;
     if (s.step === "(done)") { finished = true; idx = steps.length; return; }
     var i = indexOf(s.step);
+    if (i < 0 && typeof DolAdvisorScript !== "undefined" && DolAdvisorScript.aliases) i = indexOf(DolAdvisorScript.aliases[s.step]);   // a step renamed in the new opening
     if (i >= 0) idx = i;
   }
   function indexOf(id) {
@@ -93,6 +103,7 @@ var DolAdvisor = (function () {
     var next = el("button", "adv-next", "Next"), show = el("button", "adv-show", "Show me"), off = el("button", "adv-off", "Turn me off");
     [next, show, off].forEach(function (b) { b.type = "button"; });
     next.addEventListener("click", function () { complete(current); });
+    row.className = "adv-buttons";
     show.addEventListener("click", function () { runShowMe(current); });
     off.addEventListener("click", function () { setOn(false); });
     row.appendChild(next); row.appendChild(show); row.appendChild(off);
@@ -102,11 +113,12 @@ var DolAdvisor = (function () {
     // The small round button shown while the advisor is off.
     var btn = el("button", "adv-btn"); btn.type = "button"; btn.hidden = true;
     btn.setAttribute("aria-label", "Bring the advisor back"); btn.title = "Bring the advisor back";
-    btn.addEventListener("click", function () { setOn(true); });
+    // Off: bring the advisor back. On (and no step showing): give this year's advice.
+    btn.addEventListener("click", function () { if (!on) setOn(true); else showAdvice(true); });
 
     root.appendChild(dim); root.appendChild(bubble); root.appendChild(btn);
     document.body.appendChild(root);
-    els = { root: root, dim: dim, bubble: bubble, portrait: portrait, name: name, role: role, say: say, next: next, show: show, off: off, btn: btn };
+    els = { row: row, root: root, dim: dim, bubble: bubble, portrait: portrait, name: name, role: role, say: say, next: next, show: show, off: off, btn: btn };
   }
 
   // Fill a container with the advisor's face: the cartoon portrait if the portrait code exists, else a letter medallion.
@@ -126,7 +138,7 @@ var DolAdvisor = (function () {
   // ---- Which step is next? --------------------------------------------------------------------------------------
   // A step waits for its year. If the player has moved past a step's year (a loaded game, or they raced ahead), skip it.
   function settle() {
-    while (idx < steps.length && steps[idx].year < year) idx++;
+    while (idx < steps.length && steps[idx].year < year && !steps[idx].tour) idx++;   // tour steps are for any year (a replay)
     if (idx >= steps.length) finished = true;
   }
 
@@ -137,8 +149,10 @@ var DolAdvisor = (function () {
 
   function showCurrent() {
     if (!started || !on || !inited) { hideBubble(); return; }
+    if (advising) return;                            // the advice chain owns the bubble until it ends
     advisorPerson = findAdvisor();
     if (!advisorPerson) { hideBubble(); return; }   // only colonies with an advisor get one
+    if (pendingAdvice) { pendingAdvice = false; if (startAdvice(false)) return; }
     if (finished) { hideBubble(); updateButton(); return; }
     settle();
     if (finished) { hideBubble(); save(); updateButton(); return; }
@@ -146,7 +160,7 @@ var DolAdvisor = (function () {
     if (s.year > year) { hideBubble(); updateButton(); return; }   // not this year yet; the round button stays for tips
     // The step waits for a card to close, but the player already closed it this year (before pressing Next on the
     // step before), so that event will never come again. Skip the step instead of waiting forever.
-    if (TRACKED.indexOf(s.wait) >= 0 && seen[s.wait] === s.year) { idx++; save(); showCurrent(); return; }
+    if (seenFor(s)) { consume(s.wait); idx++; save(); showCurrent(); return; }
     if (typeof s.skipIf === "function") {
       var skip = false;
       try { skip = !!s.skipIf(); } catch (e) { skip = false; }
@@ -154,7 +168,7 @@ var DolAdvisor = (function () {
       // again shortly before deciding the step has already happened.
       if (skip && !s._rechecked) { s._rechecked = true; setTimeout(function () { if (steps[idx] === s) showCurrent(); }, 900); hideBubble(); return; }
       s._rechecked = false;
-      if (skip) { idx++; save(); showCurrent(); return; }
+      if (skip) { consume(s.wait); idx++; save(); showCurrent(); return; }
     }
     display(s);
   }
@@ -171,13 +185,21 @@ var DolAdvisor = (function () {
     els.role.textContent = advisorPerson.role || "";
     els.say.textContent = text;
     var waitsNext = s.wait === "next" || !s.wait;
-    els.next.hidden = !(waitsNext || s.canSkip);
+    // Choice buttons (a step may offer its own instead of Next). Each is { label, go: "next" | "off" | <step id> } or { label, run: fn }.
+    Array.prototype.slice.call(els.row.querySelectorAll(".adv-choice")).forEach(function (b) { b.remove(); });
+    (s.choices || []).forEach(function (c) {
+      if (!c) return;
+      var b = el("button", "adv-choice", c.label); b.type = "button";
+      b.addEventListener("click", function () { choose(s, c); });
+      els.row.insertBefore(b, els.show);
+    });
+    els.next.hidden = !!(s.choices && s.choices.length) || !(waitsNext || s.canSkip);
     els.show.hidden = !s.showMe;
     els.btn.hidden = true;
     els.bubble.hidden = false;
     // Restart the slide-in animation by toggling the class (reading offsetWidth forces the browser to notice).
     els.bubble.classList.remove("adv-in"); void els.bubble.offsetWidth; els.bubble.classList.add("adv-in");
-    lastKey = ""; tries = 0;
+    lastKey = ""; tries = 0; scrolledNode = null;
     follow();
   }
 
@@ -198,13 +220,18 @@ var DolAdvisor = (function () {
 
   // ---- Finding the target and drawing the spotlight -------------------------------------------------------------
   // Returns { l, t, w, h, round } in screen pixels, or null if there is no target (or it cannot be found yet).
-  function resolveTarget(s) {
-    var t = s && s.target;
-    if (!t) return null;
+  var scrolledNode = null;
+  function resolveOne(t) {
     var node = null;
     if (t.tut) node = document.querySelector('[data-tut="' + t.tut + '"]');
+    else if (t.sel) node = document.querySelector(t.sel);
     else if (t.card) node = document.querySelector('[data-tut="card"]');   // any open card carries this mark
     if (node) {
+      // A target inside a scrolling card may be out of sight: bring it in view (the bubble then sits beside it, not on it).
+      if (node !== scrolledNode) {
+        scrolledNode = node;
+        try { if (node.parentElement && node.parentElement.closest('[data-tut="card"], .dolcard')) node.scrollIntoView({ block: "nearest" }); } catch (e) { /* old browser */ }
+      }
       var r = node.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return null;     // hidden things have no size
       return { l: r.left, t: r.top, w: r.width, h: r.height, round: false };
@@ -214,6 +241,12 @@ var DolAdvisor = (function () {
       if (p && isFinite(p.x) && isFinite(p.y)) return { l: p.x - TOWN_SIZE / 2, t: p.y - TOWN_SIZE / 2, w: TOWN_SIZE, h: TOWN_SIZE, round: true };
     }
     return null;
+  }
+  // `or` is a fallback target to ring until the thing "Show me" opens is on screen.
+  function resolveTarget(s) {
+    var t = s && s.target;
+    if (!t) return null;
+    return resolveOne(t) || (t.or ? resolveOne(t.or) : null);
   }
 
   var tries = 0;
@@ -257,7 +290,10 @@ var DolAdvisor = (function () {
       var right = [r.l + r.w + g2, clampY(cy)], left = [r.l - bw - g2, clampY(cy)];
       // A wide strip (the Orders tray) sits along an edge, so above/below is tidier and leaves the corner buttons free.
       var wide = r.w > r.h * 2, lowerHalf = r.t + r.h / 2 > vh / 2;
-      spots = narrow ? [above, below] : wide ? (lowerHalf ? [above, below, right, left] : [below, above, right, left]) : [right, left, below, above];
+      // Something low on the screen (the tray's buttons) gets the bubble above it, so the bubble never sits on the tray's
+      // other buttons such as End the year.
+      var nearBottom = r.t > vh * 0.72;
+      spots = narrow ? [above, below] : (wide || nearBottom) ? (lowerHalf ? [above, below, right, left] : [below, above, right, left]) : [right, left, below, above];
     }
     var bl = [MARGIN, vh - bh - DEFAULT_BOTTOM], tl = [MARGIN, TOP_SAFE + 6], br = [vw - bw - MARGIN, vh - bh - MARGIN], tr = [vw - bw - MARGIN, TOP_SAFE + 6];
     spots = r ? spots.concat([bl, tl, br, tr]) : [bl];
@@ -314,11 +350,44 @@ var DolAdvisor = (function () {
   function complete(s) {
     if (!s || s !== current) return;
     if (s.oneOff) { hideBubble(); return; }        // a "tip" opened from the round button: no progress changes
+    if (s.wait && s.wait !== "next") consume(s.wait);
+    tidy(s);
     idx = steps.indexOf(s) + 1;
     if (idx >= steps.length) finished = true;
     save();
     hideBubble();
     maybeShow(AFTER_ACTION_MS);
+  }
+
+  // A tour step's "Show me" opened a card, screen or zoom level: put it all back before the next step, so the player is
+  // never left with a card covering the next thing we point at. Done quietly: these events are not the player's doing.
+  function tidy(s) {
+    if (!s || !s.tour) return;
+    quiet = true;
+    try {
+      if (typeof DolCards !== "undefined" && DolCards.isOpen && DolCards.isOpen()) DolCards.close();
+      if (typeof DolPanels !== "undefined" && DolPanels.openScreenId && DolPanels.openScreenId() && DolPanels.hide) DolPanels.hide();
+      var f = s.after && s.after.goLevel ? page("goLevel") : null;
+      if (f) f(s.after.goLevel);
+    } catch (e) { /* tidying is a nicety */ }
+    quiet = false;
+  }
+
+  // Jump to another step by id (a choice button such as "Skip the tour").
+  function gotoStep(from, id) {
+    var i = indexOf(id);
+    if (i < 0) { complete(from); return; }
+    tidy(from);
+    idx = i; finished = false; save();
+    hideBubble();
+    maybeShow(AFTER_ACTION_MS);
+  }
+  function choose(s, c) {
+    if (s !== current) return;
+    if (c.run) { c.run(); return; }
+    if (c.go === "off") setOn(false);
+    else if (!c.go || c.go === "next") complete(s);
+    else gotoStep(s, c.go);
   }
 
   function matches(s, data) {
@@ -327,10 +396,26 @@ var DolAdvisor = (function () {
     for (var k in s.match) if (Object.prototype.hasOwnProperty.call(s.match, k) && data[k] !== s.match[k]) return false;
     return true;
   }
+  // Did the player already cause this step's event, this year?
+  function seenFor(s) {
+    if (!s.wait || s.wait === "next" || !seen[s.wait]) return false;
+    return seen[s.wait].some(function (e) { return e.year === s.year && matches(s, e.data); });
+  }
+  function consume(name) { delete seen[name]; }
 
   function onEvent(name, data) {
-    // Remember the "closed" events whatever the current step is, so a later step that waits for one can tell it already happened.
-    if (TRACKED.indexOf(name) >= 0) seen[name] = year;
+    // Remember what the player did, whatever the current step is (not while a tour step is showing or while we are tidying:
+    // then it was our own "Show me").
+    if (names[name] && !quiet && !(current && current.tour)) {
+      (seen[name] = seen[name] || []).push({ year: year, data: data });
+      if (seen[name].length > 12) seen[name].shift();
+    }
+    // Advice is due once the new year's news card is closed.
+    if (name === "news:close" && started && on && year >= 1764 && adviceYear !== year) {
+      adviceYear = year; pendingAdvice = true;
+      if (!current) maybeShow(500);
+      else if (current.tip) { complete(current); return; }   // the year's one-line tip makes way for the advice
+    }
     if (!started || !on || !current || current.oneOff) { return; }
     if (current.wait === name && matches(current, data)) {
       complete(current);   // complete() pauses a moment so the player sees the result before the next words
@@ -343,6 +428,7 @@ var DolAdvisor = (function () {
   function runShowMe(s) {
     if (!s || !s.showMe) return;
     var m = s.showMe, f;
+    if (m.openCard && typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: m.openCard, id: m.openCard });
     if (m.goTown && (f = page("goTown"))) f(m.goTown);
     if (m.goLevel && (f = page("goLevel"))) f(m.goLevel);
     if (m.openTown && (f = page("openTown"))) f(m.openTown);
@@ -361,29 +447,188 @@ var DolAdvisor = (function () {
     on = v; save();
     if (!inited) return;
     if (!v) {
+      advising = false; pendingAdvice = false;
+      tidy(current);                      // leaving mid-tour: close what Show me opened
       hideBubble();
       if (was && typeof DolBus !== "undefined") DolBus.emit("advisor:off", {});
     } else {
       if (!was && typeof DolBus !== "undefined") DolBus.emit("advisor:on", {});
       showCurrent();
       // Nothing waiting for this year? Give a quick tip instead of silence.
-      if (started && !current) showTip();
+      if (started && !current) showAdvice(true);
     }
   }
 
-  // A one-off tip (from the round button when nothing is waiting): never changes saved progress.
-  function showTip() {
+  // ---- "My advice this year" ---------------------------------------------------------------------------------------
+  // From 1764 on, once the year's news is closed, the advisor gives one to three concrete tips worked out from the game
+  // itself. Every tip is a row in RULES below: a plain test on the numbers and the words to say. A tip that fits exactly one
+  // catalogue action (DolActions) also gets a "Do it for me" button. Nothing here changes a rule; it only reads the game
+  // (DolPlay.preview is an exact, side-effect-free look at next year) and, when asked, presses the same buttons the player could.
+  var ADVICE_MAX = 3;
+  var HOARD_COIN = 150;                 // more Coin than this sitting idle earns a nudge to invest
+  var FOOD_SECTORS = ["farms", "fisheries"];
+  var INVEST_SECTORS = ["fisheries", "mills", "trading", "shipyards", "lumber", "farms"];   // good all-round builds, best first
+  var SECTOR_NAME = { farms: "Farms", fisheries: "Fisheries", mills: "a Mill", trading: "a Trading house", shipyards: "a Shipyard", lumber: "a Lumber camp", schools: "a School", plantations: "Plantations", militia: "a Militia company" };
+  var SCORE_NAME = { wealth: "Wealth", people: "People", service: "Service", influence: "Influence" };
+  var SCORE_HINT = {
+    wealth: "Build things that earn Coin, such as Fisheries or a Trading house.",
+    people: "Food and farms keep your people growing.",
+    service: "Sending aid or calling the militia earns Service. Look in the Ledger.",
+    influence: "Invite someone to your Council, or build a Trading house."
+  };
+
+  function dol(fn, fallback) { try { return fn(); } catch (e) { return fallback; } }
+  function takeSnap() {
+    if (typeof DolPlay === "undefined" || !DolPlay.standings) return null;
+    return dol(function () { var st = DolPlay.standings(); return { year: DolPlay.year(), rank: st.rank, mine: st.mine }; }, null);
+  }
+  function ordinal(n) { var v = n % 100, t = ["th", "st", "nd", "rd"]; return n + (t[(v - 20) % 10] || t[v] || t[0]); }
+
+  // Find one legal catalogue action that builds one of `sectors` (first sector in the list wins) in any of your towns.
+  function findBuild(ctx, sectors) {
+    if (typeof DolActions === "undefined" || !DolActions.list || !ctx.pv || !ctx.pv.towns) return null;
+    var lists = ctx.pv.towns.map(function (t) { return { t: t, list: dol(function () { return DolActions.list({ level: "town", town: t.id }); }, []) }; });
+    for (var i = 0; i < sectors.length; i++) {
+      for (var j = 0; j < lists.length; j++) {
+        for (var k = 0; k < lists[j].list.length; k++) {
+          var e = lists[j].list[k];
+          if (e && e.legal && e.order && e.order.type === "invest" && e.order.sector === sectors[i]) return { entry: e, town: lists[j].t.name, sector: sectors[i] };
+        }
+      }
+    }
+    return null;
+  }
+  function buildAct(b) { return b ? { entry: b.entry, said: "I would build " + SECTOR_NAME[b.sector] + " in " + b.town + "." } : null; }
+
+  // Each rule: (ctx) -> null or { text, act? }. The table order is the priority order.
+  var RULES = [
+    function coinShort(c) {
+      if (c.pv && c.pv.coin && c.pv.coin.end < 0) return { text: "Careful: with these orders you would run out of Coin by the end of the year. Remove an order, or raise taxes in the Assembly." };
+    },
+    function boycott(c) {
+      var lines = c.br && c.br.lines || [];
+      if (lines.some(function (l) { return l.indexOf("A boycott") === 0; })) {
+        return { text: "A boycott is called this year. It only works if enough colonies join, and joining costs your trade. So every colony is tempted to stay out and let the others pay! Decide in the Assembly." };
+      }
+    },
+    function angryTown(c) {
+      var towns = c.pv && c.pv.towns || [];
+      for (var i = 0; i < towns.length; i++) {
+        if (towns[i].mood && towns[i].mood.now === "angry") {
+          var m = dol(function () { return DolPlay.townMood(towns[i].id); }, null), why = "";
+          if (m && m.reasons) m.reasons.forEach(function (r) { if (!why && /unhappy|restless|high|Not enough|leaving|Troops/.test(r)) why = r; });
+          return { text: "Look at " + towns[i].name + ": the people there are angry. " + (why || "Open its card to see why.") };
+        }
+      }
+    },
+    function food(c) {
+      var f = c.pv && c.pv.goods && c.pv.goods.food;
+      if (f && f.made < f.used) {
+        var b = findBuild(c, FOOD_SECTORS);
+        return { text: "Your people will eat more Food than you make. Build farms or fisheries so nobody goes hungry.", act: buildAct(b) };
+      }
+    },
+    function rank(c) {
+      if (!c.st || !snapPrev || !snapPrev.mine || c.st.rank <= snapPrev.rank) return null;
+      var worst = null, drop = 0;
+      Object.keys(SCORE_NAME).forEach(function (k) { var d = (snapPrev.mine[k] || 0) - (c.st.mine[k] || 0); if (d > drop) { drop = d; worst = k; } });
+      var said = "Your rank slipped from " + ordinal(snapPrev.rank) + " to " + ordinal(c.st.rank) + ". ";
+      return { text: said + (worst ? "Your " + SCORE_NAME[worst] + " score fell most. " + SCORE_HINT[worst] : "The other colonies grew faster than you did this year.") };
+    },
+    function hoard(c) {
+      if (c.pv && c.pv.coin && c.pv.coin.now > HOARD_COIN) {
+        return { text: "You have " + Math.round(c.pv.coin.now) + " Coin sitting in the chest, and idle Coin earns nothing. Invest some in a town.", act: buildAct(findBuild(c, INVEST_SECTORS)) };
+      }
+    },
+    function noOrders(c) {
+      if (year > 1763 && c.draftEmpty) return { text: "You have not given any orders yet. Orders are how your colony grows. Click a town to see what it can do." };
+    }
+  ];
+
+  function adviceList() {
+    if (typeof DolPlay === "undefined" || !DolPlay.preview) return [];
+    var ctx = {
+      pv: dol(function () { var p = DolPlay.preview(); return p && p.ok ? p : null; }, null),
+      st: dol(function () { return DolPlay.standings(); }, null),
+      br: dol(function () { return DolPlay.britain(); }, null),
+      draftEmpty: dol(function () { return DolPlay.draft().list.length === 0; }, false)
+    };
+    var out = [];
+    for (var i = 0; i < RULES.length && out.length < ADVICE_MAX; i++) {
+      var r = dol(function () { return RULES[i](ctx); }, null);
+      if (r && r.text) out.push(r);
+    }
+    return out;
+  }
+
+  // "Do it for me": the same call and the same bus event the player's own button would make.
+  function doIt(entry) {
+    if (!entry) return { ok: false };
+    if (entry.policy) {
+      var r1 = dol(function () { return DolPlay.setPolicy(entry.policy.key, entry.policy.value); }, { ok: false });
+      if (r1 && r1.ok !== false && typeof DolBus !== "undefined") DolBus.emit("policy:set", { key: entry.policy.key, value: entry.policy.value });
+      return r1 || { ok: false };
+    }
+    var r2 = dol(function () { return DolPlay.addOrder(entry.order); }, { ok: false });
+    if (r2 && r2.ok && typeof DolBus !== "undefined") DolBus.emit("order:add", { order: r2.order || entry.order });
+    return r2 || { ok: false };
+  }
+
+  // Show the tips one bubble at a time. Returns false (and shows nothing) when there is nothing to say and it was not asked for.
+  function startAdvice(manual) {
+    if (!started || !on) return false;
     advisorPerson = findAdvisor();
-    if (!advisorPerson || typeof DolAdvisorScript === "undefined") return;
-    var tips = DolAdvisorScript.tips || {};
-    display({ id: "tip-now", year: year, target: null, wait: "next", oneOff: true, say: tips[year] || DolAdvisorScript.generalTip || "Good luck!" });
+    if (!advisorPerson) return false;
+    var list = adviceList();
+    if (!list.length) {
+      if (!manual) return false;
+      advising = true;
+      display({ id: "advice-none", year: year, target: null, wait: "next", oneOff: true, say: "Nothing urgent this year. " + ((DolAdvisorScript && (DolAdvisorScript.tips[year] || DolAdvisorScript.generalTip)) || "Good luck!"),
+        choices: [{ label: "Thanks", run: endAdvice }] });
+      return true;
+    }
+    advising = true;
+    showAdviceItem(list, 0, "");
+    return true;
+  }
+  function showAdviceItem(list, i, note) {
+    if (i >= list.length) { endAdvice(); return; }
+    var it = list[i], more = function () { showAdviceItem(list, i + 1, ""); };
+    var choices = [{ label: "Thanks", run: more }];
+    if (it.act && it.act.entry) {
+      choices.push({ label: "Do it for me", run: function () {
+        var r = doIt(it.act.entry);
+        if (r && r.ok !== false) showAdviceItem(list, i + 1, "Done!");
+        else showAdviceItem(list.slice(0, i).concat([{ text: "That did not work just now. Try it yourself from the town card." }], list.slice(i + 1)), i, "");
+      } });
+    }
+    var head = (note ? note + " " : "") + (list.length > 1 ? "Advice " + (i + 1) + " of " + list.length + ". " : "My advice this year. ");
+    display({ id: "advice-" + i, year: year, target: null, wait: "next", oneOff: true, advice: true, say: head + it.text + (it.act && it.act.said ? " " + it.act.said : ""), choices: choices });
+  }
+  function endAdvice() { advising = false; hideBubble(); maybeShow(AFTER_ACTION_MS); }
+
+  // The round button, and "advice any time": gives the tips (or a short tip when all is well).
+  function showAdvice(manual) {
+    if (!started || !on) return false;
+    if (advising) return true;
+    return startAdvice(!!manual);
+  }
+
+  // Replay the opening tour from "Shall I show you around?" (for the Objectives card's "Show me around again" button).
+  function tour() {
+    if (!inited) return false;
+    if (!started) { pendingJump = "tour-offer"; return true; }
+    advising = false; pendingAdvice = false;
+    on = true; seen = {}; finished = false; idx = indexOf("tour-offer"); save();
+    hideBubble(); showCurrent();
+    return true;
   }
 
   // Test links turn saving off, so they cannot reset or overwrite the player's real lesson progress.
   function setSaving(v) { saving = !!v; }
 
   function reset() {
-    idx = 0; finished = false; on = true; seen = {}; save();
+    idx = 0; finished = false; on = true; seen = {}; advising = false; save();
     if (started) { hideBubble(); maybeShow(0); }
   }
 
@@ -392,7 +637,7 @@ var DolAdvisor = (function () {
     var i = indexOf(id);
     if (i < 0) return false;
     if (!started) { pendingJump = id; return true; }
-    idx = i; finished = false; on = true; seen = {};
+    idx = i; finished = false; on = true; seen = {}; advising = false;
     if (steps[i].year > year) year = steps[i].year;
     save(); hideBubble(); showCurrent();
     return true;
@@ -424,19 +669,23 @@ var DolAdvisor = (function () {
     DolBus.on("game:start", onGameStart);
     DolBus.on("year:start", function (d) {
       if (d && typeof d.year === "number") year = Math.max(year, d.year);
+      // Remember where the colony stood at the start of each year, so advice can say what made the rank fall.
+      var sn = takeSnap();
+      if (sn && (!snapNow || snapNow.year !== sn.year)) { snapPrev = snapNow; snapNow = sn; }
       // A step left over from an earlier year (the player raced ahead) would hang on screen forever: drop it, and
       // settle() then skips every remaining step of the earlier years. A one-off tip is not progress, so it stays.
       if (started && current && !current.oneOff && current.year < year) hideBubble();
       if (started && !current) maybeShow(0);
     });
     // Every event that any step might wait for. One listener each; it only acts if the current step is waiting for it.
-    var names = {};
     steps.forEach(function (s) { if (s.wait && s.wait !== "next") names[s.wait] = true; });
-    ["card:open", "card:close", "town:select", "screen:open", "screen:close", "level:change", "order:add", "order:remove", "news:open", "news:close"].forEach(function (n) { names[n] = true; });
+    ["card:open", "card:close", "town:select", "screen:open", "screen:close", "level:change", "order:add", "order:remove", "policy:set", "news:open", "news:close"].forEach(function (n) { names[n] = true; });
     Object.keys(names).forEach(function (n) { DolBus.on(n, function (d) { onEvent(n, d); }); });
 
     // The map moves under the spotlight when the player drags or zooms, and the window can resize.
     window.addEventListener("resize", kick);
+    // A card slides in and its contents scroll: look again when that finishes (capture: these events do not bubble).
+    ["animationend", "transitionend", "scroll"].forEach(function (t) { window.addEventListener(t, kick, { passive: true, capture: true }); });
     ["pointerup", "wheel", "keyup"].forEach(function (t) { window.addEventListener(t, kick, { passive: true }); });
     // Enter = Next. We never touch the arrow keys (the map uses them), and we leave Enter alone on buttons and fields.
     document.addEventListener("keydown", function (e) {
@@ -448,5 +697,5 @@ var DolAdvisor = (function () {
     });
   }
 
-  return { init: init, setSaving: setSaving, isOn: function () { return on; }, setOn: setOn, reset: reset, jump: jump };
+  return { init: init, setSaving: setSaving, isOn: function () { return on; }, setOn: setOn, reset: reset, jump: jump, tour: tour, advice: function () { return showAdvice(true); } };
 })();

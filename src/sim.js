@@ -586,6 +586,9 @@ var DolSim = (function () {
       if (gi === IMP && boycottBlocks(s, b, year)) return;
       dealDone[key] = 1;
       a.g[gi] -= o.give.amount; b.g[gi] += o.give.amount; b.g[gt] -= o.get.amount; a.g[gt] += o.get.amount;
+      // report only: what each side gave and got, so the storehouse can add up (a gives gi and gets gt; b the reverse)
+      REP[ci].ordered[gi] += o.give.amount; REP[ci].traded[gi] -= o.give.amount; REP[ci].traded[gt] += o.get.amount;
+      REP[cj].traded[gi] += o.give.amount; REP[cj].traded[gt] -= o.get.amount;
       [ci, cj].forEach(function (x) { s.c[x].gw += R.DEAL_GOODWILL; addInfluence(s.c[x], R.DEAL_INFLUENCE); T[x].deals++; });
       note(ev, ci, "Trade with " + R.COLONIES[cj].name + ": gave " + o.give.amount + " " + R.GOODS[gi].name + ", got " + o.get.amount + " " + R.GOODS[gt].name + ".");
       note(ev, cj, "Trade with " + R.COLONIES[ci].name + ": got " + o.give.amount + " " + R.GOODS[gi].name + ", gave " + o.get.amount + " " + R.GOODS[gt].name + ".");
@@ -613,7 +616,7 @@ var DolSim = (function () {
       var paid = ic.coin;
       for (g = 0; g < GN; g++) {
         var missing = ic.goods[g] - c.g[g];
-        REP[ci].used[g] += Math.min(ic.goods[g], c.g[g]); if (missing > 0) REP[ci].bought[g] += missing;
+        REP[ci].used[g] += Math.min(ic.goods[g], c.g[g]); REP[ci].ordered[g] += Math.min(ic.goods[g], c.g[g]); if (missing > 0) REP[ci].bought[g] += missing;
         if (missing > 0) { paid += buyUnits(s, g, missing); c.g[g] = 0; } else c.g[g] -= ic.goods[g];
       }
       REP[ci].orders += paid;
@@ -731,7 +734,7 @@ var DolSim = (function () {
         var cap = R.GOODS[g].cap * (0.5 + R.STORAGE_PER_LABOUR * L / 20);
         var sell = c.g[g] - keep;
         if (sell > 0) { var rev = sellUnits(s, g, sell); c.coin += rev; c.g[g] -= sell; rp.sold += rev; rp.soldUnits[g] += sell; }
-        if (c.g[g] > cap) c.g[g] = cap;
+        if (c.g[g] > cap) { rp.lost[g] += c.g[g] - cap; c.g[g] = cap; }   // report only: what the storehouse could not hold
       }
       // the boycott hurts: a joiner keeps less of what it earned this year (stopping British imports hurts all trade a little)
       if (joined && c.coin > coinBefore) { rp.boycottLoss = (c.coin - coinBefore) * R.BOYCOTT_INCOME_LOSS; c.coin -= (c.coin - coinBefore) * R.BOYCOTT_INCOME_LOSS; }
@@ -890,7 +893,7 @@ var DolSim = (function () {
   function newReport() {
     var z = function () { return [0, 0, 0, 0, 0, 0]; };
     return { taxes: 0, land: 0, frontier: 0, buildings: 0, news: 0, tea: 0, smuggled: 0, sold: 0, foodBought: 0, importsBought: 0, upkeep: 0, stamp: 0, suspended: 0,
-      dutyGoods: 0, orders: 0, interest: 0, relief: 0, aidIn: 0, boycottLoss: 0, coinStart: 0, made: z(), used: z(), bought: z(), soldUnits: z(), dutyUnits: z() };
+      dutyGoods: 0, orders: 0, interest: 0, relief: 0, aidIn: 0, boycottLoss: 0, coinStart: 0, made: z(), used: z(), bought: z(), soldUnits: z(), dutyUnits: z(), ordered: z(), traded: z(), lost: z() };
   }
   // Turns the raw numbers into ledger lines (rounded to 2 places, like the state) plus per-good made/used. Lines that
   // are not Coin (the goods Britain takes) say coin:false and are not in the total. "other" is whatever small Coin
@@ -919,7 +922,10 @@ var DolSim = (function () {
     lines.forEach(function (l) { l.amount = r2(l.amount); l.coin = true; });
     lines.push({ key: "dutyGoods", label: "Goods taken by Britain's duties (worth about)", amount: -r2(r.dutyGoods), coin: false });
     var goods = {};
-    R.GOODS.forEach(function (gd, g) { goods[gd.id] = { made: r2(r.made[g]), used: r2(r.used[g]), sold: r2(r.soldUnits[g]), bought: r2(r.bought[g]), taken: r2(r.dutyUnits[g]) }; });
+    // "used" counts goods bought and then used up too (a Food shortfall that was bought and eaten), so made + bought - used - sold - taken + traded - lost = the change in stock.
+    // "ordered" is the part of it your orders took out of the stock (buildings, deals), which the resource bar subtracts as you plan.
+    R.GOODS.forEach(function (gd, g) {
+      goods[gd.id] = { made: r2(r.made[g]), used: r2(r.used[g] + r.bought[g]), ordered: r2(r.ordered[g]), traded: r2(r.traded[g]), lost: r2(r.lost[g]), sold: r2(r.soldUnits[g]), bought: r2(r.bought[g]), taken: r2(r.dutyUnits[g]) }; });
     return { coinStart: r2(coinStart), coinEnd: r2(coinEnd), lines: lines, goods: goods };
   }
 

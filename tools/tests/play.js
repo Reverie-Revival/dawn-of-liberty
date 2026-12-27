@@ -686,6 +686,45 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     check(P.townMood("not-a-town") === null && typeof calm === "number", "unknown towns give null");
   }
 
+  // 16b. Faces really change. Over a normal game in four colonies most faces are happy but some are uneasy and none angry; under
+  // high taxes (a harsh game) the faces turn uneasy and angry. Fails if the thresholds drift back to "everyone smiles forever".
+  {
+    const count = (mode) => {
+      const n = { happy: 0, uneasy: 0, angry: 0 };
+      ["virginia", "massachusetts", "south-carolina", "new-york"].forEach((m) => {
+        P.start(m, 5);
+        for (let y = 1763; y <= 1775; y++) {
+          const o = S.planOrders(engineState(), eidOf(m), PREFS);
+          if (mode === "harsh") { o.pol = o.pol || {}; o.pol.tax = "high"; }
+          draftFrom(o);
+          T13.townsOf(m).forEach((t) => { n[P.townMood(t.id).face]++; });
+          P.done();
+        }
+      });
+      return n;
+    };
+    const calm = count("normal"), harsh = count("harsh"), total = calm.happy + calm.uneasy + calm.angry;
+    check(calm.happy / total >= 0.6, "normal play should show mostly happy faces: " + JSON.stringify(calm));
+    check(calm.uneasy > 0, "normal play should show some uneasy faces: " + JSON.stringify(calm));
+    check(harsh.uneasy > 0 && harsh.angry > 0, "harsh taxes should make towns uneasy and angry: " + JSON.stringify(harsh));
+    check(harsh.happy < calm.happy, "harsh taxes should leave fewer happy faces than normal play");
+    check(calm.happy + harsh.happy > 0 && calm.uneasy + harsh.uneasy > 0 && calm.angry + harsh.angry > 0, "all three faces should appear across the two games");
+  }
+
+  // 16c. Goods on the resource bar go down as orders are added: the preview says how much of each good your draft's orders take
+  // out of the stock ("ordered"). A fishery order must lower Timber's available number by exactly its Timber cost.
+  {
+    P.start("virginia", 6);
+    const before = P.preview().goods, cost = P.legal().invest.filter((e) => e.sector === "fisheries")[0].goods;
+    const timber = R.GOODS.map((g) => g.id).indexOf("timber");
+    check(before.timber.ordered === 0, "with no orders nothing is ordered out of the stock");
+    check(P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" }).ok, "fishery order refused");
+    const after = P.preview().goods, left = (g) => g.now - g.ordered;
+    check(cost[timber] > 0 && Math.abs(left(after.timber) - (before.timber.now - Math.min(cost[timber], before.timber.now))) < 0.01,
+      "a fishery should lower Timber available by its Timber cost (cost " + cost[timber] + ", ordered " + after.timber.ordered + ")");
+    check(Object.keys(after).every((k) => typeof after[k].ordered === "number" && after[k].ordered >= 0 && after[k].ordered <= after[k].now + 1e-9), "ordered goods must be between 0 and the stock");
+  }
+
   // 17. The action catalogue: every entry has plain words, at least one pro and one con, a way to do it, and unique ids.
   // Also the written reasons table itself, so a new law option or building cannot be added without its pros and cons.
   {

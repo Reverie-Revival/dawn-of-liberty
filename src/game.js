@@ -372,11 +372,14 @@
   function announceStart(opts, withNews) {
     bus("game:start", { colony: state.player, loaded: !!opts.load });
     // A brand-new game opens with the Objectives card (the goal card if that kind is not known yet); the 1763 news follows when it closes (see the goal:close listener in boot).
-    if (withNews && !opts.load && !opts.instant && have("DolCards")) { state.goalFirst = true; bus("year:start", { year: DolPlay.year() }); if (!(DolCards.open({ kind: "objectives", id: state.player }) || DolCards.open({ kind: "goal", id: "goal" }))) { state.goalFirst = false; showNews(DolPlay.year()); } return; }
+    if (withNews && !opts.load && !opts.instant && have("DolCards")) { state.goalFirst = true; bus("year:start", { year: DolPlay.year() }); if (!(DolCards.open({ kind: "objectives", id: "objectives" }) || DolCards.open({ kind: "goal", id: "goal" }))) { state.goalFirst = false; showNews(DolPlay.year()); } return; }
     if (withNews) showNews(DolPlay.year()); else bus("year:start", { year: DolPlay.year() });
   }
 
   // ---- The news of the year ------------------------------------------------------------------------------------------
+  // The news after the opening Objectives card. It waits one tick (setTimeout 0) so the card that CLOSED the objectives (a town card the
+  // player tapped) has finished opening first; opening the news inside that moment tangled the two cards and the news never closed properly.
+  function afterGoal() { setTimeout(function () { showNews(DolPlay.year()); }, 0); }
   // Each year opens with a news card. DolCards draws it (the same card design as everything else); if it is missing, a plain card of our own appears.
   let ownNews = null;
   function showNews(year) {
@@ -686,9 +689,9 @@
     });
     // The goal card is shown once, before the first news. When it closes, the 1763 news follows. The flag is cleared first so a
     // card that replaces the goal card (the news itself) cannot start this twice.
-    DolBus.on("goal:close", function () { if (!state.goalFirst) return; state.goalFirst = false; showNews(DolPlay.year()); });
+    DolBus.on("goal:close", function () { if (!state.goalFirst) return; state.goalFirst = false; afterGoal(); });
     // The Objectives card replaces the goal card at the start; DolCards says card:close (not goal:close) when it closes.
-    DolBus.on("card:close", function (p) { if (p && p.kind === "objectives" && state.goalFirst) { state.goalFirst = false; showNews(DolPlay.year()); } });
+    DolBus.on("card:close", function (p) { if (p && p.kind === "objectives" && state.goalFirst) { state.goalFirst = false; afterGoal(); } });
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
     DolBus.on("card:open", function (d) { if (d.kind === "news") markNewsCard(); else { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); } });
