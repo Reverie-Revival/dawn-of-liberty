@@ -151,3 +151,76 @@ buying people. Nothing on screen until the owner has read the words.
 | 5 | the 1765 to 1776 unlocks (homespun, conventions, Congress delegates, minutemen, powder, treaties), history choice cards, side objectives |
 
 The advisor's tour and tips grow with each phase.
+
+## Owner's additions (2026-12-27): grow things in tiers, unlock by doing, history that comes to you
+
+### Buildings grow in three tiers
+
+Building the same thing again makes it **bigger and better**, and it looks bigger in the town. Each tier makes more,
+costs more to build and to run, and the higher tiers need something else first. (The engine already has building
+levels 1 to 5 with diminishing returns: tier 1 = levels 1 to 2, tier 2 = levels 3 to 4, tier 3 = level 5.)
+
+| Building | Tier 1 | Tier 2 (needs) | Tier 3 (needs) |
+|---|---|---|---|
+| Farm | Family farms | Grain farms and barns (a lumber camp) | Wheat estates with a grist mill (a mill) |
+| Fishery | Fishing boats | Fishing fleet and drying racks (a lumber camp; town of 1,500+) | Fleet with salt works and a fish market (a trading house: salt comes by sea) |
+| Lumber | Woodcutters' camp | Sawpit and log yard | Sawmill (a mill) |
+| Mill | Grist mill | Mill and distillery | Merchant mills (a road to the town, phase 3) |
+| Shipyard | Boatyard (a lumber camp) | Shipyard with a slipway (tier 2 lumber) | Great shipyard with ropewalk (a trading house) |
+| Trading house | Store | Trading house and warehouse (a shipyard) | Merchant house with ships at sea (tier 2 shipyard) |
+| School | Dame school | Grammar school (a printer) | Academy, then a college charter (tier 2 school, printer) |
+| Militia | Militia green | Drill hall and powder magazine | Fort and, from 1774, minutemen companies |
+| Plantation | held for the owner's review | | |
+
+### Unlocks: history AND what you have done
+
+An action appears when **both** are true: history has reached it (its "From" year) and you have built or done what
+it needs. Locked actions you are close to are shown greyed in a desk's **"Coming soon"** list with the plain reason
+("Needs a printer: build a school first, then appoint a printer"), so there is always a next goal in sight.
+
+| Unlocks | Needs |
+|---|---|
+| Shipyard | a lumber camp, a harbour town |
+| Trading house | a harbour town and two other buildings |
+| Public printer | a school |
+| College charter | tier 2 school and a printer |
+| Loan office | a trading house |
+| Roads and bridges | a lumber camp |
+| Frontier rangers | a militia green |
+| Committee of correspondence | a printer, and 1772 |
+| Boundary treaty | two envoys sent to that nation, and 1768 |
+| Minutemen | tier 2 militia, and 1774 |
+
+So 1763 opens with about 15 actions, and the rest arrive as **you grow and as history moves**.
+
+### History that comes to you: events with stages
+
+Some things happen to your colony, by **visible rules** (no dice): a crowded, busy port can catch smallpox; a colony
+with too few farms suffers in a poor harvest year from the news deck; low Frontier Peace brings raids. Each event card
+says what is happening, **what will happen next year if you do nothing** (the preview shows it), and two or three
+responses with their costs. Ignored, an event grows a stage worse each year (up to 3); answered, it ends or shrinks,
+but the Coin and goods spent could have gone elsewhere. The advisor suggests a response.
+
+| Event | Starts when | Responses (cost) | If ignored |
+|---|---|---|---|
+| Smallpox in a port town | a big, busy port (trade and crowding), or the news deck | inoculation hospital (Coin; some fear it: town mood down this year); quarantine the port (trade income down this year) | spreads: people and mood fall, trade slows; stage 3 reaches other towns |
+| Poor harvest | a dry year in the news deck | buy grain (Coin); open a public granary (needs tier 2 farms); ration (mood down) | hunger, slower growth, unhappy towns |
+| Fire in a town | a big town without a fire company | rebuild (Coin, Timber); found a fire company | buildings lost, mood down |
+| Frontier raids | Frontier Peace low | raise rangers; send an envoy; pull settlers back | Defense falls, frontier towns angry, settlers leave |
+| Tobacco prices crash | the news deck, or too much tobacco sold at once | hold the crop; pass an inspection act; turn fields to wheat | Coin falls, planters in debt |
+| A crowd protests an Act | high Patriot feeling and a new Act | allow it (Suspicion up); calm it (mood down); arrest leaders (big mood down) | a riot: Suspicion up, troops may come |
+| The Treasurer's accounts (Virginia, 1766, the Robinson affair) | history | an open inquiry (Influence up, a powerful family offended); hush it up (Crown Suspicion and Goodwill risk) | scandal grows |
+
+### Every choice touches at least two things
+
+Each card shows small icons for what it moves: **Coin, goods, People, Mood, Britain (Suspicion or Favor), Unity,
+Frontier Peace**, with green for better and red for worse, and the preview gives the numbers. A choice that only moves
+one thing is not a real choice and gets reworked.
+
+### Revised phase 2 (proposed)
+
+- **2a:** no order limit; the seven desks; building tiers with names and bigger drawings; unlock rules with the
+  "Coming soon" list; the "touches" icons on every card.
+- **2b:** the event system with stages and responses, starting with smallpox, poor harvest and frontier raids; the
+  8 new actions (paper money, loan office, poor relief, inoculation, resolves, public printer, frontier rangers,
+  envoys); the Crown veto; the Prices and Frontier Peace meters. Robot balance runs after each.
