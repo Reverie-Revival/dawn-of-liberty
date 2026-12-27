@@ -224,3 +224,21 @@ one thing is not a real choice and gets reworked.
 - **2b:** the event system with stages and responses, starting with smallpox, poor harvest and frontier raids; the
   8 new actions (paper money, loan office, poor relief, inoculation, resolves, public printer, frontier rangers,
   envoys); the Crown veto; the Prices and Frontier Peace meters. Robot balance runs after each.
+
+### Owner's rulings (2026-12-27, later)
+- **Tiers vary by building**, not always three: Lumber 2 (woodcutters' camp, sawmill), Mill 2, Plantation 2, Farm 3,
+  Fishery 3, Shipyard 3, Trading house 3, School 4 (dame school, grammar school, academy, college), Militia 4
+  (green, drill hall and magazine, fort, minutemen from 1774). The table lives in `rules-data.js`.
+- **Plantations are allowed in the South**, but they can lower a town's mood unless that town historically welcomed
+  them (tidewater and lowcountry towns did; backcountry and northern towns did not). Their card's story text about
+  who did the work stays held for the owner's review.
+
+## Build chunks (each sized for about a tenth of the owner's usage)
+
+| Chunk | Contents |
+|---|---|
+| **A** | no order limit (orders limited by Coin, goods and what's possible; the same building can be raised more than once a year at the next tier's price); tier table with names and requirements; "Coming soon" with unlock reasons on town cards; plantation mood rule; robot balance re-run |
+| **B** | the seven desks replace Assembly / Letters / Ledger; the "touches" icons on every card; bigger drawings for higher tiers at street level; advisor tour updated |
+| **C** | events with 3 stages and responses (smallpox, poor harvest, frontier raids); the Prices and Frontier Peace meters |
+| **D** | 8 new actions (paper money, loan office, poor relief, inoculation, resolves, public printer, frontier rangers, envoys); the Crown veto; balance tuning (the known gaps too) |
+| E onward | phase 3 (a colony of towns), phase 4 (letters, scouts, Council jobs, plans), phase 5 (history unlocks and choice cards, portraits v2, side objectives), phase 6 (saves, Play Together) |
