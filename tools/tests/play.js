@@ -250,5 +250,90 @@ MAP_IDS.forEach((m) => { check(P.start(m, 5) === true && P.player() === m, "star
   check(typeof ok.before.coin === "number" && typeof ok.after.people === "number", "before/after should carry coin and people");
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// 8. The vote is kept in the game and the save, and cannot be redone.
+// Fails if the result lives only on the screen: a reload would then offer the vote again.
+{
+  P.start("virginia", 12);
+  check(P.finalResult() === null, "finalResult should be null before the vote");
+  while (!P.isOver()) playYear();
+  check(P.finalResult() === null, "finalResult should still be null before voting");
+  const v = P.vote("no");
+  check(JSON.stringify(P.finalResult()) === JSON.stringify(v), "finalResult should equal the vote result");
+  check(JSON.stringify(P.vote("yes")) === JSON.stringify(v), "a second vote() must return the stored result, not redo it");
+  P.start("georgia", 1);                                  // wreck the in-memory game, then bring the save back
+  check(P.finalResult() === null, "a new game must clear the final result");
+  check(P.load() && P.player() === "virginia", "load of the finished game failed");
+  check(JSON.stringify(P.finalResult()) === JSON.stringify(v), "load did not restore the vote result");
+  P.start("virginia", 12);
+  check(P.finalResult() === null, "start() should clear the stored result");
+}
+
+// 9. Test URL options switch autosave off: nothing may be written to the save.
+{
+  P.start("delaware", 5);
+  P.clearSave();
+  P.setAutosave(false);
+  P.setPolicy("tax", "high"); P.addOrder({ type: "petition" }); P.done();
+  check(!P.hasSave(), "with autosave off nothing should be saved (even by done())");
+  P.setAutosave(true);
+  check(P.hasSave() === false, "turning autosave back on should not save by itself");
+  P.setPolicy("tax", "low");
+  check(P.hasSave(), "with autosave on, changing the draft should save");
+}
+
+// 10. The draft is saved after every change, not only at done().
+{
+  P.start("new-jersey", 2);
+  P.clearSave();
+  P.setPolicy("tax", "high");
+  P.addOrder({ type: "petition" });
+  P.addOrder({ type: "muster" });
+  P.removeOrder(0);
+  const want = JSON.stringify(P.draft());
+  P.start("georgia", 1);
+  check(P.load() && JSON.stringify(P.draft()) === want && P.draft().list.length === 1, "load did not restore a draft that was never finished with done()");
+  P.clearDraft();
+  P.start("georgia", 1); P.load();
+  check(P.draft().list.length === 0 && Object.keys(P.draft().pol).length === 0, "clearDraft should be saved too");
+}
+
+// 11. A save with a missing or broken town is repaired from the colony's people, never NaN.
+{
+  P.start("new-york", 4);
+  for (let y = 0; y < 4; y++) P.done();
+  const rec = savedRecord(), t = T13.townsOf("new-york")[0], u = T13.townsOf("georgia")[0];
+  delete rec.towns[t.id]; delete rec.base[t.id]; rec.towns[u.id] = NaN; rec.towns[u.id] = null; rec.base[u.id] = "x";
+  STORE.store(KEY, rec);
+  check(P.load(), "load of a save with a missing town failed");
+  T13.TOWNS.forEach((x) => { const n = P.townPeople(x.id); check(Number.isFinite(n) && n >= 1, "town " + x.id + " is not a usable number after load: " + n); });
+  check(P.done().ok, "done() after a repaired load failed");
+  T13.TOWNS.forEach((x) => check(Number.isFinite(P.townPeople(x.id)), "town " + x.id + " went NaN after done()"));
+}
+
+// 12. meters() and slotsUsed() read the state directly: same numbers as before, no call to the engine's legalOrders.
+{
+  P.start("pennsylvania", 14);
+  const real = S.legalOrders; let calls = 0;
+  for (let y = 1763; y <= 1775; y++) {
+    P.addOrder({ type: "petition" });
+    const L = P.legal(); calls = 0;
+    S.legalOrders = function () { calls++; return real.apply(S, arguments); };
+    const u = P.slotsUsed(), m = P.meters();
+    S.legalOrders = real;
+    check(calls === 0, "meters()/slotsUsed() must not call legalOrders (" + calls + " calls)");
+    check(u.slots === L.slots && u.missionSlot === L.missionSlot, "slotsUsed slots differ from legal() in " + y);
+    check(JSON.stringify(m.orders) === JSON.stringify(u) && m.coin === L.coin && m.goodwill === L.goodwill, "meters() differ from legal() in " + y);
+    P.clearDraft(); P.done();
+  }
+}
+
+// 13. Id helpers accept map ids and engine ids (so panels.js needs no dash-stripping of its own).
+{
+  P.start("north-carolina", 1);
+  check(P.mapId("northcarolina") === "north-carolina" && P.mapId("north-carolina") === "north-carolina" && P.mapId("nowhere") === undefined, "mapId should accept both kinds of id");
+  check(P.colonyName("northcarolina") === "North Carolina" && P.colonyName("north-carolina") === "North Carolina" && P.colonyName("zz") === "zz", "colonyName should accept both kinds of id");
+}
+
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }
 print("Dawn of Liberty play: ok");

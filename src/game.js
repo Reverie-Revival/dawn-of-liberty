@@ -122,6 +122,9 @@
   window.addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
+    // While the decisions panel or a card is open the keyboard belongs to it: no map moves, no zoom levels.
+    // Esc closes the decisions panel only. The what-changed, vote and ending cards close with their own buttons.
+    if (DolPanels.isOpen()) { if (k === "Escape" && DolPanels.isDecisionsOpen()) DolPanels.hide(); return; }
     if (k === "+" || k === "=") { zoomStep(1); e.preventDefault(); }
     else if (k === "-" || k === "_") { zoomStep(-1); e.preventDefault(); }
     else if (k === "1" || k === "2" || k === "3") { goLevel(parseInt(k, 10)); }
@@ -285,7 +288,18 @@
     if (opts.load && DolPlay.isOver()) DolPanels.showEnding();
     return true;
   }
-  function continueGame() { if (state.screen === "title") startGame(null, { load: true }); }
+  // A save that cannot be opened is cleared (so it cannot trap the player) and the title screen says so in plain words.
+  function continueGame() {
+    if (state.screen !== "title") return;
+    let ok = false;
+    try { ok = startGame(null, { load: true }); } catch (err) { ok = false; }
+    if (ok) return;
+    DolPlay.clearSave();
+    document.getElementById("btnContinue").hidden = true;
+    let note = document.getElementById("titleNote");
+    if (!note) { note = el("p", "fine"); note.id = "titleNote"; note.setAttribute("role", "status"); ui.cards.parentNode.insertBefore(note, ui.cards); }
+    note.textContent = "That saved game could not be opened, so it was cleared. Pick a colony to start a new one.";
+  }
 
   // The game (DolPlay) owns the year and the town sizes. This copies them to the page and redraws, so towns visibly grow.
   function syncFromGame() {
@@ -415,7 +429,11 @@
       const b = el("button", "card" + (c.id === saved ? " last" : ""));
       const sw = el("span", "sw"); sw.style.background = c.color; b.appendChild(sw);
       const t = el("span"); t.appendChild(el("b", null, c.name)); t.appendChild(el("small", null, c.region + " · " + T13.townById[c.capital].name)); b.appendChild(t);
-      b.addEventListener("click", function () { startGame(c.id); });
+      b.addEventListener("click", function () {
+        // A new game replaces the saved one, so ask first; Cancel leaves everything as it was.
+        if (DolPlay.hasSave() && !window.confirm("Starting a new game will replace your saved game. Continue?")) return;
+        startGame(c.id);
+      });
       b.addEventListener("pointerenter", function () { setHover({ type: "colony", id: c.id }); });
       b.addEventListener("pointerleave", function () { setHover(null); });
       b.addEventListener("focus", function () { setHover({ type: "colony", id: c.id }); });
@@ -443,6 +461,9 @@
     map.resize();
     onViewChange(1);
     const colony = q.get("colony");
+    // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
+    // player's own save. So they switch autosave off first: URL tricks never touch the real save.
+    if (["years", "changed", "ending", "vote"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
     if (colony && T13.colonyById[colony] && q.get("title") !== "1") {
       state.screen = "map";
       startGame(colony, { instant: true, seed: q.get("seed") ? parseInt(q.get("seed"), 10) : undefined });

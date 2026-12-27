@@ -78,16 +78,19 @@ var DolPlay = (function () {
     builtFor = key;
   }
   function eng(mapId) { buildIds(); return toEngine[mapId]; }
-  function mapId(engineId) { buildIds(); return toMap[engineId]; }
-  function colonyName(engineId) {
-    var cs = rules().COLONIES;
-    for (var i = 0; i < cs.length; i++) if (cs[i].id === engineId) return cs[i].name;
-    return engineId;
+  // Both of these accept EITHER kind of id, so the screens never need their own dash-stripping.
+  function mapId(anyId) { buildIds(); return toMap[anyId] || (toEngine[anyId] ? anyId : undefined); }
+  function colonyName(anyId) {
+    buildIds();
+    var e = toEngine[anyId] || anyId, cs = rules().COLONIES;
+    for (var i = 0; i < cs.length; i++) if (cs[i].id === e) return cs[i].name;
+    return anyId;
   }
 
   // ---------------------------------------------------------------------------------------------------------
   // THE GAME IN PROGRESS
   // ---------------------------------------------------------------------------------------------------------
+  var autosave = true;   // false while a test URL trick plays with the game, so it never overwrites the real save
   var G = null;   // { player (map id), eid (engine id), state, draft, towns: {townId: people}, base: {townId: people 1763}, final }
 
   function emptyDraft() { return { pol: {}, list: [], path: null }; }
@@ -122,6 +125,17 @@ var DolPlay = (function () {
     G.base = {}; G.towns = {};
     allTowns().forEach(function (t) { G.base[t.id] = t.pop; G.towns[t.id] = t.pop; });
   }
+  // A save that lacks a town (or holds a broken number) must not turn into NaN on the map. A missing 1763 base comes
+  // from the map's table; a missing current number comes from the base and the colony's growth so far.
+  function goodNumber(x) { return typeof x === "number" && isFinite(x) && x > 0; }
+  function repairTowns() {
+    if (!G.base || typeof G.base !== "object") G.base = {};
+    if (!G.towns || typeof G.towns !== "object") G.towns = {};
+    allTowns().forEach(function (t) {
+      if (!goodNumber(G.base[t.id])) G.base[t.id] = t.pop;
+      if (!goodNumber(G.towns[t.id])) G.towns[t.id] = Math.max(1, round0(G.base[t.id] * ratioNow(G.state, eng(t.colony))));
+    });
+  }
   // Move every town one step toward its target. Returns nothing; G.towns is updated.
   function stepTowns() {
     var S = G.state;
@@ -152,17 +166,21 @@ var DolPlay = (function () {
 
   function save() {
     need();
-    store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base });
+    // "final" is the vote result (null until the vote), so a finished game cannot be voted again after a reload.
+    store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final });
     return true;
   }
+  // Save after a change, unless autosave is off (URL test options turn it off).
+  function persist() { if (autosave) save(); }
+  function setAutosave(on) { autosave = !!on; }
   function hasSave() { var s = store().load(SAVE_KEY, null); return !!(s && s.snap && s.player); }
   function load() {
     var s = store().load(SAVE_KEY, null);
     if (!s || !s.snap || !s.player) return false;
     var state;
     try { state = sim().restore(s.snap); eng(s.player); } catch (err) { return false; }
-    G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: null };
-    if (!Object.keys(G.towns).length) seedTowns();
+    G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null };
+    repairTowns();
     return true;
   }
   function clearSave() {
@@ -176,16 +194,18 @@ var DolPlay = (function () {
   function legal() { need(); return sim().legalOrders(G.state, G.eid); }
   function draft() { need(); return copy(G.draft); }
   function check() { need(); return sim().validateOrders(G.state, G.eid, engineOrders(G.draft)); }
+  // Reads the colony straight from the state: the engine's legalOrders builds every order list, far too much work
+  // for a number the panel asks for on every click.
   function slotsUsed() {
     need();
-    var L = legal(), normal = 0, mission = 0;
+    var c = G.state.c[sim().ids.indexOf(G.eid)], normal = 0, mission = 0;
     G.draft.list.forEach(function (o) { if (o.type === "mission") mission++; else normal++; });
-    return { normal: normal, slots: L.slots, mission: mission, missionSlot: L.missionSlot };
+    return { normal: normal, slots: sim().slotsFor(c), mission: mission, missionSlot: rules().MISSION_SLOT };
   }
   // Try a changed draft: keep it only if the engine accepts it.
   function tryDraft(next) {
     var v = sim().validateOrders(G.state, G.eid, engineOrders(next));
-    if (v.ok) G.draft = next;
+    if (v.ok) { G.draft = next; persist(); }   // the draft is saved too, so a reload keeps it
     return { ok: v.ok, errors: v.errors };
   }
   function setPolicy(key, value) {
@@ -212,7 +232,7 @@ var DolPlay = (function () {
     var next = copy(G.draft); next.path = path || null;
     return tryDraft(next);
   }
-  function clearDraft() { need(); G.draft = emptyDraft(); }
+  function clearDraft() { need(); G.draft = emptyDraft(); persist(); }
 
   // ---------------------------------------------------------------------------------------------------------
   // FACTS FOR THE SCREENS
@@ -275,14 +295,15 @@ var DolPlay = (function () {
     stepTowns();
     var after = { coin: G.state.c[ids.indexOf(G.eid)].coin, people: colonyPeople(G.state, G.eid) };
     var towns = townsOfColony(G.eid).map(function (t) { return { id: t.id, name: t.name, before: townsBefore[t.id], after: G.towns[t.id] }; });
-    save();
+    persist();
     return { ok: true, year: played, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver() };
   }
 
-  // After 1775: the vote and the final ranking. The result is remembered so the screen can ask again.
+  // After 1775: the vote and the final ranking. The result is stored in the game and the save, so it is only ever taken once.
   function vote(yourVote) {
     need();
     if (!isOver()) return { ok: false, errors: ["the vote comes after 1775"] };
+    if (G.final) return copy(G.final);   // already voted: the result stands, the vote cannot be redone
     var v = yourVote === "no" || yourVote === "abstain" ? yourVote : "yes";
     var humanVotes = {}; humanVotes[G.eid] = v;
     var fv = sim().finalVote(G.state, humanVotes), fs = sim().finalScores(fv.state);
@@ -292,8 +313,11 @@ var DolPlay = (function () {
         influence: r.influence, mission: r.mission, human: r.human };
     });
     G.final = { ok: true, endingName: fv.endingName, yes: fv.yes, unity: fv.unity, defense: fv.defense, britain: fv.britain, votes: votes, scores: scores };
+    persist();
     return copy(G.final);
   }
+  // The stored vote result, or null before the vote.
+  function finalResult() { need(); return G.final ? copy(G.final) : null; }
 
   // ---------------------------------------------------------------------------------------------------------
   // DESCRIBE: the decisions screen as plain text (for tests and a Claude playtester)
@@ -345,6 +369,6 @@ var DolPlay = (function () {
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
-    done: done, vote: vote, describe: describe
+    done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe
   };
 })();

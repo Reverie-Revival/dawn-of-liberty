@@ -59,20 +59,17 @@
   function num(v) { return typeof v === "number" ? (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1)) : String(v); }
   function people(n) { return NUM_FMT.format(Math.round(n)); }
   function delta(a, b, fmt) { const d = b - a; return (d > 0 ? "+" : d < 0 ? "−" : "") + fmt(Math.abs(d)); }
-  function dedash(id) { return String(id).replace(/-/g, ""); }
-  // Colony names for order labels; ids may arrive as map ids ("new-hampshire") or engine ids ("newhampshire").
-  function colonyName(id) {
-    const T = globalThis.T13;
-    if (!T || !T.COLONIES) return id;
-    for (let i = 0; i < T.COLONIES.length; i++) if (T.COLONIES[i].id === id || dedash(T.COLONIES[i].id) === dedash(id)) return T.COLONIES[i].name;
-    return id;
-  }
-  function isMine(id) { return dedash(id) === dedash(DolPlay.player()); }
+  // Colony names and "is this my colony?" go through DolPlay, which owns the map-id / engine-id translation
+  // (ids may arrive as map ids, "new-hampshire", or engine ids, "newhampshire").
+  function colonyName(id) { return DolPlay.colonyName(id); }
+  function isMine(id) { return DolPlay.mapId(id) === DolPlay.player(); }
+  // data-key marks a control so it can be found again after the panel is rebuilt (keeps keyboard focus in place).
+  function keyed(b, key) { b.dataset.key = key; return b; }
 
   // ---- 3. The decisions panel -------------------------------------------------------------------------------------
   const ui = { panel: null, chip: null, modal: null, card: null };
   let hooks = { onYearDone: function () {}, onGameEnd: function () {} };
-  let tab = "policies", notice = "", playing = false, voteResult = null;
+  let tab = "policies", notice = "", playing = false, scrollReset = false;
 
   function init(h) {
     hooks = Object.assign(hooks, h || {});
@@ -99,11 +96,19 @@
     return { type: o.type };
   }
 
-  function rerender() { if (!ui.panel.hidden) renderPanel(); refreshChip(); }
+  // While the panel is open the chip is hidden, so only one of the two needs redrawing.
+  function rerender() { if (!ui.panel.hidden) renderPanel(); else refreshChip(); }
 
   function renderPanel() {
-    const p = ui.panel; p.textContent = "";
-    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check();
+    const p = ui.panel;
+    // The panel is rebuilt from scratch on every click, which would jump the list back to the top and drop keyboard
+    // focus. So remember the scroll position and the focused control (by data-key) and put them back afterwards.
+    const oldBody = p.querySelector(".dbody"), keepScroll = oldBody && !scrollReset ? oldBody.scrollTop : 0;
+    const focusKey = p.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+    scrollReset = false;
+    p.textContent = "";
+    // Each fact is asked for once per render and handed down (meters() already holds the order counts).
+    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders;
     // header
     const head = el("div", "dhead");
     const title = el("div", "dtitle"); title.appendChild(el("small", null, "Year")); title.appendChild(el("b", null, String(DolPlay.year())));
@@ -122,23 +127,24 @@
     // tabs
     const tabs = el("div", "dtabs"); tabs.setAttribute("role", "tablist");
     [["policies", "Policies"], ["orders", "Orders"], ["britain", "Britain"]].forEach(function (t) {
-      const b = button(t[1], "dtab" + (tab === t[0] ? " on" : ""), function () { tab = t[0]; notice = ""; renderPanel(); });
-      b.setAttribute("role", "tab"); b.setAttribute("aria-selected", tab === t[0] ? "true" : "false");
+      const b = button(t[1], "dtab" + (tab === t[0] ? " on" : ""), function () { tab = t[0]; notice = ""; scrollReset = true; renderPanel(); });
+      keyed(b, "tab:" + t[0]); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", tab === t[0] ? "true" : "false");
       tabs.appendChild(b);
     });
     p.appendChild(tabs);
     const body = el("div", "dbody");
-    if (tab === "policies") renderPolicies(body, legal); else if (tab === "orders") renderOrders(body, legal, chk); else renderBritain(body, m);
+    if (tab === "policies") renderPolicies(body, legal); else if (tab === "orders") renderOrders(body, legal, chk, used); else renderBritain(body, m);
     p.appendChild(body);
     // footer: messages and the big DONE button
     const foot = el("div", "dfoot");
     if (notice) foot.appendChild(el("p", "dnotice", notice));
-    const used = DolPlay.slotsUsed();
     foot.appendChild(el("p", "dslots", used.normal + " of " + used.slots + " orders used" + (used.missionSlot ? " · Mission " + used.mission + " of " + used.missionSlot : "")));
-    const done = button("DONE", "done", onDone);
+    const done = keyed(button("DONE", "done", onDone), "done");
     if (chk && chk.ok === false) done.classList.add("warn");
     foot.appendChild(done);
     p.appendChild(foot);
+    body.scrollTop = keepScroll;
+    if (focusKey) { const again = Array.from(p.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === focusKey; }); if (again) again.focus({ preventScroll: true }); }
   }
   function stat(label, value, cls) { const s = el("div", "stat" + (cls ? " " + cls : "")); s.appendChild(el("small", null, label)); s.appendChild(el("b", null, value)); return s; }
 
@@ -158,7 +164,7 @@
           notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
           rerender();
         });
-        b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false");
+        keyed(b, "pol:" + key + ":" + opt); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false");
         row.appendChild(b);
       });
       box.appendChild(row);
@@ -167,8 +173,7 @@
     });
   }
 
-  function renderOrders(body, legal, chk) {
-    const used = DolPlay.slotsUsed();
+  function renderOrders(body, legal, chk, used) {
     body.appendChild(el("p", "dhelp", "You have " + used.slots + " orders this year" + (used.missionSlot ? ", plus " + used.missionSlot + " extra for your Mission" : "") + ". Tap an order to add it."));
     if (legal.status === "suspended") body.appendChild(el("p", "dnotice", "Britain has suspended your charter. You have fewer orders."));
     // the chosen list
@@ -177,7 +182,7 @@
     if (!draft.list.length) mine.appendChild(el("p", "empty", "Nothing chosen yet. You may end the year with no orders."));
     draft.list.forEach(function (o, i) {
       const r = el("div", "chosenrow"); r.appendChild(el("span", null, orderLabel(o)));
-      r.appendChild(button("Remove", "small", function () { DolPlay.removeOrder(i); notice = ""; rerender(); }));
+      r.appendChild(keyed(button("Remove", "small", function () { DolPlay.removeOrder(i); notice = ""; rerender(); }), "rm:" + i));
       mine.appendChild(r);
     });
     if (chk && chk.ok === false && chk.errors && chk.errors.length) mine.appendChild(el("p", "dnotice", chk.errors.join(" ")));
@@ -188,7 +193,7 @@
       const row = el("div", "choices");
       [["shadow", "Shadow Assembly"], ["loyalist", "Loyalist Turn"]].forEach(function (p) {
         if (legal.paths.indexOf(p[0]) < 0) return;
-        row.appendChild(button(p[1], "choice" + (draft.path === p[0] ? " on" : ""), function () { DolPlay.setPath(draft.path === p[0] ? null : p[0]); rerender(); }));
+        row.appendChild(keyed(button(p[1], "choice" + (draft.path === p[0] ? " on" : ""), function () { DolPlay.setPath(draft.path === p[0] ? null : p[0]); rerender(); }), "path:" + p[0]));
       });
       box.appendChild(row); body.appendChild(box);
     }
@@ -199,7 +204,7 @@
       if (!Array.isArray(items)) items = [items];
       if (!items.length) return;
       const box = el("div", "ogroup"); box.appendChild(el("h4", null, g[1]));
-      items.forEach(function (o) { box.appendChild(orderButton(o, g[0])); });
+      items.forEach(function (o, i) { box.appendChild(keyed(orderButton(o, g[0]), "ord:" + g[0] + ":" + i)); });
       body.appendChild(box);
     });
   }
@@ -294,7 +299,9 @@
 
   // At the end of 1775: the vote first (until you have voted), then the ending screen.
   function showEnding() {
-    if (voteResult) { renderEnding(voteResult); return; }
+    // A vote already taken is stored in the game (and the save), so it is shown, never offered again.
+    const taken = DolPlay.finalResult();
+    if (taken) { hide(); renderEnding(taken); return; }
     hide();
     const c = openCard("vote");
     c.appendChild(el("h2", null, "The vote on independence"));
@@ -302,7 +309,7 @@
     const row = el("div", "votes");
     [["yes", "Yes, independence"], ["no", "No, stay with Britain"], ["abstain", "Abstain (sit it out)"]].forEach(function (v) {
       row.appendChild(button(v[1], "bigbtn vote" + (v[0] === "yes" ? " on" : ""), function () {
-        voteResult = DolPlay.vote(v[0]); renderEnding(voteResult); hooks.onGameEnd(voteResult);
+        const result = DolPlay.vote(v[0]); renderEnding(result); hooks.onGameEnd(result);
       }));
     });
     c.appendChild(row);
@@ -348,12 +355,15 @@
   function refreshChip() {
     if (!ui.chip) return;
     ui.chip.hidden = !playing || !ui.panel.hidden;
-    if (!playing) return;
+    if (ui.chip.hidden) return;   // nothing to draw while it is hidden
     document.getElementById("chipYear").textContent = String(DolPlay.year());
     const m = DolPlay.meters(); document.getElementById("chipCoin").textContent = num(m.coin);
     document.getElementById("btnDecide").textContent = DolPlay.isOver() ? "The vote" : "Decisions";
   }
-  function setPlaying(on) { playing = !!on; voteResult = null; refreshChip(); }
+  function setPlaying(on) { playing = !!on; refreshChip(); }
+  // True while the decisions panel or any card (what changed, vote, ending) is on screen; game.js uses it to leave the keyboard alone.
+  function isDecisionsOpen() { return !!ui.panel && !ui.panel.hidden; }
+  function isOpen() { return isDecisionsOpen() || (!!ui.modal && !ui.modal.hidden); }
 
-  globalThis.DolPanels = { init: init, showDecisions: showDecisions, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip, setPlaying: setPlaying };
+  globalThis.DolPanels = { init: init, showDecisions: showDecisions, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip, setPlaying: setPlaying, isOpen: isOpen, isDecisionsOpen: isDecisionsOpen };
 })();
