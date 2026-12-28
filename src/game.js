@@ -413,11 +413,11 @@
   function endYear() {
     if (state.sweeping || state.screen !== "map" || DolPlay.isOver()) return;
     const chk = DolPlay.check();
-    if (chk && chk.ok === false) { DolPanels.showScreen("ledger"); return; }   // the Ledger lists what is wrong
+    if (chk && chk.ok === false) { DolPanels.showDecisions("trade"); return; }   // the Trade and Works desk lists what is wrong
     const planned = DolPlay.draft().list.filter(function (o) { return o.type === "invest" && o.town; });
     const popsBefore = Object.assign({}, state.pops), builtBefore = Object.assign({}, map.view.built || {});
     const r = DolPlay.done();
-    if (!r || r.ok === false) { DolPanels.showScreen("ledger"); return; }
+    if (!r || r.ok === false) { DolPanels.showDecisions("trade"); return; }
     if (have("DolCards") && DolCards.isOpen()) DolCards.close();
     DolPanels.hide();
     // keep the old numbers on the map until the sweep reaches each town

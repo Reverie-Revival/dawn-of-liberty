@@ -266,7 +266,7 @@
     // standing still, suggest the cheapest safe building (a good first step), rather than nothing at all.
     let cheap = null;
     cands.forEach(function (e) { if (e.order && e.order.type === "invest" && (!cheap || coinCost(e) < coinCost(cheap))) cheap = e; });
-    if (cheap) { let r = null; try { r = DolActions.preview(cheap); } catch (x) { r = null; } return { entry: cheap, score: 0, lines: r && r.lines, diff: r && r.diff, longTerm: true }; }
+    if (cheap) { let r = null; try { r = DolActions.preview(cheap); } catch (x) { r = null; } return { entry: cheap, score: 0, lines: (r && r.lines) || [], diff: r && r.diff, longTerm: true }; }
     return { none: true };
   }
   function pickBox(D, ents, draft, legal, m) {
@@ -278,7 +278,7 @@
     if (!pk || pk.none) { box.appendChild(el("p", "rnone", "Nothing here stands out this year. Keep things as they are, or look at the other desks.")); return box; }
     const e = pk.entry, done = inDraft(e, draft, legal);
     box.appendChild(el("b", "rname", e.label));
-    const why = pk.lines.slice(0, 2).map(function (l) { return l.text; }).join(" · ");
+    const why = (pk.lines || []).slice(0, 2).map(function (l) { return l.text; }).join(" · ");
     if (why) box.appendChild(el("p", "rwhy", "Next year: " + why + "."));
     const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) box.appendChild(tn);
     const go = keyed(button(done ? "Done" : (e.policy ? "Set this law" : "Add this order" + (coinCost(e) > 0 ? " (" + num(coinCost(e)) + " Coin)" : "")), "rgo", function () { doEntry(e); }), "pick:" + e.id);
@@ -358,7 +358,7 @@
     if (!draft.list.length) mine.appendChild(el("p", "empty", "Nothing chosen yet. You may end the year with no orders."));
     draft.list.forEach(function (o, i) {
       const r = el("div", "chosenrow"); r.appendChild(el("span", null, orderLabel(o)));
-      r.appendChild(keyed(button("Remove", "small", function () { removeDraftOrder(i); notice = ""; rerender(); }), "rm:" + i));
+      r.appendChild(keyed(button("Remove", "small", function () { const rm = removeDraftOrder(i); notice = (rm && rm.note) || ""; rerender(); }), "rm:" + i));
       mine.appendChild(r);
     });
     if (chk && chk.ok === false && chk.errors && chk.errors.length) mine.appendChild(el("p", "dnotice", chk.errors.join(" ")));
@@ -425,7 +425,7 @@
   }
   function removeDraftOrder(i) {
     const r = DolPlay.removeOrder(i);
-    if (r && r.ok !== false) say("order:remove", { order: r.order || {} });
+    if (r && r.ok !== false) { say("order:remove", { order: r.order || {} }); (r.removed || []).forEach(function (o) { say("order:remove", { order: o }); }); }
     return r;
   }
 
@@ -454,7 +454,7 @@
     // With the page's end-of-year sweep wired in, it runs the whole thing (DolPlay.done, the sweep, the result card).
     if (hooks.onEndYear) { hooks.onEndYear(); return; }
     const r = DolPlay.done();
-    if (!r || r.ok === false) { notice = ((r && r.errors) || ["Something is wrong with your orders."]).join(" "); desk = "trade"; renderPanel(); return; }
+    if (!r || r.ok === false) { notice = ((r && r.errors) || ["Something is wrong with your orders."]).join(" "); showDecisions("trade"); return; }
     notice = ""; hide();
     hooks.onYearDone(r);
     showChanged(r);
@@ -708,7 +708,7 @@
     t.appendChild(el("span", "tw", orderWhere(o)));
     t.appendChild(el("em", null, cost > 0 ? num(cost) + " Coin" : "Free"));
     s.appendChild(t);
-    const x = button("×", "tx", function (e) { e.stopPropagation(); removeDraftOrder(index); notice = ""; rerender(); });
+    const x = button("×", "tx", function (e) { e.stopPropagation(); const rm = removeDraftOrder(index); notice = (rm && rm.note) || ""; rerender(); });
     x.setAttribute("aria-label", "Remove this order"); x.title = "Remove this order";
     s.appendChild(x);
     return s;
