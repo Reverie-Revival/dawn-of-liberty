@@ -100,7 +100,6 @@ var DolSim = (function () {
     state.c.forEach(function (c, i) {
       if (!c.sa) { c.sa = R.ACTS.map(function () { return 0; }); c.ev = [0, 0, 0]; c.ea = [0, 0, 0]; c.ec = [0, 0, 0]; c.er = [0, 0, 0]; c.pl = R.PRICE_LEVEL_REST; c.qt = 0; c.rn = 0; c.fp = frontierTarget(c, i); }
     });
-    if (state.sp === undefined) state.sp = 0;
     return state;
   }
   // The level Frontier Peace moves toward (see R.FRONTIER).
@@ -119,9 +118,10 @@ var DolSim = (function () {
   // Plantations only where cash crops grow (Maryland southward): the same rule the screens already apply to a player.
   function noGround(i, k) { return k === F_PLANT && !(R.COLONIES[i].land[CASH] > 0); }
   // The Crown's visible veto: "" when the law goes through, else the words for the card.
-  function crownWhy(s, c, a) {
-    if (!a.crown || s.year < a.crown.from || c.sus <= a.crown.sus) return "";
-    return "The Crown will probably strike this down: Crown Suspicion " + Math.round(c.sus) + " is above " + a.crown.sus + ".";
+  function crownWhy(s, c, a, sus) {
+    if (sus === undefined) sus = c.sus;
+    if (!a.crown || s.year < a.crown.from || sus <= a.crown.sus) return "";
+    return "The Crown will probably strike this down: Crown Suspicion " + Math.round(sus) + " is above " + a.crown.sus + ".";
   }
 
   // ==========================================================================================================
@@ -186,7 +186,7 @@ var DolSim = (function () {
     if (setup.shufflePersonalities) {
       for (k = pers.length - 1; k > 0; k--) { var j2 = Math.floor(rnd() * (k + 1)); var t2 = pers[k]; pers[k] = pers[j2]; pers[j2] = t2; }
     }
-    var s = { v: 1, seed: seed, year: R.YEAR_START, hum: humans, pers: pers, un: R.UNITY_START, deck: deck, pr: [], res: null, sp: 0, c: [],
+    var s = { v: 1, seed: seed, year: R.YEAR_START, hum: humans, pers: pers, un: R.UNITY_START, deck: deck, pr: [], res: null, c: [],
       br: { tp: R.TROOPS_START, pw: R.RESOLVE_START, su: 0, st: 0, tw: 0, te: 0, co: 0, wa: 0, bw: [], bj: [], jl: 0, cs: [], np: 0 } };
     for (k = 0; k < GN; k++) s.pr.push(R.PRICE_START_STEP);
     // The seed also decides the mood of the year 1763: one national swing (a restless or a quiet decade) and a small
@@ -303,7 +303,7 @@ var DolSim = (function () {
     }
     if (nd.townMin) return "Needs a town of " + nd.townMin + " people or more";
     if (nd.harbour) return "Needs a harbour town";
-    if (nd.act) return "Needs " + R.ACTS[ACT_IDX[nd.act]].name.toLowerCase().replace("appoint a public printer", "a public printer");
+    if (nd.act) return "Needs " + (R.ACT_NOUN[nd.act] || R.ACTS[ACT_IDX[nd.act]].name.toLowerCase());
     if (nd.year) return "Opens in " + nd.year;
     return "Needs something more";
   }
@@ -549,7 +549,6 @@ var DolSim = (function () {
       var e = L.invest[k]; if (!e.legal) continue;
       var w = P.invest[k] * 10 / (1 + c.s[k]);
       if (k === F_FARMS) w *= (0.7 + 0.12 * d.land[PROV]) * (1 + 3 * hunger);
-      if (k === F_PLANT) w *= d.land[CASH] > 0 ? 1 : 0.2;
       if (k === F_LUMBER) w *= d.land[TIMB] > 0 ? 1 : 0.4;
       if (joined && e.goods[IMP] > c.g[IMP]) continue;
       cand.push({ score: w - k * 0.001, order: { type: "invest", sector: e.sector }, cost: e.cost });
@@ -623,7 +622,7 @@ var DolSim = (function () {
   function note(ev, i, text) { ev[R.COLONIES[i].id].push(text); }
 
   function resolveYear(state, ordersBy) {
-    var s = clone(upgrade(clone(state))), ev = {}, i, k, g;
+    var s = upgrade(clone(state)), ev = {}, i, k, g;
     R.COLONIES.forEach(function (d) { ev[d.id] = []; });
     if (s.year > R.YEAR_END) return { state: s, events: ev, error: "the game is over" };
     var year = s.year, called = isBoycottYear(year), br = s.br;
@@ -690,7 +689,7 @@ var DolSim = (function () {
     var T = []; for (i = 0; i < N; i++) T.push({ passed: 0, aid: 0, pet: 0, deals: 0, seized: 0, paid: 0, hungry: 0, short: 0, sym: 0, income: 0, joined: 0, congress: 0, spent: 0 });
 
     // c. orders, phase by phase
-    var c;
+    var c, susAtStart = s.c.map(function (x) { return x.sus; });   // the Crown judges a law by the Suspicion you showed up with, so the order of your list never matters
     function eachOrder(type, fn) {
       order.forEach(function (ci) {
         (ords[ci].list || []).forEach(function (o) { if (o.type === type) fn(ci, o); });
@@ -788,8 +787,9 @@ var DolSim = (function () {
 
     eachOrder("act", function (ci, o) {
       c = s.c[ci]; var a = R.ACTS[ACT_IDX[o.act]], ai = ACT_IDX[o.act], cost = actCost(c, a), fx = a.now || {}, lab0 = labour(c);
-      if (c.coin < cost - 1e-9 || actWhy(s, c, a)) return;
-      var veto = crownWhy(s, c, a);
+      var skip = actWhy(s, c, a) || (c.coin < cost - 1e-9 ? "you could not afford it by then" : "");
+      if (skip) { note(ev, ci, a.name + " did not go ahead: " + skip + "."); return; }
+      var veto = crownWhy(s, c, a, susAtStart[ci]);
       if (veto) { c.gw = Math.max(0, c.gw - R.VETO_GOODWILL); note(ev, ci, a.name + ": the Crown strikes it down. " + veto.replace("The Crown will probably strike this down: ", "") + " It cost you a year and some Goodwill."); return; }
       REP[ci].orders += cost; c.coin -= cost;
       if (a.gain) { var gn = orderCoin(c, a.gain); c.coin += gn; REP[ci].acts += gn; }
@@ -1024,7 +1024,7 @@ var DolSim = (function () {
         if (c.ev[k] > 0) {
           c.ea[k]++;
           if (!c.er[k]) c.ev[k] = Math.min(3, c.ev[k] + 1);
-          if (c.ea[k] >= R.EVENT_AGE_MAX || c.ev[k] === 0) { if (c.ev[k] > 0) note(ev, i, R.EVENTS[k].name + " burns itself out."); c.ev[k] = 0; c.ea[k] = 0; c.ec[k] = R.EVENT_COOLDOWN; }
+          if (c.ea[k] >= R.EVENT_AGE_MAX) { note(ev, i, R.EVENTS[k].name + " burns itself out."); c.ev[k] = 0; c.ea[k] = 0; c.ec[k] = R.EVENT_COOLDOWN; }
           else if (!c.er[k]) note(ev, i, R.EVENTS[k].name + " is getting worse: stage " + c.ev[k] + ". Answer it on the desk it names.");
           if (k === 0 && c.ev[0] >= R.SMALLPOX_SPREAD_AT && !c.er[0]) [i - 1, i + 1].forEach(function (nb) { if (nb >= 0 && nb < N && s.c[nb].s[F_TRADE] >= 1) startNow[0].push(nb); });
         } else if (c.ec[k] > 0) c.ec[k]--;

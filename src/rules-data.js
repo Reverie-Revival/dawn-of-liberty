@@ -493,6 +493,7 @@ var DolRules = (function () {
   // Prices (the price level, 100 = normal): paper money pushes it up; it falls back 3 a year. Above 100, upkeep and imports cost more.
   R.PRICE_LEVEL_REST = 100; R.PRICE_LEVEL_DRIFT = 3;
   R.VETO_GOODWILL = 1.5;          // a struck-down law costs this much Goodwill (and the order: a year with nothing to show)
+  R.ACT_NOUN = { printer: "a public printer" };   // how a need reads: "Needs a public printer"
   R.ACTS = [
     { id: "paper", name: "Issue paper money", kind: "once", desk: "treasury", coin: 0, gain: 11, now: { pl: 14, sus: 1.5 }, crown: { from: 1764, sus: 30 } },
     { id: "loan", name: "Open a loan office", kind: "standing", desk: "treasury", coin: 9, yearly: { coin: 0.8, food: 0.4 }, now: { sus: 0.5 }, crown: { from: 1767, sus: 40 } },

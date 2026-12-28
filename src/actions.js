@@ -183,7 +183,7 @@ var DolActions = (function () {
       { type: "recruit", person: personId }, { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.invite);
   }
 
-  function labourNow() { var m = DolPlay.meters(), R = rules(); return Math.min(R.LABOUR_MAX, Math.max(R.LABOUR_MIN, Math.sqrt(m.people / 1000) / 10)); }
+  function labourNow() { var m = DolPlay.meters(), R = rules(); return Math.min(R.LABOUR_MAX, Math.max(R.LABOUR_MIN, Math.sqrt(m.people / 1000) / 10)); }   // same formula as the engine's labour(c); people = engine units x 1000
   function actEntries(L) {
     var R = rules(), lab = labourNow(), out = [];
     L.acts.forEach(function (al, i) {
@@ -204,8 +204,8 @@ var DolActions = (function () {
 
   // The troubles now at work in your colony: each with what it does this year and what the answers are.
   var EVENT_DESK = { smallpox: "people", harvest: "trade", raids: "frontier" };
-  function eventEffect(id, stage) {
-    var R = rules(), fx = R.EVENT_FX[id], L = DolPlay.legal(), c = L.events, inoc = false, gran = false;
+  function eventEffect(id, stage, L) {
+    var R = rules(), fx = R.EVENT_FX[id], inoc = false, gran = false;
     L.acts.forEach(function (a) { if (a.act === "inoculate" && a.inPlace) inoc = true; if (a.act === "granary" && a.inPlace) gran = true; });
     if (id === "smallpox") { var k = inoc ? fx.inoc : 1; return "about " + num(fx.pop * stage * k) + "% of your people die, Contentment falls " + num(fx.con * stage * k) + ", and trade income falls " + Math.round(fx.trade * stage * k * 100) + "%"; }
     if (id === "harvest") { var g = gran ? fx.granary : 1; return Math.round(fx.food * stage * g * 100) + "% less Food is grown and Contentment falls " + num(fx.con * stage * g); }
@@ -218,8 +218,8 @@ var DolActions = (function () {
       if (!ev.stage) return;
       var def = R.EVENTS[ev.index], next = Math.min(3, ev.stage + 1);
       out.push({ id: ev.id, index: ev.index, name: def.name, stage: ev.stage, of: 3, desk: EVENT_DESK[ev.id], why: def.why.join(" "),
-        now: "This year: " + eventEffect(ev.id, ev.stage) + ".",
-        ifIgnored: ev.stage >= 3 ? "If you do nothing it stays this bad until it burns out." : "If you do nothing, next year it grows to stage " + next + ": " + eventEffect(ev.id, next) + ".",
+        now: "This year: " + eventEffect(ev.id, ev.stage, L) + ".",
+        ifIgnored: ev.stage >= 3 ? "If you do nothing it stays this bad until it burns out." : "If you do nothing, next year it grows to stage " + next + ": " + eventEffect(ev.id, next, L) + ".",
         responses: R.ACTS.filter(function (a) { return a.ev && a.ev[0] === ev.index; }).map(function (a) { return "act:" + a.id; }) });
     });
     return out;

@@ -302,9 +302,9 @@
   }
 
   // One meter on a desk: a name, a number from 0 to 100 and a bar. `warn` turns it red.
-  function meterLine(name, value, hint, warn) {
+  function meterLine(name, value, hint, warn, max) {
     const box = el("div", "meterline" + (warn ? " warn" : "")); box.appendChild(el("b", null, name + ": " + Math.round(value)));
-    const bar = el("span", "mbar"); const fill = el("i"); fill.style.width = Math.max(2, Math.min(100, value / (name === "Prices" ? 1.5 : 1))) + "%"; bar.appendChild(fill); box.appendChild(bar);
+    const bar = el("span", "mbar"); const fill = el("i"); fill.style.width = Math.max(2, Math.min(100, 100 * value / max)) + "%"; bar.appendChild(fill); box.appendChild(bar);
     box.appendChild(el("small", null, hint)); return box;
   }
   // A trouble that is happening: what it does this year, what happens if you ignore it, and the answers (the same cards as any order).
@@ -324,8 +324,8 @@
     const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
     const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
     trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
-    if (D.key === "treasury") body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more while they are high.", m.prices > 100.5));
-    if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40));
+    if (D.key === "treasury") body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more while they are high.", m.prices > 100.5, 150));
+    if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40, 100));
     body.appendChild(pickBox(D, ents, draft, legal, m));
     renderChosen(body, legal, chk, used, draft);
     if (D.key === "treasury" && typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
