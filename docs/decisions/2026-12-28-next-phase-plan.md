@@ -77,10 +77,50 @@ Each of those lines will appear on the card itself as "You get / It costs / It m
 - **Yearly goals with stars** (three small goals, fixed rules, no points at first) so every year has a "what now".
 - **Rivals' news** from the colonies you can see: "Pennsylvania opened a college."
 
+## 3b. Make it playable: things you can touch (owner's request, 2026-12-28)
+
+The goal is a game you play with your hands, not a form you fill in. Rules for every screen we touch:
+
+1. **Everything that matters is a button, token, card or dial** you can see and press, not a paragraph. A choice is a card you
+   pick up (picture, name, cost chips, a gain chip, a loss chip), not a line of text.
+2. **The player mat.** One board-game style mat for your colony: the six plans as six tracks with a marker on each (how far
+   along you are in Merchant, Grower, Courtier, Patriot, Statesman, Frontiersman), your Coin, goods as stacks of tokens, your
+   rank, and this year's three goals. Tap a track to see what advances it and the next reward. You can "set your focus" on one
+   plan for a small, clear bonus and a clear drawback, so the plans feel like choices.
+3. **Resources as tokens.** Goods shown as little stacks that grow and shrink when you build or sell, with the amount floating
+   up ("+3 Food"). Coin flies between chest, orders and the year's result.
+4. **Every card says: You get / It costs / It makes worse / Good for (plan icons).** The same four slots everywhere, so a
+   player learns to read them once.
+5. **Instant feedback.** Press a card: it drops into your orders tray with a sound-free "thunk" (a small bounce), the cost chips
+   fly out of the chest, the town shows scaffolding. Remove it and it all reverses.
+6. **Tension you can see.** A year dial with "fighting begins in 1775", a boycott tally of thirteen flags, a price meter that
+   rises when rivals buy, a Defense gauge with a warning line.
+7. **Short turns.** A good turn is 1 to 3 minutes: read letters, pick a few cards, End the year. A visible "next step" chip
+   always says what to do.
+8. **Kid-friendly, original art style**; no walls of text; a tooltip or a "Show me" for anything unclear.
+
+## 3c. The Fun Tester (runs after every chunk)
+
+A separate review agent, named **Fun Tester**, whose only job is to ask "is this fun and does it make sense?" It is not a code
+reviewer. After each chunk ships (and before the owner is asked to play), it:
+
+- plays the live or local game as a first-time family player (hidden-browser screenshots at laptop, monitor and iPad sizes) and as a
+  strategic player in the terminal (several whole games, different plans);
+- scores five things from 1 to 5: **Clear** (I know what to do now), **Choice** (there are different good options),
+  **Feedback** (something happens when I act), **Tension** (I care what happens next year), **Progress** (I can see I am winning
+  or losing and why);
+- lists the three most boring or confusing moments, with a screenshot, and any choice that is dominant, pointless or a trap;
+- checks the six plans still all work in the robot table;
+- gives a verdict: **ship**, **fix first** (with the exact fixes), or **rethink**. A chunk is not finished until its Fun Tester
+  verdict is "ship"; "fix first" items are done in the same chunk.
+
+The Fun Tester's report is written to `docs/decisions/fun-tester-<date>-<chunk>.md` and summarised for the owner in one short
+paragraph. It uses a fresh agent each time with a real name (for example "Fun Tester: chunk F"), and never edits game code.
+
 ## 4. The plan in chunks
 
 Each chunk is about a tenth of the owner's usage. A chunk ends with `tools/stamp-versions.sh`, `tools/check.sh`, a push, a
-live check, and a short "what changed, what to try" note. Letters continue from chunks A to D (already live).
+live check, a **Fun Tester pass** (section 3c), and a short "what changed, what to try" note. Letters continue from chunks A to D (already live).
 
 | Chunk | Name | What it does | Files | Done when |
 |---|---|---|---|---|
@@ -91,6 +131,7 @@ live check, and a short "what changed, what to try" note. Letters continue from 
 | **I** | Sell or hold, and trade | per-good sell-or-hold law, storehouse limits, trade deals offered from real surplus, price warnings | `rules-data.js`, `sim.js`, `play.js`, `actions.js`, `panels.js` | goods bar moves; deals appear in games |
 | **J** | Ways to win, part 1: Crown and colonies | Crown Favor pays (bounties, duty relief, troops on the frontier); joint projects with a neighbour; Committees from 1772 | `rules-data.js`, `sim.js`, `actions.js`, `panels.js` | the Courtier and Statesman plans each reach the top 4 in the robot test |
 | **K** | Ways to win, part 2: growth and the frontier | town milestones (1,500 and 6,000) shown and unlocking; western land claims with survey, treaty, fort, raid chain | `rules-data.js`, `sim.js`, `play.js`, `actions.js`, `cards.js` | the Grower and Frontiersman plans each reach the top 4; milestones show in the town card |
+| **K2** | The player mat | the six plan tracks, goods as tokens, this year's goals with stars, set-your-focus; becomes the heart of the Overview | `cards.js`, `cards.css`, `panels.js`, `play.js`, `rules-data.js` (focus bonuses) | all six tracks fill from real play; a focus choice changes the card chips |
 | **L** | One pop-up at a time | the mailbox on the right, the opening note, letters opened one by one, the advisor waits its turn | new `letters.js` + `letters.css`, `cards.js`, `game.js`, `advisor.js`, `advisor-script.js`, `index.html` | nothing speaks over anything else |
 | **M** | The Overview | rank badge becomes the Overview button; tabs Score and rank, Secret mission, Objectives, How to play | `cards.js`, `cards.css`, `panels.js` | no endings named anywhere on the opening note |
 | **N** | Side panel and tooltips | full-height desk panel with Expand, one entry per building with a town picker, tooltips everywhere | `panels.js`, `style.css` | readable at 1280x800 |
