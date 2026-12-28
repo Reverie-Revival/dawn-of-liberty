@@ -90,6 +90,40 @@ var DolSim = (function () {
   function rebuilding(c) { return c.pop < c.p0 * R.RELIEF_POP_LINE || c.coin < R.RELIEF_DEBT_LINE; }
   function wealthValue(c) { return c.coin + goodsValue(c) + 0.7 * c.inv; }
 
+  // ACTS and EVENTS (see rules-data.js). ACT_IDX: act id -> position (also its place in a colony's c.sa list of standing acts).
+  var ACT_IDX = {}; R.ACTS.forEach(function (a, i) { ACT_IDX[a.id] = i; });
+  var EVN = R.EVENTS.length;
+  function actCost(c, a) { return a.coin ? orderCoin(c, a.coin) : 0; }
+  // Older saves lack the newer fields: fill them in (safe to call again and again).
+  function upgrade(state) {
+    if (!state || !state.c) return state;
+    state.c.forEach(function (c, i) {
+      if (!c.sa) { c.sa = R.ACTS.map(function () { return 0; }); c.ev = [0, 0, 0]; c.ea = [0, 0, 0]; c.ec = [0, 0, 0]; c.er = [0, 0, 0]; c.pl = R.PRICE_LEVEL_REST; c.qt = 0; c.rn = 0; c.fp = frontierTarget(c, i); }
+    });
+    if (state.sp === undefined) state.sp = 0;
+    return state;
+  }
+  // The level Frontier Peace moves toward (see R.FRONTIER).
+  function frontierTarget(c, i) {
+    var F = R.FRONTIER, ex = R.FRONTIER_EXPOSURE[R.COLONIES[i].id] || 0;
+    return clamp(F.rest - F.exposure * ex - (c.pol[P_WEST] ? F.push : 0) + F.defense * (c.def - 30) + (c.sa[ACT_IDX.rangers] ? F.rangers : 0), 0, 100);
+  }
+  // Why an act cannot be ordered now ("" when it can). Coin is checked by the whole-draft check, not here.
+  function actWhy(s, c, a) {
+    if (a.from && s.year < a.from) return "Opens in " + a.from;
+    if (a.kind === "standing" && c.sa[ACT_IDX[a.id]]) return "already in place";
+    if (a.kind === "response" && !c.ev[a.ev[0]]) return "there is no " + R.EVENTS[a.ev[0]].name.toLowerCase() + " to answer";
+    if (a.needs && c.s[SECTOR_IDX[a.needs.sector]] < a.needs.level) return "needs " + R.SECTORS[SECTOR_IDX[a.needs.sector]].name.toLowerCase() + " at level " + a.needs.level;
+    return "";
+  }
+  // Plantations only where cash crops grow (Maryland southward): the same rule the screens already apply to a player.
+  function noGround(i, k) { return k === F_PLANT && !(R.COLONIES[i].land[CASH] > 0); }
+  // The Crown's visible veto: "" when the law goes through, else the words for the card.
+  function crownWhy(s, c, a) {
+    if (!a.crown || s.year < a.crown.from || c.sus <= a.crown.sus) return "";
+    return "The Crown will probably strike this down: Crown Suspicion " + Math.round(c.sus) + " is above " + a.crown.sus + ".";
+  }
+
   // ==========================================================================================================
   // 2. THE MARKET (fixed price ladders, shared by all colonies, plus the West Indies)
   // ==========================================================================================================
@@ -152,7 +186,7 @@ var DolSim = (function () {
     if (setup.shufflePersonalities) {
       for (k = pers.length - 1; k > 0; k--) { var j2 = Math.floor(rnd() * (k + 1)); var t2 = pers[k]; pers[k] = pers[j2]; pers[j2] = t2; }
     }
-    var s = { v: 1, seed: seed, year: R.YEAR_START, hum: humans, pers: pers, un: R.UNITY_START, deck: deck, pr: [], res: null, c: [],
+    var s = { v: 1, seed: seed, year: R.YEAR_START, hum: humans, pers: pers, un: R.UNITY_START, deck: deck, pr: [], res: null, sp: 0, c: [],
       br: { tp: R.TROOPS_START, pw: R.RESOLVE_START, su: 0, st: 0, tw: 0, te: 0, co: 0, wa: 0, bw: [], bj: [], jl: 0, cs: [], np: 0 } };
     for (k = 0; k < GN; k++) s.pr.push(R.PRICE_START_STEP);
     // The seed also decides the mood of the year 1763: one national swing (a restless or a quiet decade) and a small
@@ -162,8 +196,10 @@ var DolSim = (function () {
       var pol = []; PK.forEach(function (key) { pol.push(R.POLICY_DEFAULT[key]); });
       var c = { pop: d.pop, coin: d.coin, gw: d.goodwill, g: [0, 0, 0, 0, 0, 0], s: d.sectors.slice(), pat: clamp(d.pat + nationalMood + (rnd() - 0.5) * 2 * R.START_MOOD_SPREAD, 2, 98), con: d.con,
         def: 0, sus: d.sus, fav: 8, pol: pol, ldr: 0, svc: 0, inf: 0, ms: 0, md: 0, mi: rnd() < 0.5 ? 0 : 1,
-        st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0 };
+        st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0,
+        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0 };
       c.def = Math.max(R.DEFENSE_START_MIN, 8 + 6 * CURVE[c.s[F_MIL]]);
+      c.fp = r2(frontierTarget(c, R.COLONIES.indexOf(d)));
       c.g[PROV] = Math.ceil(c.pop * R.FOOD_NEED * 1.5);
       c.g[TIMB] = 4; c.g[RUM] = 2; c.g[IMP] = 3;
       var invested = 0;
@@ -267,26 +303,28 @@ var DolSim = (function () {
     }
     if (nd.townMin) return "Needs a town of " + nd.townMin + " people or more";
     if (nd.harbour) return "Needs a harbour town";
+    if (nd.act) return "Needs " + R.ACTS[ACT_IDX[nd.act]].name.toLowerCase().replace("appoint a public printer", "a public printer");
     if (nd.year) return "Opens in " + nd.year;
     return "Needs something more";
   }
   // The needs of tier index ti, each {text, met, kind}. levels = the sector levels to judge by (so earlier orders in a draft count).
-  function tierNeeds(year, levels, k, ti) {
+  function tierNeeds(year, levels, k, ti, sa) {
     return R.TIERS[R.SECTORS[k].id][ti].needs.map(function (nd) {
-      var met = null, kind = nd.sector ? "sector" : nd.townMin ? "town" : nd.harbour ? "harbour" : "year";
-      if (nd.sector) met = levels[SECTOR_IDX[nd.sector]] >= nd.level;
+      var met = null, kind = nd.sector ? "sector" : nd.townMin ? "town" : nd.harbour ? "harbour" : nd.act ? "act" : "year";
+      if (nd.act) met = sa ? !!sa[ACT_IDX[nd.act]] : null;
+      else if (nd.sector) met = levels[SECTOR_IDX[nd.sector]] >= nd.level;
       else if (nd.year) met = year >= nd.year;
       return { text: needText(nd), met: met, kind: kind };
     });
   }
   // Everything about raising sector k from `level` to level+1: the tier it lands in, and the needs that apply (only on the
   // first level of a tier; once inside a tier more levels need nothing new).
-  function stepInfo(year, levels, k, level) {
+  function stepInfo(year, levels, k, level, sa) {
     var ti = tierAt(k, level + 1), tiers = R.TIERS[R.SECTORS[k].id];
     if (ti < 0) return null;
     var opens = level + 1 === tiers[ti].levels[0];
     return { ti: ti, tier: { n: ti + 1, of: tiers.length, name: tiers[ti].name, nextName: ti + 1 < tiers.length ? tiers[ti + 1].name : null, opens: opens },
-      needs: opens ? tierNeeds(year, levels, k, ti) : [], nextNeeds: ti + 1 < tiers.length ? tierNeeds(year, levels, k, ti + 1) : [] };
+      needs: opens ? tierNeeds(year, levels, k, ti, sa) : [], nextNeeds: ti + 1 < tiers.length ? tierNeeds(year, levels, k, ti + 1, sa) : [] };
   }
   function unmetText(needs) {
     var bad = needs.filter(function (n) { return n.met === false; }).map(function (n) { return n.text.replace(/^Needs /, ""); });
@@ -311,16 +349,18 @@ var DolSim = (function () {
 
   // One entry of the legal list: {legal, why}. The UI lists these, robots pick from them.
   function legalOrders(state, colonyId) {
+    upgrade(state);
     var i = IDX[colonyId], s = state, c = s.c[i], year = s.year;
     var blocked = boycottBlocks(s, c, year), over = s.year > R.YEAR_END;
     var out = { colony: colonyId, year: year, slots: null, missionSlot: R.MISSION_SLOT, coin: r2(c.coin), goodwill: c.gw,
       status: c.st ? "suspended" : "ok", path: c.path, boycottCalled: isBoycottYear(year), policies: {}, invest: [], recruit: null,
-      aid: [], sympathy: [], muster: null, petition: null, deals: [], mission: null, paths: [], gameOver: over };
+      aid: [], sympathy: [], muster: null, petition: null, deals: [], mission: null, paths: [], gameOver: over, acts: [], events: [], frontier: r2(c.fp), prices: r2(c.pl) };
     PK.forEach(function (key) { out.policies[key] = { options: R.POLICY_NAMES[key].slice(), current: R.POLICY_NAMES[key][c.pol[PK.indexOf(key)]] }; });
     var k;
     for (k = 0; k < SN; k++) {
-      var ic = investCost(s, c, k), why = "", st = c.s[k] >= sectorMax(k) ? null : stepInfo(year, c.s, k, c.s[k]);
-      if (!st) why = "already at the top level";
+      var ic = investCost(s, c, k), why = "", st = c.s[k] >= sectorMax(k) ? null : stepInfo(year, c.s, k, c.s[k], c.sa);
+      if (noGround(i, k)) why = "cash crops do not grow here";
+      else if (!st) why = "already at the top level";
       else if (unmetText(st.needs)) why = unmetText(st.needs);
       else if (ic.total > c.coin) why = "not enough Coin";
       else if (blocked && ic.goods[IMP] > c.g[IMP]) why = "the boycott blocks buying Imported Goods";
@@ -355,12 +395,19 @@ var DolSim = (function () {
     out.mission = { type: "mission", cost: sc, steps: c.ms, stepsNeeded: R.MISSION_STEPS, text: R.COLONIES[i].missions[c.mi].text, legal: ml,
       why: c.ms >= R.MISSION_STEPS ? "Mission steps all done" : ml ? "" : "not enough Coin" };
     if (c.st && !c.pu && !c.path) out.paths = ["shadow", "loyalist"];
+    R.ACTS.forEach(function (a) {
+      var cost = actCost(c, a), w = actWhy(s, c, a);
+      if (!w && cost > c.coin) w = "not enough Coin";
+      out.acts.push({ type: "act", act: a.id, name: a.name, kind: a.kind, desk: a.desk, cost: cost, legal: w === "", why: w, veto: crownWhy(s, c, a), inPlace: a.kind === "standing" && !!c.sa[ACT_IDX[a.id]], ev: a.ev ? a.ev[0] : -1 });
+    });
+    R.EVENTS.forEach(function (e, k) { out.events.push({ id: e.id, name: e.name, index: k, stage: c.ev[k], age: c.ea[k], answered: c.er[k] === 1 }); });
     return out;
   }
 
   // Safety check for anything a player (or, later, another device) sends. Returns {ok, errors, cost}.
-  var ORDER_TYPES = ["invest", "recruit", "aid", "muster", "petition", "deal", "mission"];
+  var ORDER_TYPES = ["invest", "recruit", "aid", "muster", "petition", "deal", "mission", "act"];
   function validateOrders(state, colonyId, orders) {
+    upgrade(state);
     var errors = [], cost = 0;
     function bad(msg) { errors.push(msg); }
     if (!state || typeof state !== "object" || !own(IDX, colonyId)) return { ok: false, errors: ["unknown colony"], cost: 0 };
@@ -405,13 +452,15 @@ var DolSim = (function () {
       if (o.type === "invest") allowedKeys.sector = 1;
       if (o.type === "aid") { allowedKeys.to = 1; allowedKeys.amount = 1; }
       if (o.type === "deal") { allowedKeys.with = 1; allowedKeys.give = 1; allowedKeys.get = 1; }
+      if (o.type === "act") allowedKeys.act = 1;
       Object.keys(o).forEach(function (key) { if (!own(allowedKeys, key)) bad(tag + "unknown field"); });
       if (o.type === "invest") {
         if (typeof o.sector !== "string" || !own(SECTOR_IDX, o.sector)) return bad(tag + "unknown sector");
         var k = SECTOR_IDX[o.sector];
         // The same sector may be ordered again: each extra is the NEXT level at the next level's price (lvl tracks the draft so far).
         if (lvl[k] >= sectorMax(k)) return bad(tag + "sector already at top level");
-        var st = stepInfo(state.year, lvl, k, lvl[k]), why = unmetText(st.needs);
+        if (noGround(IDX[colonyId], k)) return bad(tag + "cash crops do not grow here");
+        var st = stepInfo(state.year, lvl, k, lvl[k], c.sa), why = unmetText(st.needs);
         if (why) return bad(tag + why);
         var ic = investCost(state, c, k, lvl[k], stockLeft);
         // Boycott: Imported Goods cannot be BOUGHT. Judge against what the draft has left, not the whole storehouse.
@@ -459,6 +508,12 @@ var DolSim = (function () {
         goodsLeft[gi] -= o.give.amount;
         if (goodsLeft[gi] < 0) return bad(tag + "not enough of the good to give");
         if (GOOD_IDX[o.get.good] === IMP && boycottBlocks(state, c, state.year)) return bad(tag + "the boycott blocks Imported Goods");
+      } else if (o.type === "act") {
+        if (typeof o.act !== "string" || !own(ACT_IDX, o.act)) return bad(tag + "unknown act");
+        var ac = R.ACTS[ACT_IDX[o.act]];
+        if (seen["a:" + o.act]) return bad(tag + ac.name + " only once a year"); seen["a:" + o.act] = 1;
+        var aw = actWhy(state, c, ac); if (aw) return bad(tag + ac.name + ": " + aw);
+        cost += actCost(c, ac);
       } else if (o.type === "mission") {
         if (seen.ms) return bad(tag + "only one Mission step a year"); seen.ms = 1;
         if (c.ms >= R.MISSION_STEPS) return bad(tag + "Mission steps all done");
@@ -512,6 +567,15 @@ var DolSim = (function () {
       L.deals.forEach(function (dl) { var v = dl.give.amount; if (v > bestV && dl.legal) { bestV = v; best = dl; } });
       if (bestV > 0) cand.push({ score: P.deals * 3, order: { type: "deal", with: best.with, give: best.give, get: best.get }, cost: 0 });
     }
+    // Computers answer each trouble with the first response they can afford (the first listed act of that event), and appoint a printer
+    // when they want a grammar school (the school's second tier needs one).
+    var answered = {};
+    R.ACTS.forEach(function (a) {
+      if (!a.ev || answered[a.ev[0]] || !c.ev[a.ev[0]]) return;
+      var al = L.acts[ACT_IDX[a.id]];
+      if (al.legal && !al.veto) { answered[a.ev[0]] = 1; cand.push({ score: 9 + c.ev[a.ev[0]], order: { type: "act", act: a.id }, cost: al.cost }); }
+    });
+    if (P.invest[7] >= 1 && !c.sa[ACT_IDX.printer] && c.s[F_SCHOOL] >= 2 && L.acts[ACT_IDX.printer].legal) cand.push({ score: P.invest[7] * 4, order: { type: "act", act: "printer" }, cost: L.acts[ACT_IDX.printer].cost });
     cand.sort(function (a, b) { return b.score - a.score; });
     var list = [], slots = slotsFor(c), usedSector = {}, usedOnce = {}, aidCount = 0;
     for (k = 0; k < cand.length && list.length < slots; k++) {
@@ -520,6 +584,7 @@ var DolSim = (function () {
       if (o.type === "invest") { if (usedSector[o.sector]) continue; usedSector[o.sector] = 1; }
       else if (o.type === "aid") { if (aidCount >= R.AID_MAX_PER_YEAR) continue; if (usedOnce["a" + o.to]) continue; usedOnce["a" + o.to] = 1; aidCount++; }
       else if (o.type === "deal") { if (usedOnce.deal) continue; usedOnce.deal = 1; }
+      else if (o.type === "act") { if (usedOnce["act" + o.act]) continue; usedOnce["act" + o.act] = 1; }
       else if (usedOnce[o.type]) continue; else usedOnce[o.type] = 1;
       // Ask the whole-draft check before keeping it: two buildings share one storehouse, and the second may need goods the first used.
       // The check includes the Mission step that is appended last (its Coin was set aside, and it must still fit), and it prices
@@ -558,7 +623,7 @@ var DolSim = (function () {
   function note(ev, i, text) { ev[R.COLONIES[i].id].push(text); }
 
   function resolveYear(state, ordersBy) {
-    var s = clone(state), ev = {}, i, k, g;
+    var s = clone(upgrade(clone(state))), ev = {}, i, k, g;
     R.COLONIES.forEach(function (d) { ev[d.id] = []; });
     if (s.year > R.YEAR_END) return { state: s, events: ev, error: "the game is over" };
     var year = s.year, called = isBoycottYear(year), br = s.br;
@@ -681,8 +746,8 @@ var DolSim = (function () {
     var ownLadder = [], overrun = []; for (i = 0; i < N; i++) { ownLadder.push({ pr: s.pr.slice() }); overrun.push(0); }
     eachOrder("invest", function (ci, o) {
       c = s.c[ci]; k = SECTOR_IDX[o.sector];
-      if (c.s[k] >= sectorMax(k)) return;
-      if (unmetText(stepInfo(year, c.s, k, c.s[k]).needs)) { note(ev, ci, R.SECTORS[k].name + " could not grow: " + unmetText(stepInfo(year, c.s, k, c.s[k]).needs).toLowerCase() + "."); return; }
+      if (c.s[k] >= sectorMax(k) || noGround(ci, k)) return;
+      if (unmetText(stepInfo(year, c.s, k, c.s[k], c.sa).needs)) { note(ev, ci, R.SECTORS[k].name + " could not grow: " + unmetText(stepInfo(year, c.s, k, c.s[k], c.sa).needs).toLowerCase() + "."); return; }
       var ic = investCost(s, c, k), quote = ic.coin, qg, lad = ownLadder[ci], saved = lad.pr.slice();
       for (qg = 0; qg < GN; qg++) if (ic.goods[qg] > c.g[qg]) quote += buyUnits(lad, qg, ic.goods[qg] - c.g[qg]);
       if (quote > c.coin + overrun[ci] + 1e-9) { lad.pr = saved; note(ev, ci, "Could not afford " + R.SECTORS[k].name + "."); return; }
@@ -721,6 +786,34 @@ var DolSim = (function () {
       note(ev, ci, "Mission step " + c.ms + " of " + R.MISSION_STEPS + ": " + R.COLONIES[ci].missions[c.mi].text + ".");
     });
 
+    eachOrder("act", function (ci, o) {
+      c = s.c[ci]; var a = R.ACTS[ACT_IDX[o.act]], ai = ACT_IDX[o.act], cost = actCost(c, a), fx = a.now || {}, lab0 = labour(c);
+      if (c.coin < cost - 1e-9 || actWhy(s, c, a)) return;
+      var veto = crownWhy(s, c, a);
+      if (veto) { c.gw = Math.max(0, c.gw - R.VETO_GOODWILL); note(ev, ci, a.name + ": the Crown strikes it down. " + veto.replace("The Crown will probably strike this down: ", "") + " It cost you a year and some Goodwill."); return; }
+      REP[ci].orders += cost; c.coin -= cost;
+      if (a.gain) { var gn = orderCoin(c, a.gain); c.coin += gn; REP[ci].acts += gn; }
+      if (a.kind === "standing") c.sa[ai] = 1;
+      if (fx.pat) c.pat = clamp(c.pat + fx.pat, 0, 100);
+      if (fx.con) c.con = clamp(c.con + fx.con, 0, 100);
+      if (fx.sus) c.sus = clamp(c.sus + fx.sus, 0, 100);
+      if (fx.fav) c.fav = clamp(c.fav + fx.fav, 0, 100);
+      if (fx.gw) c.gw += fx.gw;
+      if (fx.fp) c.fp = clamp(c.fp + fx.fp, 0, 100);
+      if (fx.pl) c.pl += fx.pl;
+      if (fx.un) s.un = clamp(s.un + fx.un, 0, 100);
+      if (fx.inf) addInfluence(c, fx.inf);
+      if (fx.food) { c.g[PROV] += fx.food * lab0; REP[ci].traded[PROV] += fx.food * lab0; }
+      if (fx.popPct) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 + fx.popPct / 100));
+      if (fx.qt) c.qt = fx.qt;
+      if (fx.rn) c.rn = 1;
+      if (a.ev && c.ev[a.ev[0]] > 0) {
+        c.ev[a.ev[0]] = Math.max(0, c.ev[a.ev[0]] - a.ev[1]); c.er[a.ev[0]] = 1;
+        if (!c.ev[a.ev[0]]) { c.ea[a.ev[0]] = 0; c.ec[a.ev[0]] = R.EVENT_COOLDOWN + 1; }
+        note(ev, ci, a.name + ": " + R.EVENTS[a.ev[0]].name + (c.ev[a.ev[0]] ? " eases to stage " + c.ev[a.ev[0]] + "." : " is over."));
+      } else note(ev, ci, a.name + (a.kind === "standing" ? ": now in place." : ": done."));
+    });
+
     // d. the economy, colony by colony
     var stampOn = br.st === 1, hasWar = br.wa === 1;
     order.forEach(function (ci) {
@@ -729,7 +822,7 @@ var DolSim = (function () {
       var coinBefore = c.coin, conF = 0.6 + 0.4 * c.con / 100, prod = [0, 0, 0, 0, 0, 0], coinIn = 0, tradeCoin = 0, joined = called && c.pol[P_BOYCOTT] === 1;
       t.joined = joined ? 1 : 0;
       for (g = 0; g < GN; g++) prod[g] = d.land[g] * L * R.LAND_YIELD * conF;
-      var upkeep = 0;
+      var upkeep = 0, evs = c.ev, fxE = R.EVENT_FX, inocF = c.sa[ACT_IDX.inoculate] ? fxE.smallpox.inoc : 1, granF = c.sa[ACT_IDX.granary] ? fxE.harvest.granary : 1;
       for (k = 0; k < SN; k++) {
         var lvl = c.s[k]; if (!lvl) continue;
         var sec = R.SECTORS[k], cur = CURVE[lvl], ratio = 1;
@@ -747,6 +840,13 @@ var DolSim = (function () {
         if (k === F_TRADE) tradeCoin += sc; else coinIn += sc;
       }
       if (joined) { rp.buildings -= tradeCoin * R.BOYCOTT_TRADE_LOSS; tradeCoin *= 1 - R.BOYCOTT_TRADE_LOSS; }
+      // trouble (events): smallpox slows trade (and a quarantine slows it more this year); a poor harvest shrinks the Food grown; raids cost Coin
+      var tradeCut = fxE.smallpox.trade * evs[0] * inocF + c.qt;
+      if (tradeCut > 0) { rp.buildings -= tradeCoin * Math.min(1, tradeCut); tradeCoin *= 1 - Math.min(1, tradeCut); }
+      if (evs[1]) { prod[PROV] *= 1 - fxE.harvest.food * evs[1] * granF; }
+      if (evs[0]) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 - fxE.smallpox.pop * evs[0] * inocF / 100));
+      if (evs[2]) { c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 - fxE.raids.pop * evs[2] / 100)); var rl = fxE.raids.coin * evs[2] * lab; coinIn -= rl; rp.acts -= rl; }
+      if (evs[0] || evs[1] || evs[2]) c.con = clamp(c.con - fxE.smallpox.con * evs[0] * inocF - fxE.harvest.con * evs[1] * granF - fxE.raids.con * evs[2], 0, 100);
       coinIn += tradeCoin;
       // news card
       if (card.region === "all" || (ci >= R.NEWS_REGIONS[card.region][0] && ci < R.NEWS_REGIONS[card.region][1])) {
@@ -791,9 +891,10 @@ var DolSim = (function () {
       // suspended colonies pay Britain extra
       if (c.st) { var extra = Math.max(0, coinIn) * R.SUSPENDED_TAX; burden += extra; rp.suspended = extra; note(ev, ci, "Charter Suspended: Britain takes " + r2(extra) + " extra Coin."); }
       coinIn -= burden;
+      upkeep *= c.pl / R.PRICE_LEVEL_REST;
       coinIn -= upkeep; rp.upkeep = upkeep;
       // eat
-      var foodNeed = c.pop * R.FOOD_NEED, eat = Math.min(foodNeed, c.g[PROV] + prod[PROV]);
+      var foodNeed = c.pop * R.FOOD_NEED * (c.rn ? 0.9 : 1), eat = Math.min(foodNeed, c.g[PROV] + prod[PROV]);
       var fromS = Math.min(c.g[PROV], eat); c.g[PROV] -= fromS; prod[PROV] -= (eat - fromS);
       rp.used[PROV] += eat;
       var foodShort = foodNeed - eat;
@@ -805,7 +906,7 @@ var DolSim = (function () {
       var impNeed = c.pop * R.IMPORT_NEED, impShort = 0;
       rp.used[IMP] += Math.min(c.g[IMP], impNeed);
       if (joined) { var useI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= useI; impShort = (impNeed - useI) / Math.max(impNeed, 1e-9); }
-      else { var haveI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= haveI; var needBuy = impNeed - haveI; if (needBuy > 0) { var cost = buyUnits(s, IMP, needBuy); c.coin -= cost * (br.tw === 1 ? 1.25 : 1); rp.importsBought = cost * (br.tw === 1 ? 1.25 : 1); rp.bought[IMP] += needBuy; } }
+      else { var haveI = Math.min(c.g[IMP], impNeed); c.g[IMP] -= haveI; var needBuy = impNeed - haveI; if (needBuy > 0) { var cost = buyUnits(s, IMP, needBuy); c.coin -= cost * (br.tw === 1 ? 1.25 : 1) * c.pl / R.PRICE_LEVEL_REST; rp.importsBought = cost * (br.tw === 1 ? 1.25 : 1) * c.pl / R.PRICE_LEVEL_REST; rp.bought[IMP] += needBuy; } }
       t.short = impShort;
       for (g = 0; g < GN; g++) {
         var keep = g === PROV ? foodNeed * 0.7 : R.GOODS[g].keep;
@@ -890,11 +991,58 @@ var DolSim = (function () {
       if (hasWar && c.def < R.WAR_DEFENSE_LINE) target -= R.WAR_CONTENT_LOSS;
       c.con = clamp(c.con + (target - c.con) * R.CONTENT_SPEED, 0, 100);
       // Defense
-      c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] - (c.pol[P_WEST] ? R.WEST_DEFENSE : 0), 0, 100);
+      c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] - (c.pol[P_WEST] ? R.WEST_DEFENSE : 0) - R.EVENT_FX.raids.def * c.ev[2], 0, 100);
       // Legacy from boycott and congress
       if (t2.joined) { addService(c, R.BOYCOTT_SERVICE); c.gw += R.BOYCOTT_GOODWILL; c.ys++; note(ev, i, "You joined the boycott (" + joinCount + " of " + N + " joined)."); }
       if (congress) { addService(c, R.CONGRESS_SERVICE); addInfluence(c, R.CONGRESS_INFLUENCE); c.cn++; }
     }
+    // h. standing acts pay or cost every year; Frontier Peace and the price level move; troubles grow, fade, start (chunk C and D)
+    var ports = [];
+    for (i = 0; i < N; i++) if (s.c[i].s[F_TRADE] >= 1) ports.push(i);
+    ports.sort(function (a, b) { return (s.c[b].s[F_TRADE] * s.c[b].pop - s.c[a].s[F_TRADE] * s.c[a].pop) || (a - b); });
+    var cardRegion = function (ci) { return card.region === "all" || (card.region && ci >= R.NEWS_REGIONS[card.region][0] && ci < R.NEWS_REGIONS[card.region][1]); };
+    var startNow = [[], [], []];
+    for (i = 0; i < N; i++) {
+      c = s.c[i]; var labY = labour(c);
+      R.ACTS.forEach(function (a, ai) {
+        if (!c.sa[ai] || !a.yearly) return;
+        var y = a.yearly, mult = 1;
+        if (a.id === "loan" && (c.ev[1] > 0 || c.hg > 0.2)) { mult = 0; note(ev, i, "The loan office collects nothing this year: a hard year, and the loans go unpaid."); }
+        if (y.coin) { var yc = y.coin * labY * mult; c.coin += yc; REP[i].acts += yc; }
+        if (y.food && mult) { c.g[PROV] += y.food * labY; REP[i].traded[PROV] += y.food * labY; }
+        if (y.con) c.con = clamp(c.con + y.con, 0, 100);
+        if (y.pat) c.pat = clamp(c.pat + y.pat, 0, 100);
+        if (y.def) c.def = clamp(c.def + y.def, 0, 100);
+        if (y.inf) addInfluence(c, y.inf);
+        if (y.popPct) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 + y.popPct / 100));
+      });
+      // Frontier Peace and prices
+      c.fp = clamp(c.fp + (frontierTarget(c, i) - c.fp) * R.FRONTIER.speed, 0, 100);
+      if (c.pl > R.PRICE_LEVEL_REST) c.pl = Math.max(R.PRICE_LEVEL_REST, c.pl - R.PRICE_LEVEL_DRIFT);
+      // events: a trouble that was answered stays at its new stage (or ends); an ignored one grows; each ends by age
+      for (k = 0; k < EVN; k++) {
+        if (c.ev[k] > 0) {
+          c.ea[k]++;
+          if (!c.er[k]) c.ev[k] = Math.min(3, c.ev[k] + 1);
+          if (c.ea[k] >= R.EVENT_AGE_MAX || c.ev[k] === 0) { if (c.ev[k] > 0) note(ev, i, R.EVENTS[k].name + " burns itself out."); c.ev[k] = 0; c.ea[k] = 0; c.ec[k] = R.EVENT_COOLDOWN; }
+          else if (!c.er[k]) note(ev, i, R.EVENTS[k].name + " is getting worse: stage " + c.ev[k] + ". Answer it on the desk it names.");
+          if (k === 0 && c.ev[0] >= R.SMALLPOX_SPREAD_AT && !c.er[0]) [i - 1, i + 1].forEach(function (nb) { if (nb >= 0 && nb < N && s.c[nb].s[F_TRADE] >= 1) startNow[0].push(nb); });
+        } else if (c.ec[k] > 0) c.ec[k]--;
+        else {
+          if (k === 0 && ((card.id === "smallpox" && cardRegion(i) && ports.slice(0, R.SMALLPOX_PORTS).indexOf(i) >= 0) ||
+              (c.s[F_TRADE] >= R.SMALLPOX_BUSY_TRADE && c.pop >= c.p0 * R.SMALLPOX_BUSY_GROWTH))) startNow[0].push(i);
+          if (k === 1 && ((cardRegion(i) && (card.id === "hardwinter" || card.id === "blight")) || c.hg > 0.3)) startNow[1].push(i);
+          if (k === 2 && c.fp < R.FRONTIER.raidsBelow) startNow[2].push(i);
+        }
+        c.er[k] = 0;
+      }
+      c.qt = 0; c.rn = 0;
+    }
+    for (k = 0; k < EVN; k++) startNow[k].forEach(function (ci) {
+      var cc = s.c[ci]; if (cc.ev[k] > 0 || cc.ec[k] > 0) return;
+      cc.ev[k] = 1; cc.ea[k] = 0;
+      note(ev, ci, "NEWS: " + R.EVENTS[k].name + " begins (stage 1). " + R.EVENTS[k].why[0] + " Answer it before it grows.");
+    });
     if (called) {
       br.bj = []; for (i = 0; i < N; i++) br.bj.push(T[i].joined);
       br.jl = joinCount;
@@ -955,7 +1103,7 @@ var DolSim = (function () {
       if (Math.abs(c.sus - start[i].sus) >= 5) shift.push("Crown Suspicion " + (c.sus > start[i].sus ? "rose" : "fell"));
       if (Math.abs(c.con - start[i].con) >= 4) shift.push("Contentment " + (c.con > start[i].con ? "rose" : "fell"));
       if (shift.length) note(ev, i, shift.join("; ") + ".");
-      ["pop", "coin", "gw", "pat", "con", "def", "sus", "fav", "svc", "inf", "inv", "ap", "hg", "sm"].forEach(function (key) { c[key] = r2(c[key]); });
+      ["pop", "coin", "gw", "pat", "con", "def", "sus", "fav", "svc", "inf", "inv", "ap", "hg", "sm", "fp", "pl"].forEach(function (key) { c[key] = r2(c[key]); });
       for (g = 0; g < GN; g++) c.g[g] = r2(c.g[g]);
     }
     s.un = r2(s.un); br.tp = r2(br.tp); br.pw = r2(br.pw);
@@ -971,7 +1119,7 @@ var DolSim = (function () {
   function newReport() {
     var z = function () { return [0, 0, 0, 0, 0, 0]; };
     return { taxes: 0, land: 0, frontier: 0, buildings: 0, news: 0, tea: 0, smuggled: 0, sold: 0, foodBought: 0, importsBought: 0, upkeep: 0, stamp: 0, suspended: 0,
-      dutyGoods: 0, orders: 0, interest: 0, relief: 0, aidIn: 0, boycottLoss: 0, coinStart: 0, made: z(), used: z(), bought: z(), soldUnits: z(), dutyUnits: z(), ordered: z(), traded: z(), lost: z() };
+      dutyGoods: 0, acts: 0, orders: 0, interest: 0, relief: 0, aidIn: 0, boycottLoss: 0, coinStart: 0, made: z(), used: z(), bought: z(), soldUnits: z(), dutyUnits: z(), ordered: z(), traded: z(), lost: z() };
   }
   // Turns the raw numbers into ledger lines (rounded to 2 places, like the state) plus per-good made/used. Lines that
   // are not Coin (the goods Britain takes) say coin:false and are not in the total. "other" is whatever small Coin
@@ -991,6 +1139,7 @@ var DolSim = (function () {
       { key: "importsBought", label: "Imported Goods bought", amount: -r.importsBought },
       { key: "upkeep", label: "Upkeep of buildings", amount: -r.upkeep },
       { key: "britain", label: "Duties to Britain", amount: -(r.stamp + r.suspended) },
+      { key: "acts", label: "Laws, loans and trouble", amount: r.acts },
       { key: "orders", label: "Orders", amount: -r.orders },
       { key: "interest", label: "Debt interest", amount: r.interest }
     ];
@@ -1065,7 +1214,7 @@ var DolSim = (function () {
   return {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
-    validateOrders: validateOrders, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore,
+    validateOrders: validateOrders, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     slotsFor: slotsFor, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
   };

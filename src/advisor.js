@@ -505,6 +505,18 @@ var DolAdvisor = (function () {
     function coinShort(c) {
       if (c.pv && c.pv.coin && c.pv.coin.end < 0) return { text: "Careful: with these orders you would run out of Coin by the end of the year. Remove an order, or raise taxes in the Assembly." };
     },
+    function trouble(c) {
+      if (typeof DolActions === "undefined" || !DolActions.events) return null;
+      var evs = dol(function () { return DolActions.events(); }, []);
+      if (!evs.length) return null;
+      var t = evs.sort(function (a, b) { return b.stage - a.stage; })[0], best = null;
+      var deskNames = { people: "The People", trade: "Trade and Works", frontier: "the Frontier" };
+      dol(function () { return DolActions.list({ level: "colony" }); }, []).forEach(function (e) {
+        if (!best && e.legal && t.responses.indexOf(e.id) >= 0 && !(e.veto)) best = e;
+      });
+      var say = t.name + " has struck (stage " + t.stage + " of 3). " + t.ifIgnored + " Open " + (deskNames[t.desk] || "the desk") + " and answer it.";
+      return { text: say, act: best ? { entry: best, said: "I would " + best.label.charAt(0).toLowerCase() + best.label.slice(1) + "." } : null };
+    },
     function boycott(c) {
       var lines = c.br && c.br.lines || [];
       if (lines.some(function (l) { return l.indexOf("A boycott") === 0; })) {

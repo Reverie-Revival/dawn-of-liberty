@@ -826,7 +826,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
 {
   P.start("massachusetts", 5);
   const np = P.addOrder({ type: "invest", sector: "plantations" });
-  check(np.ok === false && /none of your towns/.test(np.errors[0]) && P.draft().list.length === 0, "an untagged plantation in the North should be refused with a reason");
+  check(np.ok === false && /none of your towns|cash crops do not grow/.test(np.errors[0]) && P.draft().list.length === 0, "an untagged plantation in the North should be refused with a reason");
   // Sawmill needs a mill (lumber level 3 needs mills level 1): raise lumber until it stops, add a mill, raise lumber again.
   P.start("virginia", 5);
   { const rec = savedRecord(), st = S.restore(rec.snap); st.c[S.ids.indexOf("virginia")].coin = 900; rec.snap = S.snapshot(st); BOX[KEY] = JSON.stringify(rec); P.load(); }   // plenty of Coin

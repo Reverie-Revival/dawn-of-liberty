@@ -89,6 +89,23 @@ var DolActions = (function () {
     deal:        { what: "Swap goods with another colony.", pros: ["Turns a surplus into something you need.", "Both colonies gain Goodwill."], cons: ["The other colony must agree.", "It uses one of your orders."] }
   };
 
+  // THE EXTRA ACTS (chunk D) and the responses to trouble (chunk C). {gain} and {yearly} are filled from the rules table.
+  var ACT_TEXT = {
+    paper:     { what: "Print paper money to pay what the colony owes.", pros: ["About {gain} Coin right now."], cons: ["Prices rise for a few years.", "After 1764 the Currency Act says London must agree."], touches: { coin: 1, mood: -1, britain: -1 } },
+    loan:      { what: "Lend Coin to farmers and take a fair interest.", pros: ["About {yearly} Coin of interest every year.", "Farms grow a little more Food."], cons: ["Costs Coin to open.", "In a hard year the loans go unpaid and nothing comes in."], touches: { coin: 1, goods: 1, britain: -1 } },
+    relief:    { what: "Give bread and firewood to families in need.", pros: ["Happier people, and fewer leave.", "People grow a little faster."], cons: ["Costs about {yearly} Coin every year."], touches: { mood: 1, people: 1, coin: -1 } },
+    inoculate: { what: "Allow doctors to protect people against smallpox.", pros: ["Smallpox would hurt much less, now and later.", "People grow a little faster."], cons: ["Some people are afraid: Contentment dips this year.", "Costs Coin."], touches: { people: 1, mood: -1, coin: -1 } },
+    quarantine:{ what: "Keep ships and travellers out of the port until the sickness passes.", pros: ["Smallpox eases by one stage."], cons: ["Trade income falls this year.", "Costs Coin."], touches: { people: 1, coin: -1 } },
+    resolves:  { what: "Have the Assembly pass bold resolves against the Acts of Parliament.", pros: ["Patriot feeling grows.", "Unity and Influence rise."], cons: ["Crown Suspicion rises.", "Costs a little Coin."], touches: { unity: 1, britain: -1, coin: -1 } },
+    printer:   { what: "Name a public printer to print the laws and the news.", pros: ["Your news spreads: Patriot feeling and Influence rise every year.", "Opens grammar schools."], cons: ["The governor is annoyed: Crown Suspicion rises.", "Costs about {yearly} Coin every year."], touches: { unity: 1, britain: -1, coin: -1 } },
+    rangers:   { what: "Hire a company of rangers to watch the frontier.", pros: ["Frontier Peace and Defense rise every year.", "Eases frontier raids."], cons: ["Costs about {yearly} Coin every year."], touches: { frontier: 1, people: 1, coin: -1 } },
+    envoys:    { what: "Send envoys with gifts to the Native nations.", pros: ["Frontier Peace rises.", "Goodwill and Influence rise.", "Eases frontier raids."], cons: ["Costs Coin.", "Peace fades again unless you keep at it."], touches: { frontier: 1, unity: 1, coin: -1 } },
+    pullback:  { what: "Call settlers back from the most exposed farms.", pros: ["Raids ease.", "Crown Suspicion falls."], cons: ["Some settlers leave the colony.", "People are unhappy."], touches: { frontier: 1, britain: 1, people: -1, mood: -1 } },
+    buygrain:  { what: "Buy grain from the other colonies.", pros: ["Food arrives now.", "A poor harvest eases by one stage."], cons: ["Costs Coin."], touches: { goods: 1, mood: 1, coin: -1 } },
+    granary:   { what: "Store grain in a public granary.", pros: ["A poor harvest hurts half as much, every year.", "Eases a poor harvest now."], cons: ["Costs Coin to build and about {yearly} a year to keep.", "Needs bigger farms."], touches: { goods: 1, mood: 1, coin: -1 } },
+    ration:    { what: "Share out the Food in small portions.", pros: ["Costs no Coin.", "The poor harvest eases by one stage.", "Your people eat 10% less this year."], cons: ["People are unhappy: Contentment falls."], touches: { goods: 1, mood: -1 } }
+  };
+
   // WHAT EACH CHOICE TOUCHES (the "touches" icons on every card; a choice that moves only one thing is not a real choice, so each has two or more).
   // +1 = better, -1 = worse, for: coin, goods, people, mood (Contentment), britain (Suspicion/Favor), unity (Goodwill, Service), frontier (Frontier Peace and Defense).
   // These are the plain direction only. When a card's fold-out is open, the icons are coloured from the real numbers instead (cards.js).
@@ -166,8 +183,51 @@ var DolActions = (function () {
       { type: "recruit", person: personId }, { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.invite);
   }
 
+  function labourNow() { var m = DolPlay.meters(), R = rules(); return Math.min(R.LABOUR_MAX, Math.max(R.LABOUR_MIN, Math.sqrt(m.people / 1000) / 10)); }
+  function actEntries(L) {
+    var R = rules(), lab = labourNow(), out = [];
+    L.acts.forEach(function (al, i) {
+      var a = R.ACTS[i], t = ACT_TEXT[a.id];
+      if (!t) return;
+      if (a.kind === "response" && al.why.indexOf("there is no") === 0) return;      // trouble that is not happening gives nothing to answer
+      var gain = a.gain ? num(a.gain * lab) : "", yearly = a.yearly && a.yearly.coin ? num(Math.abs(a.yearly.coin) * lab) : "";
+      var fillN = function (x) { return fill(x).replace("{gain}", gain).replace("{yearly}", yearly); };
+      var cons = t.cons.map(fillN);
+      if (al.veto) cons.unshift(al.veto);
+      var e = withLegal({ id: "act:" + a.id, level: "colony", kind: "act", label: a.name, what: fillN(t.what), cost: { coin: al.cost, goods: {}, total: al.cost }, upkeep: { coin: 0, goods: {} },
+        pros: t.pros.map(fillN), cons: cons, touches: copy(t.touches), order: { type: "act", act: a.id }, desk: a.desk, event: a.ev ? a.ev[0] : -1, veto: al.veto || "", standing: a.kind === "standing" });
+      if (al.inPlace) { e.legal = false; e.why = "Not now: it is already in place."; e.current = true; }
+      out.push(e);
+    });
+    return out;
+  }
+
+  // The troubles now at work in your colony: each with what it does this year and what the answers are.
+  var EVENT_DESK = { smallpox: "people", harvest: "trade", raids: "frontier" };
+  function eventEffect(id, stage) {
+    var R = rules(), fx = R.EVENT_FX[id], L = DolPlay.legal(), c = L.events, inoc = false, gran = false;
+    L.acts.forEach(function (a) { if (a.act === "inoculate" && a.inPlace) inoc = true; if (a.act === "granary" && a.inPlace) gran = true; });
+    if (id === "smallpox") { var k = inoc ? fx.inoc : 1; return "about " + num(fx.pop * stage * k) + "% of your people die, Contentment falls " + num(fx.con * stage * k) + ", and trade income falls " + Math.round(fx.trade * stage * k * 100) + "%"; }
+    if (id === "harvest") { var g = gran ? fx.granary : 1; return Math.round(fx.food * stage * g * 100) + "% less Food is grown and Contentment falls " + num(fx.con * stage * g); }
+    return "Defense falls " + num(fx.def * stage) + ", about " + num(fx.pop * stage) + "% of your people are lost, Contentment falls " + num(fx.con * stage) + " and about " + num(fx.coin * stage * labourNow()) + " Coin is lost";
+  }
+  function events() {
+    if (DolPlay.isOver()) return [];
+    var L = DolPlay.legal(), R = rules(), out = [];
+    L.events.forEach(function (ev) {
+      if (!ev.stage) return;
+      var def = R.EVENTS[ev.index], next = Math.min(3, ev.stage + 1);
+      out.push({ id: ev.id, index: ev.index, name: def.name, stage: ev.stage, of: 3, desk: EVENT_DESK[ev.id], why: def.why.join(" "),
+        now: "This year: " + eventEffect(ev.id, ev.stage) + ".",
+        ifIgnored: ev.stage >= 3 ? "If you do nothing it stays this bad until it burns out." : "If you do nothing, next year it grows to stage " + next + ": " + eventEffect(ev.id, next) + ".",
+        responses: R.ACTS.filter(function (a) { return a.ev && a.ev[0] === ev.index; }).map(function (a) { return "act:" + a.id; }) });
+    });
+    return out;
+  }
+
   function colonyEntries() {
     var L = DolPlay.legal(), out = lawEntries(), R = rules();
+    out = out.concat(actEntries(L));
     R.AID_AMOUNTS.forEach(function (amt) {
       out.push(orderEntry("aid:common:" + amt, "colony", "aid", "Send " + amt + " Coin to the common cause", OTHER.aidCommon.what,
         { type: "aid", to: "common", amount: amt }, { coin: amt, goods: {}, total: amt }, OTHER.aidCommon));
@@ -272,5 +332,5 @@ var DolActions = (function () {
   // How many entries there are of each kind: handy for a test and for a quick look.
   function reasonsTable() { return { laws: LAWS, sectors: SECTOR_TEXT, other: OTHER, touches: TOUCHES }; }
 
-  return { list: list, preview: preview, reasons: reasonsTable };
+  return { list: list, preview: preview, reasons: reasonsTable, events: events };
 })();

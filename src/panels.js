@@ -42,6 +42,8 @@
     ["patriot", "Patriot feeling", "How strongly people want liberty."],
     ["suspicion", "Suspicion", "How closely Britain is watching you."],
     ["favor", "Crown Favor", "How much the King likes you."],
+    ["frontier", "Frontier Peace", "How calm the western frontier is. Below 40, raids begin."],
+    ["prices", "Prices", "100 is normal. Paper money pushes prices up for a few years."],
   ];
   const ENDING_BLURB = {   // one friendly line per ending; the engine only gives the name
     "Declaration Day": "The colonies stand together and declare independence.",
@@ -80,6 +82,7 @@
   function deskOfEntry(e) {
     if (e.policy) return LAW_DESK[e.policy.key] || "assembly";
     const o = e.order; if (!o) return "trade";
+    if (o.type === "act") return e.desk || "trade";
     if (o.type === "invest") return BUILD_DESK[o.sector] || "trade";
     return ORDER_DESK[o.type] || "trade";
   }
@@ -131,6 +134,7 @@
     if (o.type === "petition") return "Petition the King";
     if (o.type === "deal") return "Trade " + o.give.amount + " " + (GOOD_LABELS[o.give.good] || o.give.good) + " to " + colonyName(o.with) + " for " + o.get.amount + " " + (GOOD_LABELS[o.get.good] || o.get.good);
     if (o.type === "mission") return "Work on your mission";
+    if (o.type === "act") { const a = (typeof DolSim !== "undefined" ? DolSim.acts : []).filter(function (x) { return x.id === o.act; })[0]; return a ? a.name : "A new law"; }
     return o.type;
   }
   // Only these fields may go to the engine: it refuses orders carrying anything else (cost, why...).
@@ -138,6 +142,7 @@
     if (o.type === "invest") return { type: "invest", sector: o.sector };
     if (o.type === "aid") return { type: "aid", to: o.to, amount: o.amount };
     if (o.type === "deal") return { type: "deal", with: o.with, give: { good: o.give.good, amount: o.give.amount }, get: { good: o.get.good, amount: o.get.amount } };
+    if (o.type === "act") return { type: "act", act: o.act };
     return { type: o.type };
   }
 
@@ -296,10 +301,31 @@
     rerender();
   }
 
+  // One meter on a desk: a name, a number from 0 to 100 and a bar. `warn` turns it red.
+  function meterLine(name, value, hint, warn) {
+    const box = el("div", "meterline" + (warn ? " warn" : "")); box.appendChild(el("b", null, name + ": " + Math.round(value)));
+    const bar = el("span", "mbar"); const fill = el("i"); fill.style.width = Math.max(2, Math.min(100, value / (name === "Prices" ? 1.5 : 1))) + "%"; bar.appendChild(fill); box.appendChild(bar);
+    box.appendChild(el("small", null, hint)); return box;
+  }
+  // A trouble that is happening: what it does this year, what happens if you ignore it, and the answers (the same cards as any order).
+  function eventCard(t, colonyEntries) {
+    const box = el("div", "evcard"); box.setAttribute("data-tut", "event-" + t.id);
+    box.appendChild(el("small", "evlabel", "Trouble: stage " + t.stage + " of " + t.of));
+    box.appendChild(el("b", "evname", t.name));
+    box.appendChild(el("p", null, t.why)); box.appendChild(el("p", "evnow", t.now)); box.appendChild(el("p", "evnext", t.ifIgnored));
+    box.appendChild(el("h4", "dgroup", "Your answers"));
+    t.responses.forEach(function (id) { const e = colonyEntries.filter(function (x) { return x.id === id; })[0]; if (e) box.appendChild(actButton(e, {})); });
+    return box;
+  }
   function renderDesk(body, D, legal, m, chk, used) {
     const draft = DolPlay.draft(), ents = deskEntries(D.key);
     body.appendChild(el("p", "dhelp", D.blurb));
     if (D.key === "letters") renderBritain(body, m);
+    const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
+    const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
+    trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
+    if (D.key === "treasury") body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more while they are high.", m.prices > 100.5));
+    if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40));
     body.appendChild(pickBox(D, ents, draft, legal, m));
     renderChosen(body, legal, chk, used, draft);
     if (D.key === "treasury" && typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
@@ -312,7 +338,7 @@
       lawKeys.forEach(function (key) { renderLaw(body, key, legal, laws.filter(function (e) { return e.policy.key === key; })); });
     }
     // then Orders (the colony-wide ones that are not invitations)
-    const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.id.indexOf("recruit") !== 0 && e.kind !== "build"; });
+    const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.id.indexOf("recruit") !== 0 && e.kind !== "build" && !answering[e.id]; });
     if (orders.length) {
       const box = el("div", "ogroup"); box.appendChild(el("h4", "dgroup", "Orders"));
       orders.forEach(function (e) { box.appendChild(actButton(e, {})); });
@@ -686,6 +712,7 @@
   function costOf(o, legal) {
     if (o.type === "aid") return o.amount || 0;
     if (o.type === "invest") { const f = (legal.invest || []).filter(function (x) { return x.sector === o.sector; })[0]; return f ? f.cost : 0; }
+    if (o.type === "act") { const f = (legal.acts || []).filter(function (x) { return x.act === o.act; })[0]; return f ? f.cost : 0; }
     const x = legal[o.type === "recruit" ? "recruit" : o.type];
     return x && !Array.isArray(x) && typeof x.cost === "number" ? x.cost : 0;
   }
@@ -770,10 +797,12 @@
     // bottom row: the seven desks and the big button
     const bot = el("div", "trow tbtns");
     const desks = el("div", "tdesks");
+    const troubleDesks = {}; if (typeof DolActions !== "undefined" && DolActions.events) DolActions.events().forEach(function (t) { troubleDesks[t.desk] = true; });
     DESKS.forEach(function (d) {
       const on = openId === d.key && ui.panel && !ui.panel.hidden;
       const bt = button("", "tbtn tdesk" + (on ? " on" : ""), function () { showScreen("desk-" + d.key); });
       bt.appendChild(iconEl(d.icon, 24)); bt.appendChild(el("span", "tlab", d.name));
+      if (troubleDesks[d.key]) bt.appendChild(el("span", "tbadge", "!"));
       bt.setAttribute("data-tut", "desk-" + d.key); bt.title = d.name + ": " + d.blurb; bt.setAttribute("aria-label", d.name);
       desks.appendChild(bt);
     });

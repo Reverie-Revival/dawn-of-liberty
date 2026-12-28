@@ -428,3 +428,18 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 .tch.down { border-color: #c8473d; background: rgba(200,71,61,0.26); } .tch.down .tmark { color: #ff8a7a; }
 .tch.flat { opacity: 0.6; } .tch.flat .tmark { color: #aab; }
 .dolcard .tch.up .tmark { color: #2f7a2a; } .dolcard .tch.down .tmark { color: #a8382e; } .dolcard .tch { background: rgba(255,255,255,0.35); }
+
+/* Trouble (events) and the Prices / Frontier Peace meters on the desks */
+#decide .evcard { margin: 8px 0 10px; padding: 9px 12px; border: 1px solid #e0795f; border-left-width: 4px; border-radius: 6px; background: linear-gradient(rgba(224,100,80,0.22), rgba(224,100,80,0.07)); }
+#decide .evcard .evlabel { color: #ffb4a0; text-transform: uppercase; letter-spacing: 0.04em; }
+#decide .evcard .evname { display: block; font-size: 16px; color: #ffe0d6; margin: 2px 0; }
+#decide .evcard p { font-size: 13px; line-height: 1.35; margin: 3px 0 5px; color: var(--paper); }
+#decide .evcard .evnext { color: #ffb4a0; }
+#decide .meterline { margin: 6px 0 8px; padding: 6px 10px; border-radius: 6px; background: rgba(255,255,255,0.06); }
+#decide .meterline.warn { background: rgba(224,100,80,0.18); }
+#decide .meterline .mbar { display: block; height: 6px; margin: 4px 0; border-radius: 3px; background: rgba(255,255,255,0.15); overflow: hidden; }
+#decide .meterline .mbar i { display: block; height: 100%; background: var(--gold); }
+#decide .meterline.warn .mbar i { background: #e0795f; }
+#decide .meterline small { display: block; text-transform: none; letter-spacing: 0; font-variant: normal; font-size: 12px; line-height: 1.3; color: var(--paper); opacity: 0.85; }
+.tdesk { position: relative; }
+.tray .tdesk .tbadge, .tdesk .tbadge { position: absolute; top: -6px; right: -6px; left: auto; bottom: auto; display: block; width: 18px; min-width: 18px; max-width: 18px; height: 18px; padding: 0; margin: 0; border-radius: 9px; background: #d9503a; color: #fff; font-size: 12px; line-height: 18px; text-align: center; font-weight: 700; box-shadow: 0 0 0 2px rgba(0,0,0,0.35); }

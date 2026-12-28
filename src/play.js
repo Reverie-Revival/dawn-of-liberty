@@ -18,7 +18,7 @@ var DolPlay = (function () {
   var SAVE_KEY = "dawn-of-liberty-game";   // where the game is saved (through GameKit.save)
   var TOWN_MAX_STEP = 0.15;                // a town's people may change at most 15 percent in one year
   var PEOPLE_PER_UNIT = 1000;              // the engine counts people in thousands; the screens want whole people
-  var ORDER_FIELDS = ["type", "sector", "to", "amount", "with", "give", "get"];   // the only fields an order may carry
+  var ORDER_FIELDS = ["type", "sector", "to", "amount", "with", "give", "get", "act"];   // the only fields an order may carry
   var DESCRIBE_DEALS_SHOWN = 4;            // describe() lists only this many trade deals, so the text stays short
   var DESCRIBE_LIMIT = 6000;               // describe() must stay under this many characters
   var TAG_FIELDS = ["town", "person"];     // extra labels a screen may put on an order. The engine never sees them.
@@ -262,7 +262,7 @@ var DolPlay = (function () {
     var s = store().load(SAVE_KEY, null);
     if (!s || !s.snap || !s.player) return false;
     var state;
-    try { state = sim().restore(s.snap); eng(s.player); } catch (err) { return false; }
+    try { state = sim().upgrade(sim().restore(s.snap)); eng(s.player); } catch (err) { return false; }
     stCache = null; pc = null; compOrders = null;
     G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
       built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null };
@@ -314,7 +314,7 @@ var DolPlay = (function () {
       if (o.type === "invest") {
         var k = sectorIndex(o.sector);
         if (o.town === undefined && towns.length && k >= 0 && levels[k] < sim().sectorMax(k)) {
-          var st = sim().stepInfo(G.state.year, levels, k, levels[k]), anyFits = towns.some(function (t) {
+          var st = sim().stepInfo(G.state.year, levels, k, levels[k], mySA()), anyFits = towns.some(function (t) {
             return fitsSector(t, o.sector) && !townNeeds(t, st.needs).some(function (x) { return x.met === false; });
           });
           if (!anyFits) return "none of your towns can host " + R.SECTORS[k].name + " at that level yet";
@@ -340,7 +340,7 @@ var DolPlay = (function () {
       if (mapId(t.colony) !== G.player) return t.name + " is not in your colony";
       if (!fitsSector(t, o.sector)) return t.name + " is not a good place for " + o.sector;
       if (priorCount !== undefined) {
-        var lv = levels || projectedLevels(), sk = sectorIndex(o.sector), st = sk >= 0 && lv[sk] < sim().sectorMax(sk) ? sim().stepInfo(G.state.year, lv, sk, lv[sk]) : null;
+        var lv = levels || projectedLevels(), sk = sectorIndex(o.sector), st = sk >= 0 && lv[sk] < sim().sectorMax(sk) ? sim().stepInfo(G.state.year, lv, sk, lv[sk], mySA()) : null;
         var tn = st ? townNeeds(t, st.needs).filter(function (n) { return n.met === false; }) : [];
         if (tn.length) return t.name + " is not ready: " + tn[0].text.replace(/^Needs /, "needs ");
       }
@@ -351,6 +351,7 @@ var DolPlay = (function () {
     }
     return "";
   }
+  function mySA() { var c = G.state.c[sim().ids.indexOf(G.eid)]; return c.sa || null; }
   function sectorIndex(id) { return rules().SECTORS.map(function (x) { return x.id; }).indexOf(id); }
   function sameSectorCount(sector) { return G.draft.list.filter(function (d) { return d.type === "invest" && d.sector === sector; }).length; }
   // The colony's sector levels as they will stand after the draft, so the next order for a sector is judged at the next level.
@@ -417,7 +418,7 @@ var DolPlay = (function () {
     need();
     var c = G.state.c[sim().ids.indexOf(G.eid)], u = slotsUsed();
     return { coin: c.coin, goodwill: c.gw, people: colonyPeople(G.state, G.eid), contentment: c.con, defense: c.def, suspicion: c.sus,
-      favor: c.fav, patriot: c.pat, orders: u };
+      favor: c.fav, patriot: c.pat, frontier: c.fp === undefined ? 70 : c.fp, prices: c.pl === undefined ? 100 : c.pl, orders: u };
   }
   function forecast() { need(); return sim().forecast(G.state); }
 
@@ -474,7 +475,7 @@ var DolPlay = (function () {
     var out = [], S = sim(), R = rules(), levels = projectedLevels(), draftNow = S.validateOrders(G.state, G.eid, engineOrders(G.draft));
     rules().SECTORS.forEach(function (sec, k) {
       if (!fitsSector(t, sec.id)) return;
-      var lvl = levels[k], top = lvl >= S.sectorMax(k), st = top ? null : S.stepInfo(G.state.year, levels, k, lvl);
+      var lvl = levels[k], top = lvl >= S.sectorMax(k), st = top ? null : S.stepInfo(G.state.year, levels, k, lvl, mySA());
       var needs = st ? townNeeds(t, st.needs) : [], nextNeeds = st ? townNeeds(t, st.nextNeeds) : [];
       var q = top ? null : S.investQuote(G.state, G.eid, sec.id, lvl), ok = !top, why = top ? "Already at the top level" : "", cost = q ? q.total : 0;
       var unmet = needs.filter(function (n) { return n.met === false; });
@@ -517,10 +518,10 @@ var DolPlay = (function () {
       if (t ? !fitsSector(t, sec.id) : (sec.id === "plantations" && !SOUTH[G.player])) return;
       if (levels[k] >= S.sectorMax(k)) return;
       // the next tier boundary this sector has not passed: if mid-tier the next level is open, so look at the tier after
-      var st = S.stepInfo(G.state.year, levels, k, levels[k]);
+      var st = S.stepInfo(G.state.year, levels, k, levels[k], mySA());
       if (!st.tier.opens && st.tier.nextName) {
         var ti = st.ti + 1, tier = R.TIERS[sec.id][ti];
-        st = { ti: ti, tier: { n: ti + 1, of: R.TIERS[sec.id].length, name: tier.name, nextName: null, opens: true }, needs: S.tierNeeds(G.state.year, levels, k, ti) };
+        st = { ti: ti, tier: { n: ti + 1, of: R.TIERS[sec.id].length, name: tier.name, nextName: null, opens: true }, needs: S.tierNeeds(G.state.year, levels, k, ti, mySA()) };
       } else if (!st.tier.opens) return;
       var needs = t ? townNeeds(t, st.needs) : st.needs.map(function (n) { return { text: n.text, met: n.met, kind: n.kind }; });
       var unmet = needs.filter(function (n) { return n.met === false; });
@@ -817,7 +818,7 @@ var DolPlay = (function () {
     var msg = (v.errors || []).join(" ");
     var c = G.state.c[sim().ids.indexOf(G.eid)];
     if (msg.indexOf("afford") >= 0) return { ok: false, why: "Not now: you need " + Math.round(v.cost) + " Coin in all this year and have " + Math.round(c.coin) + "." };
-    if (msg.indexOf("twice") >= 0 || msg.indexOf("only one") >= 0 || msg.indexOf("two deals") >= 0) return { ok: false, why: "Not now: you already have this order this year." };
+    if (msg.indexOf("twice") >= 0 || msg.indexOf("only once") >= 0 || msg.indexOf("only one") >= 0 || msg.indexOf("two deals") >= 0) return { ok: false, why: "Not now: you already have this order this year." };
     if (msg.indexOf("Goodwill") >= 0) return { ok: false, why: "Not now: you need more Goodwill." };
     if (msg.indexOf("boycott") >= 0) return { ok: false, why: "Not now: the boycott blocks buying Imported Goods." };
     var first = ((v.errors && v.errors[0]) || "the engine will not take this order").replace(/^order \d+: /, "");

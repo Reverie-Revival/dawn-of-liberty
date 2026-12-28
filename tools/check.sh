@@ -9,6 +9,7 @@
 # 6. Plays robot games of the rules engine (tools/tests/sim.js).
 # 7. Tests the map data and town generator (tools/tests/map.js).
 # 8. Tests the join between map and engine (tools/tests/play.js).
+# 9. Tests trouble (events), acts and the Crown's veto (tools/tests/events.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -64,6 +65,11 @@ echo "8. The join (DolPlay matches the engine exactly, bad orders rejected, save
 result=$("$JSC" tools/tests/play.js -- "$PWD" quick 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "play (join) test failed"
+
+echo "9. Trouble and acts (events grow and shrink, the Crown's veto is visible, old saves upgrade)"
+result=$("$JSC" tools/tests/events.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "events test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi
