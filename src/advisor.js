@@ -297,6 +297,9 @@ var DolAdvisor = (function () {
       spots = narrow ? [above, below] : (wide || nearBottom) ? (lowerHalf ? [above, below, right, left] : [below, above, right, left]) : [right, left, below, above];
     }
     var bl = [MARGIN, vh - bh - DEFAULT_BOTTOM], tl = [MARGIN, TOP_SAFE + 6], br = [vw - bw - MARGIN, vh - bh - MARGIN], tr = [vw - bw - MARGIN, TOP_SAFE + 6];
+    // With no target, the bubble sits bottom-left but never on the Orders tray (its Coin card): lift it above the tray when they would meet.
+    var trayEl = document.querySelector('[data-tut="tray"]'), tb = trayEl ? trayEl.getBoundingClientRect() : null;
+    if (tb && tb.width > 0 && tb.top > 0 && bl[0] + bw > tb.left - 4 && bl[1] + bh > tb.top - 6) bl[1] = Math.max(TOP_SAFE + 6, tb.top - bh - 10);
     spots = r ? spots.concat([bl, tl, br, tr]) : [bl];
     // How much of the target a bubble at (x, y) would cover (0 = none).
     function overlap(x, y) {
@@ -499,6 +502,18 @@ var DolAdvisor = (function () {
     }
     return null;
   }
+  // The first catalogue entry for your colony that passes a test and is not already in your orders.
+  function findColonyEntry(test) {
+    if (typeof DolActions === "undefined" || !DolActions.list) return null;
+    var list = dol(function () { return DolActions.list({ level: "colony" }); }, []), orders = dol(function () { return DolPlay.draft().list; }, []);
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (!test(e) || e.current || e.legal === false) continue;
+      if (e.order && orders.some(function (o) { return JSON.stringify(o) === JSON.stringify(e.order); })) continue;
+      return e;
+    }
+    return null;
+  }
   function buildAct(b) { return b ? { entry: b.entry, said: "I would build " + SECTOR_NAME[b.sector] + " in " + b.town + "." } : null; }
 
   // Each rule: (ctx) -> null or { text, act? }. The table order is the priority order.
@@ -521,8 +536,15 @@ var DolAdvisor = (function () {
     function boycott(c) {
       var lines = c.br && c.br.lines || [];
       if (lines.some(function (l) { return l.indexOf("A boycott") === 0; })) {
-        return { text: "A boycott is called this year. It only works if enough colonies join, and joining costs your trade. So every colony is tempted to stay out and let the others pay! Decide in the Assembly." };
+        return { text: "A boycott is called this year. It only works if enough colonies join, and joining costs your trade. So every colony is tempted to stay out and let the others pay! Decide in the Assembly.", act: (function () { var e = findColonyEntry(function (x) { return x.id === "law:boycott:join"; }); return e ? { entry: e, said: "Joining earns Service and Goodwill: I would join." } : null; })() };
       }
+    },
+    function cheapMoves(c) {
+      if (year < 1764) return null;
+      var inv = findColonyEntry(function (x) { return x.kind === "invite"; });
+      if (inv && inv.legal) return { text: "A leader on your Council raises your Influence, and it is the best-value order you have: it costs " + Math.round(inv.cost.total) + " Coin and 1 Goodwill.", act: { entry: inv, said: "I would " + inv.label.charAt(0).toLowerCase() + inv.label.slice(1) + "." } };
+      var rs = findColonyEntry(function (x) { return x.id === "act:resolves"; });
+      if (rs && rs.legal) return { text: "Passing resolves against the Acts is cheap, and it raises Patriot feeling, Unity and Influence. Britain will notice, so do not overdo it.", act: { entry: rs, said: "I would pass resolves." } };
     },
     function angryTown(c) {
       var towns = c.pv && c.pv.towns || [];

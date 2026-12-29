@@ -913,5 +913,20 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(goods && goods.showMe && goods.showMe.openCard === "storehouse", "the goods step should open the Storehouse on Show me");
 }
 
+// 20. Fun-tester fixes: real tier needs, what a new building made, points each year, no ending names before the vote.
+{
+  P.start("virginia", 7);
+  const tl = P.tierList("fisheries", "norfolk");
+  check(tl.length === 3 && tl.every((t) => t.needs.every((n) => typeof n.text === "string" && typeof n.met === "boolean")), "tierList should give every tier real need text with true/false ticks");
+  check(tl[0].needs.some((n) => /harbour/.test(n.text) && n.met === true), "Norfolk has a harbour, so the first fishing tier's harbour need is met");
+  P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+  const r = P.done();
+  check(r.gains.length === 1 && /Food/.test(r.gains[0]) && /Norfolk/.test(r.gains[0]), "What happened should say what the new fishery makes: " + JSON.stringify(r.gains));
+  check(typeof r.points.before === "number" && r.points.after !== r.points.before, "the result carries points before and after the year");
+  check(r.goodLines.some((l) => /^Food went from/.test(l)), "What happened should explain the Food change");
+  const st = P.standings(); check(st.buildingWorth > 0, "standings says what the buildings are worth");
+  const pv = P.preview(); check(pv.points && typeof pv.points.end === "number", "the preview carries points");
+}
+
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }
 print("Dawn of Liberty play: ok");

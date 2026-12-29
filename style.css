@@ -374,7 +374,7 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 
 /* Pros / Cons / Next year fold-outs inside the Assembly and Ledger (the card version is in cards.css) */
 #decide .dc-fold { margin: 2px 0 6px; }
-#decide .dc-foldbtn { padding: 3px 10px; font-size: 12.5px; background: none; border: 1px dashed var(--gold2); color: var(--paper2); }
+#decide .dc-foldbtn { padding: 3px 12px; min-height: 30px; font-size: 12.5px; background: linear-gradient(#26323f, #1a2430); border: 1px solid var(--gold); color: var(--paper); }
 #decide .dc-foldbtn:hover { background: rgba(201,162,75,0.2); color: var(--paper); }
 #decide .dc-foldbody { margin: 4px 0 0; padding: 7px 9px; background: rgba(0,0,0,0.28); border-radius: 6px; font-size: 13px; line-height: 1.35; }
 #decide .dc-foldblk + .dc-foldblk { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(201,162,75,0.3); }
@@ -421,6 +421,7 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 #decide .randolph .rlabel { color: var(--gold); }
 #decide .randolph .rname { display: block; font-size: 16px; color: #fff1c4; margin: 2px 0; }
 #decide .randolph .rwhy, #decide .randolph .rnone { font-size: 13px; line-height: 1.35; margin: 3px 0 5px; color: var(--paper); }
+#decide .randolph .rlead { font-size: 15px; font-weight: 700; color: #bff0b4; margin: 3px 0 2px; }
 #decide .randolph .rgo { margin-top: 6px; min-height: 36px; }
 #decide .randolph .rgo:disabled { opacity: 0.55; }
 /* touches: a small icon with a green (better) or red (worse) ring and arrow */
@@ -428,6 +429,8 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 .tch { display: inline-flex; align-items: center; gap: 1px; padding: 1px 4px 1px 1px; border-radius: 12px; border: 1.5px solid #8a8f96; background: rgba(0,0,0,0.25); font-size: 10px; line-height: 1; }
 .tch .dolicon { width: 16px; height: 16px; display: block; }
 .tch .tmark { font-size: 9px; font-weight: 700; }
+.tch .tname { font-size: 10px; margin: 0 1px 0 2px; opacity: 0.85; }
+.tchlegend { font-size: 10.5px; opacity: 0.7; margin-right: 2px; }
 .tch.up { border-color: #5fae5a; background: rgba(95,174,90,0.28); } .tch.up .tmark { color: #5fd16a; }
 .tch.down { border-color: #c8473d; background: rgba(200,71,61,0.26); } .tch.down .tmark { color: #ff8a7a; }
 .tch.flat { opacity: 0.6; } .tch.flat .tmark { color: #aab; }

@@ -266,7 +266,8 @@
   }
   // The whole price counts (Coin plus what the goods are worth), the same number "you need X Coin in all" uses; the Coin part alone said a mill cost 31 when it cost 55.
   function coinCost(e) { return e.cost && typeof e.cost.total === "number" ? e.cost.total : e.cost && typeof e.cost.coin === "number" ? e.cost.coin : 0; }
-  function costWord(e) { const c = coinCost(e); if (!(c > 0) && e.gainNow > 0) return "+" + e.gainNow + " Coin now"; return c > 0 ? num(c) + " Coin" : (e.cost && e.cost.goods && Object.keys(e.cost.goods).length ? "Goods" : "Free"); }
+  function price(c) { return c >= 1 ? String(Math.round(c)) : num(c); }       // one rounded price everywhere (28, not 27.7)
+  function costWord(e) { const c = coinCost(e); if (!(c > 0) && e.gainNow > 0) return "+" + e.gainNow + " Coin now"; return c > 0 ? price(c) + " Coin" : (e.cost && e.cost.goods && Object.keys(e.cost.goods).length ? "Goods" : "Free"); }
 
   // Randolph's pick: the one legal action on this desk with the best next year, by a simple rule: first a better place in the table,
   // then more Coin at the year's end. Each candidate costs one preview (a year played on a copy), so this runs once when the desk opens.
@@ -276,20 +277,25 @@
     let cands = ents.colony.slice(), seen = {};
     ents.towns.forEach(function (t) { t.entries.forEach(function (e) { const sec = e.order && e.order.sector; if (e.legal && !seen[sec]) { seen[sec] = true; cands.push(e); } }); });   // one town per kind of building
     // A wise advisor doesn't recommend a quick profit that angers Britain or the people (smuggling, high taxes): leave out
-    // anything whose "touches" make Britain or Mood worse, so the pick is a safe, sensible step.
-    cands = cands.filter(function (e) { const t = e.touches || {}; return e.legal !== false && !e.current && !inDraft(e, draft, legal) && coinCost(e) <= coinNow + 0.001 && !(t.britain < 0) && !(t.mood < 0); }).slice(0, PICK_MAX);
+    // anything whose "touches" make Britain or Mood worse. The cheap steps that win the game are the exception: inviting a leader,
+    // passing resolves and joining a boycott all worry Britain a little but are the best things to do for points.
+    const CHEAP_OK = function (e) { return e.kind === "invite" || e.id === "act:resolves" || e.id === "law:boycott:join"; };
+    cands = cands.filter(function (e) { const t = e.touches || {}; return e.legal !== false && !e.current && !inDraft(e, draft, legal) && coinCost(e) <= coinNow + 0.001 && (CHEAP_OK(e) || (!(t.britain < 0) && !(t.mood < 0))); });
+    // Always look at the cheap steps first, then the rest, so the preview budget (PICK_MAX) never drops them.
+    cands = cands.filter(CHEAP_OK).concat(cands.filter(function (e) { return !CHEAP_OK(e); })).slice(0, PICK_MAX);
     let best = null;
     cands.forEach(function (e) {
       let r = null; try { r = DolActions.preview(e); } catch (x) { r = null; }
       if (!r || !r.ok || !r.diff) return;
-      const score = r.diff.rank * 100 + r.diff.coinEnd;
+      const score = r.diff.rank * 100 + (r.diff.points || 0);
       if (!best || score > best.score) best = { entry: e, score: score, lines: r.lines, diff: r.diff };
     });
     if (best && best.score > 0.05) return best;
     // Building always costs Coin this year, so it rarely "wins" next year's numbers; it pays back later. If nothing beats
-    // standing still, suggest the cheapest safe building (a good first step), rather than nothing at all.
+    // standing still, suggest the building with the best yearly gain for its price (a good first step), rather than nothing at all.
     let cheap = null;
-    cands.forEach(function (e) { if (e.order && e.order.type === "invest" && (!cheap || coinCost(e) < coinCost(cheap))) cheap = e; });
+    const ratio = function (e) { const y = e.yieldNow ? e.yieldNow.perYear : 0; return y > 0 ? y / Math.max(1, coinCost(e)) : -1 / Math.max(1, coinCost(e)); };
+    cands.forEach(function (e) { if (e.order && e.order.type === "invest" && (!cheap || ratio(e) > ratio(cheap))) cheap = e; });
     if (cheap) { let r = null; try { r = DolActions.preview(cheap); } catch (x) { r = null; } return { entry: cheap, score: 0, lines: (r && r.lines) || [], diff: r && r.diff, longTerm: true }; }
     return { none: true };
   }
@@ -302,11 +308,17 @@
     if (!pk || pk.none) { box.appendChild(el("p", "rnone", "Nothing here stands out this year. Keep things as they are, or look at the other desks.")); return box; }
     const e = pk.entry, done = inDraft(e, draft, legal);
     box.appendChild(el("b", "rname", e.label));
-    const why = (pk.lines || []).slice(0, 2).map(function (l) { return l.text; }).join(" · ");
-    if (why) box.appendChild(el("p", "rwhy", "Next year: " + why + "."));
+    // Lead with the yearly gain and the payback ("+5.8 a year, pays back in about 5 years"), then at most one more line. No "Coin 172 to 143".
+    const yl = e.yieldNow && e.yieldNow.perYear > 0.05 ? e.yieldNow.perYear : 0, cost = coinCost(e);
+    const pts = pk.diff && pk.diff.points > 0.05 ? pk.diff.points : 0;
+    const lead = !yl && pts ? "+" + num(Math.round(pts * 10) / 10) + " points next year" : yl ? "+" + num(yl) + " Coin a year" + (cost > 0 ? ", pays back in about " + Math.max(1, Math.round(cost / yl)) + (Math.round(cost / yl) <= 1 ? " year" : " years") : "") : "";
+    const rest = (pk.lines || []).filter(function (l) { return !/^Coin at the year|^Each year after|^Your place in the table|^Points:/.test(l.text); }).slice(0, yl ? 1 : 2).map(function (l) { return l.text; });
+    if (lead) box.appendChild(el("p", "rlead", lead));
+    const why = rest.join(" · ");
+    if (why) box.appendChild(el("p", "rwhy", (lead ? "Also: " : "Next year: ") + why + "."));
     const sn = typeof DolCards !== "undefined" && DolCards.slotsNode ? DolCards.slotsNode(e) : null; if (sn) box.appendChild(sn);
     const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) box.appendChild(tn);
-    const go = keyed(button(done ? "Done" : (e.policy ? "Set this law" : "Add this order" + (coinCost(e) > 0 ? " (" + num(coinCost(e)) + " Coin)" : "")), "rgo", function () { doEntry(e); }), "pick:" + e.id);
+    const go = keyed(button(done ? "Done" : (e.policy ? "Set this law" : "Add this order" + (coinCost(e) > 0 ? " (" + price(coinCost(e)) + " Coin)" : "")), "rgo", function () { doEntry(e); }), "pick:" + e.id);
     if (done) go.disabled = true;
     box.appendChild(go);
     return box;
@@ -477,15 +489,20 @@
     return r;
   }
 
+  // The forecast notes name endings ("Declaration Day", "the King's Peace"): say the same thing without the names.
+  function scrubEnding(t) {
+    return t.replace(/ short of Declaration Day/, " short of what a united stand needs").replace(/: the King's Peace is near/, ": Britain is close to winning the argument")
+      .replace(/ points from the King's Peace/, " points from winning the argument").replace(/A House Divided|The Olive Branch|The King's Peace|Declaration Day/g, "the final vote");
+  }
   function renderBritain(body, m) {
     const f = DolPlay.forecast(), br = DolPlay.britain();
     const lean = el("div", "lean");
-    lean.appendChild(el("small", null, "If the game ended now"));
-    lean.appendChild(el("b", null, f.endingName));
-    if (ENDING_BLURB[f.endingName]) lean.appendChild(el("span", null, ENDING_BLURB[f.endingName]));
+    // The endings are never named before the vote (the owner's rule): the desk says only how the vote is leaning.
+    lean.appendChild(el("small", null, "How the vote is leaning"));
+    lean.appendChild(el("b", null, f.yes + " of 13 colonies lean towards independence"));
+    lean.appendChild(el("span", null, f.yes >= 9 ? "Enough to pass, if the colonies stay together." : "Not yet enough to pass. Things can still change."));
     body.appendChild(lean);
-    body.appendChild(el("p", "dhelp", f.yes + " of 13 colonies lean towards independence. Things can still change."));
-    if (f.notes && f.notes.length) { const ul = el("ul", "notes"); f.notes.forEach(function (n) { ul.appendChild(el("li", null, n.replace(/\d+\.\d{2,}/g, function (x) { return String(Math.round(parseFloat(x) * 10) / 10); }))); }); body.appendChild(ul); }
+    if (f.notes && f.notes.length) { const ul = el("ul", "notes"); f.notes.forEach(function (n) { ul.appendChild(el("li", null, scrubEnding(n).replace(/\d+\.\d{2,}/g, function (x) { return String(Math.round(parseFloat(x) * 10) / 10); }))); }); body.appendChild(ul); }
     const bx = el("div", "britain"); bx.appendChild(el("h4", null, br.headline || "News from Britain"));
     (br.lines || []).forEach(function (l) { bx.appendChild(el("p", null, l)); });
     body.appendChild(bx);
@@ -522,8 +539,16 @@
     grid.appendChild(beforeAfter("People", people(r.before.people), people(r.after.people), delta(r.before.people, r.after.people, people), r.after.people - r.before.people));
     c.appendChild(grid);
     const rl = rankLine(r); if (rl) c.appendChild(rl);
-    // The Coin and People lines are already shown in the boxes above, so they are left out of the list.
-    const events = (r.events || []).filter(function (e) { return !/^(People|Coin):/.test(e); });
+    if (r.points) {
+      const g = r.points.after - r.points.before, r1 = function (v) { return String(Math.round(v * 10) / 10); };
+      c.appendChild(el("p", "rankline pointsline", r1(r.points.after) + " points, " + (g >= 0 ? "+" : "\u2212") + r1(Math.abs(g)) + " this year" + (r.gapUp ? ", " + r1(r.gapUp.points) + " behind " + ordinal(r.gapUp.rank) : "")
+        + (r.buildingWorth > 0.5 ? ". Your buildings are worth about " + Math.round(r.buildingWorth) + " Coin in Wealth." : ".")));
+    }
+    // The Coin and People lines are already shown in the boxes above, so they are left out of the list. New buildings get one line each saying what they make.
+    const hasGains = (r.gains || []).length > 0;
+    const events = (r.events || []).filter(function (e) { return !/^(People|Coin):/.test(e) && !(hasGains && / grew to level /.test(e)); });
+    (r.gains || []).slice().reverse().forEach(function (t) { events.unshift(t); });
+    (r.goodLines || []).forEach(function (t) { events.push(t); });
     if (events.length) { const ul = el("ul", "events"); events.forEach(function (e) { ul.appendChild(el("li", null, e)); }); c.appendChild(ul); }
     else c.appendChild(el("p", "empty", "A quiet year."));
     const grew = (r.towns || []).filter(function (t) { return t.after !== t.before; });
@@ -717,6 +742,15 @@
     });
     showTag();
   }
+  // "71.8 points, +8.9 this year, 2.1 behind 9th. Your buildings are worth about 40 Coin in your Wealth score."
+  function pointsWords(st, gain) {
+    const r1 = function (v) { return String(Math.round(v * 10) / 10); };
+    let t = r1(st.mine.total) + " points" + (gain != null ? ", " + (gain >= 0 ? "+" : "\u2212") + r1(Math.abs(gain)) + " this year" : "");
+    if (st.gapUp) t += ", " + r1(st.gapUp.points) + " behind " + ordinal(st.gapUp.rank);
+    t += ".";
+    if (st.buildingWorth > 0.5) t += " Your buildings are worth about " + Math.round(st.buildingWorth) + " Coin in your Wealth score.";
+    return t;
+  }
   // Rebuilt on every refresh: DolPlay keeps one answer per year, so asking again is cheap.
   function refreshStandings() {
     if (!badge) return;
@@ -726,8 +760,11 @@
     if (!st) return;
     badge.textContent = "";
     badge.appendChild(el("b", null, ordinal(st.rank) + " of " + st.of));
-    badge.appendChild(el("small", "sbmore", "Overview \u25B8"));
-    badge.title = "Where you stand if the game ended today. Click to open your Overview, with all thirteen colonies.";
+    // Progress you can see before the rank moves: points now, and how many you gained last year (building counts at once, through Wealth).
+    let lr = null; try { lr = DolPlay.lastResult(); } catch (e) { lr = null; }
+    const gain = lr && lr.points ? lr.points.after - lr.points.before : null;
+    badge.appendChild(el("small", "sbmore", (gain != null ? (gain >= 0 ? "+" : "\u2212") + num(Math.abs(Math.round(gain * 10) / 10)) + " this year" : "Overview") + " \u25B8"));
+    badge.title = pointsWords(st, gain) + " Click to open your Overview, with all thirteen colonies.";
     badge.setAttribute("aria-label", "Standings: " + ordinal(st.rank) + " of " + st.of + ". Click to open your Overview.");
   }
   // What an order costs, read from the engine's list of legal orders.
@@ -755,7 +792,7 @@
     const t = el("div", "tinfo");
     t.appendChild(el("b", null, o.type === "invest" ? (SECTOR_SHORT[o.sector] || o.sector) : (ORDER_SHORT[o.type] || o.type)));
     t.appendChild(el("span", "tw", orderWhere(o)));
-    t.appendChild(el("em", null, cost > 0 ? num(cost) + " Coin" : "Free"));
+    t.appendChild(el("em", null, cost > 0 ? price(cost) + " Coin" : "Free"));
     s.appendChild(t);
     const x = button("×", "tx", function (e) { e.stopPropagation(); const rm = removeDraftOrder(index); notice = (rm && rm.note) || ""; rerender(); });
     x.setAttribute("aria-label", "Remove this order"); x.title = "Remove this order";

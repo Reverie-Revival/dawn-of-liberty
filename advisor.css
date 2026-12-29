@@ -59,6 +59,8 @@
 .adv-btn[hidden] { display: none; }
 .adv-btn:hover { border-color: #fff1c4; }
 
+/* Narrow screens and iPads held upright: the Decisions desk fills the bottom, so the round button waits under the rank badge instead. */
+@media (max-width: 899px) { .adv-btn { bottom: auto; top: 250px; left: 14px; } }
 @media (max-width: 640px) {
   .adv-say { font-size: 14px; }
   .adv-portrait { width: 52px; height: 52px; }

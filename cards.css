@@ -62,7 +62,7 @@
     max-height: min(62vh, calc(100vh - var(--card-tray-clear) - 70px)); overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 14px 14px 0 0; }
   .dolcard.show { animation-name: dc-up; }
   @keyframes dc-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
-  .dc-picwrap { margin: 10px 10px 0; } .dc-picwrap .dc-pic { max-height: 130px; object-fit: cover; object-position: center 30%; }
+  .dc-picwrap { margin: 10px 10px 0; } .dc-picwrap { display: flex; justify-content: center; } .dc-picwrap .dc-pic { width: auto; max-width: 100%; max-height: 130px; object-fit: contain; }   /* fit the whole picture, never crop it to a giant sail */
 }
 /* Tall narrow screens (iPad portrait): a shorter sheet, so the colony still has a free band above it to sit in (about 440 px). */
 @media (max-width: 899px) and (min-height: 900px) { .dolcard { max-height: 480px; } }
@@ -91,7 +91,7 @@
 /* Under an action button: cost line and the Pros / Cons / Next year toggle */
 .dc-act small.dc-cost { color: #4a3a1a; font-weight: 700; }
 .dc-fold { margin-top: 4px; }
-.dolcard .dc-foldbtn { padding: 4px 10px; min-height: 30px; font-size: 13px; color: #6a4f24; background: rgba(255,255,255,0.35); border: 1px dashed #8a6a2e; border-radius: 5px; touch-action: manipulation; }
+.dolcard .dc-foldbtn { padding: 4px 12px; min-height: 30px; font-size: 13px; color: #4a3414; background: linear-gradient(#f3e3b6, #e0c98a); border: 1px solid #8a6a2e; border-radius: 5px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); touch-action: manipulation; }
 .dolcard .dc-foldbtn:hover, .dc-fold.open .dc-foldbtn { background: #e6c36a; color: #2a1d10; }
 .dc-foldbody { margin: 5px 0 0; padding: 8px 10px; background: rgba(255,255,255,0.45); border: 1px solid #cdb97a; border-radius: 6px; font-size: 13.5px; line-height: 1.35; }
 .dc-foldblk + .dc-foldblk { margin-top: 9px; padding-top: 7px; border-top: 1px solid #cdb97a; }

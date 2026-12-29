@@ -286,15 +286,15 @@ var DolCards = (function () {
       });
     } else card.actions.push({ note: "Open a town's card to build one there." });
     // every tier, with what it adds and what it needs (rules table DolRules.TIERS[sector], when the engine has one)
-    const tt = rulesNow() && rulesNow().TIERS && rulesNow().TIERS[sector];
+    const tt = has(D, "tierList") ? safe(function () { return D.tierList(sector, townId || null); }, []) : [];
     if (Array.isArray(tt) && tt.length) {
       const have = town && has(D, "townBuildings") ? safe(function () { return D.townBuildings(townId)[sector] || 0; }, 0) : 0;
       const ol = el("ol", "dc-tiers");
       tt.forEach(function (t, i) {
-        const li = el("li", i < have ? "built" : ""); li.appendChild(el("b", null, (t.name || "Tier " + (i + 1)) + (i < have ? " (built)" : "")));
-        if (t.adds || t.what) li.appendChild(el("span", null, " " + (t.adds || t.what)));
-        const nd = (t.needs || []).map(function (n) { return typeof n === "string" ? { text: n, met: false } : n; });
-        if (nd.length) li.appendChild(needsNode(nd));
+        const reached = have >= t.levels[0];
+        const li = el("li", reached ? "built" : ""); li.appendChild(el("b", null, (t.name || "Tier " + (i + 1)) + (reached ? " (built)" : "")));
+        if (t.what) li.appendChild(el("span", null, " " + t.what));
+        if (t.needs.length) li.appendChild(needsNode(t.needs));
         ol.appendChild(li);
       });
       card.extras.push(el("p", "dc-label", "Tiers")); card.extras.push(ol);
@@ -433,7 +433,7 @@ var DolCards = (function () {
       // Goods an order of yours will use up (when the preview reports them) come off the stock shown, so it goes down as you add orders.
       const ordered = g ? n0(g.ordered != null ? g.ordered : g.spent) : 0;
       return { id: def.id, name: g && g.name ? g.name : goodName(def), icon: def.icon, tip: def.tip, purpose: def.tip, never: !!(s && s.possible === false), have: !!(g || s), now: now, shown: now == null ? null : now - ordered, ordered: ordered,
-        end: g && g.end != null ? n0(g.end) : null, made: g ? n0(g.made) : null, used: g ? n0(g.used) : null, sold: g ? n0(g.sold) : null, bought: g ? n0(g.bought) : null, last: null };
+        end: g && g.end != null ? n0(g.end) : null, made: g ? n0(g.made) : null, used: g ? n0(g.used) : null, sold: g ? n0(g.sold) : null, bought: g ? n0(g.bought) : null, taken: g ? n0(g.taken) : 0, last: null };
     });
     rows.forEach(function (r) { r.purpose = purposeOf(r); r.flow = flowWords(r); });
     const snap = { coin: m.coin, people: m.people }; rows.forEach(function (r) { snap[r.id] = r.now; });
@@ -455,15 +455,19 @@ var DolCards = (function () {
     return r.tip;
   }
   // "+21 a year, all sold" / "+7 a year, 5 eaten, rest sold": the yearly flow shown next to the stock.
+  // It adds up: made - eaten/used - sold - duty + bought (- what your orders take) = the change in the store, so "12 -> 5" is explained.
   function flowWords(r) {
     if (r.made == null) return "";
-    const bits = [];
-    if (r.made > 0.04) bits.push("+" + fmt(r.made) + " a year");
-    const eaten = r.used || 0, sold = r.sold || 0;
-    if (sold > 0.04 && eaten < 0.04 && r.made > 0.04 && sold >= r.made * 0.85) bits.push("all sold");
-    else { if (eaten > 0.04) bits.push(fmt(eaten) + (r.id === "food" ? " eaten" : " used")); if (sold > 0.04) bits.push(fmt(sold) + " sold"); }
-    if (r.bought > 0.04) bits.push(fmt(r.bought) + " bought");
-    return bits.join(", ");
+    const bits = [], eaten = r.used || 0, sold = r.sold || 0, taken = r.taken || 0, bought = r.bought || 0;
+    let sum = r.made - eaten - sold - taken + bought;
+    if (r.made > 0.04) bits.push("made " + fmt(r.made));
+    if (eaten > 0.04) bits.push((r.id === "food" ? "eaten " : "used ") + fmt(eaten));
+    if (sold > 0.04) bits.push("sold " + fmt(sold));
+    if (taken > 0.04) bits.push("duty " + fmt(taken));
+    if (bought > 0.04) bits.push("bought " + fmt(bought));
+    if (r.end != null && r.now != null) { const extra = (r.end - r.now) - sum; if (Math.abs(extra) >= 0.05) { bits.push((extra < 0 ? "used by orders " : "from orders ") + fmt(Math.abs(extra))); sum += extra; } }
+    if (!bits.length) return "";
+    return "next year: " + bits.join(", ") + (bits.length > 1 ? " = " + (sum >= 0 ? "+" : "\u2212") + fmt(Math.abs(sum)) : "");
   }
   function makesText(e) {
     const top = e ? e.goods.filter(function (g) { return g.made > 0.4; }).sort(function (a, b) { return b.made - a.made; }).slice(0, 3).map(function (g) { return g.name; }) : [];
@@ -541,7 +545,7 @@ var DolCards = (function () {
   }
   // "28 Coin and 1 Timber now, 0.4 Coin a year after"
   function costText(a) {
-    const now = [], c = coinOf(a); if (c > 0) now.push(fmt(c) + " Coin");
+    const now = [], c = coinOf(a); if (c > 0) now.push((c >= 1 ? Math.round(c) : fmt(c)) + " Coin");
     goodsWords(a.cost && typeof a.cost === "object" ? a.cost.goods : null).forEach(function (w) { now.push(w); });
     let s = now.length ? joinWords(now) + " now" : "Free";
     const up = a.upkeep && n0(a.upkeep.coin) > 0 ? fmt(a.upkeep.coin) + " Coin a year after" : "";
@@ -624,10 +628,12 @@ var DolCards = (function () {
   function touchesNode(act) {
     const t = act && act.touches; if (!t) return null;
     const keys = TOUCH_ORDER.filter(function (k) { return t[k]; }); if (!keys.length) return null;
-    const row = el("span", "tches"); row.setAttribute("aria-label", "What this touches");
+    const row = el("span", "tches"); row.setAttribute("aria-label", "What this touches"); row.title = "What this touches: green is better, red is worse";
+    row.appendChild(el("span", "tchlegend", "Touches:"));
     keys.forEach(function (k) {
       const c = el("span", "tch"); c.dataset.touch = k;
       if (typeof DolMarkers !== "undefined" && DolMarkers.icon) c.appendChild(DolMarkers.icon(k, 16));
+      c.appendChild(el("span", "tname", TOUCH_NAME[k]));
       c.appendChild(el("span", "tmark", ""));
       paintTouch(c, t[k]); row.appendChild(c);
     });
@@ -807,12 +813,8 @@ var DolCards = (function () {
     // 3. America's fate
     section(3, "America's fate");
     line("In 1776 the colonies vote on independence. How that vote goes picks one of four endings, and each ending changes what counts most. So you race the others while steering where all thirteen are heading.", "dc-story");
-    const E = st && R && R.ENDINGS ? R.ENDINGS[st.ending] : null;
-    if (st) line("Heading for: " + st.endingName + "." + (E ? " Here " + countsText(E).toLowerCase() + ". The vote can still move: see the Forecast in Letters from London." : ""), "dc-rankline");
-    if (R && R.ENDINGS) {
-      const rows = ENDING_ORDER.filter(function (k) { return R.ENDINGS[k]; }).map(function (k) { return { cells: [R.ENDINGS[k].name, ENDING_HOW[k], countsText(R.ENDINGS[k])] }; });
-      const tbl = plainTable("dc-table dc-endings", ["Ending", "What makes it happen", "What counts"], rows); tbl.dataset.tut = "endings-table"; card.extras.push(tbl);
-    }
+    // The owner's rule: the endings are never named before the vote, so there is no "heading for" line and no table of endings here.
+    line("Nobody can tell yet how the vote will go: keep your colony strong, keep Britain calm or angry as you choose, and watch the lean of the colonies in Letters from London.", "dc-rankline");
     // 4. the secret Mission
     section(4, "Your secret Mission");
     const m = has(D, "mission") ? safe(function () { return D.mission(); }, null) : null;

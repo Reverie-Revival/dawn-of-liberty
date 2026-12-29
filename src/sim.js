@@ -831,7 +831,7 @@ var DolSim = (function () {
       // The order still goes through; the extra is simply borrowed (negative Coin is allowed and pays interest later).
       if (paid > quote + 1e-9) overrun[ci] += paid - quote;
       if (paid > quote + 0.005 && c.coin < 0) note(ev, ci, "Prices rose before your order: you went " + r2(Math.min(paid - quote, -c.coin)) + " Coin into debt.");
-      note(ev, ci, R.SECTORS[k].name + " grew to level " + c.s[k] + " (cost " + r2(paid) + " Coin).");
+      note(ev, ci, R.SECTORS[k].name + " grew to level " + c.s[k] + " (cost " + Math.round(paid) + " Coin).");
     });
     eachOrder("recruit", function (ci) {
       c = s.c[ci]; var rcost = orderCoin(c, R.RECRUIT_COIN); if (c.ldr >= R.LEADER_MAX || c.coin < rcost || c.gw < R.RECRUIT_GOODWILL) return;

@@ -505,6 +505,17 @@ var DolPlay = (function () {
     });
     return out;
   }
+  // Every tier of one sector with its needs ticked against your colony (and the town, when given). [{ name, what, levels, needs: [{text, met}] }]
+  function tierList(sector, townId) {
+    need();
+    var S = sim(), R = rules(), k = sectorIndex(sector), t = townId ? townRow(townId) : null, levels = projectedLevels();
+    if (k < 0) return [];
+    return R.TIERS[sector].map(function (tr, ti) {
+      var nd = S.tierNeeds(G.state.year, levels, k, ti, mySA());
+      if (t) nd = townNeeds(t, nd);
+      return { name: tr.name, what: tr.what, levels: tr.levels, needs: nd.map(function (n) { return { text: n.text, met: n.met === null || n.met === undefined ? true : !!n.met }; }) };
+    });
+  }
   // COMING SOON: the next locked tiers and the buildings not yet unlocked that are nearest to unlocking, at most 5.
   // For a town: only buildings that fit it, with the town's own needs filled in. townId null: the colony as a whole
   // (town-sized needs stay met: null because no one town is named).
@@ -575,7 +586,10 @@ var DolPlay = (function () {
       return row;
     });
     var E = rules().ENDINGS[fs.ending];
-    var value = { ending: fs.ending, endingName: fs.endingName, mult: copy(E.mult), rank: mine.rank, of: rows.length, leader: leader, rows: rows,
+    var gapUp = null, above = rows.filter(function (r) { return r.rank === mine.rank - 1; })[0];
+    if (above) gapUp = { name: above.name, rank: above.rank, points: above.total - mine.total };
+    var cMe = G.state.c[sim().ids.indexOf(G.eid)];
+    var value = { gapUp: gapUp, buildingWorth: rules().BUILDING_VALUE * cMe.inv, ending: fs.ending, endingName: fs.endingName, mult: copy(E.mult), rank: mine.rank, of: rows.length, leader: leader, rows: rows,
       mine: { wealth: mine.wealth, people: mine.people, service: mine.service, influence: mine.influence, mission: mine.mission, total: mine.total } };
     stCache = { key: key, value: value };
     return copy(value);
@@ -606,6 +620,13 @@ var DolPlay = (function () {
     var tagged = G.draft.list.filter(function (o) { return tagProblem(o) === ""; });
     var orders = {};
     ids.forEach(function (id) { orders[id] = id === G.eid ? mine : sim().computerOrders(S, id); });
+    var ptsBefore = standings().mine.total, goodsBefore = S.c[me].g.slice(), yieldBy = [], lvNow = levelsBefore.slice();
+    tagged.forEach(function (o) {      // what each new building will make, worked out on today's numbers, before the year is played
+      if (o.type !== "invest" || !o.town) return;
+      var k = rules().SECTORS.map(function (x) { return x.id; }).indexOf(o.sector);
+      if (k < 0) return;
+      yieldBy.push({ town: o.town, sector: o.sector, y: sim().sectorYield(S, G.eid, o.sector, lvNow[k]) }); lvNow[k]++;
+    });
     var r = sim().resolveYear(S, orders);
     G.state = r.state;
     G.draft = emptyDraft();
@@ -634,7 +655,28 @@ var DolPlay = (function () {
     var towns = townsOfColony(G.eid).map(function (t) { return { id: t.id, name: t.name, before: townsBefore[t.id], after: G.towns[t.id] }; });
     stCache = null;
     var st = standings();
-    var result = { ok: true, year: played, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver(),
+    // WHAT YOUR NEW BUILDINGS MADE, and why the goods moved (the "What happened" card): plain lines, worked out from the engine's own report.
+    var gains = [], seenB = {};
+    builtList.forEach(function (b) {
+      var yb = yieldBy.filter(function (x) { return x.town === b.town && x.sector === b.sector && !x.used; })[0];
+      if (!yb) return; yb.used = true;
+      var y = yb.y, bits = [], k = rules().SECTORS.map(function (x) { return x.id; }).indexOf(b.sector), ti = sim().tierAt(k, y.level + 1), tr = ti >= 0 ? rules().TIERS[b.sector][ti] : null;
+      Object.keys(y.made).forEach(function (gid) { if (y.made[gid] > 0.04) bits.push("+" + (Math.round(y.made[gid] * 10) / 10) + " " + goodName(GOOD_KEYS[gid])); });
+      if (y.coin > 0.04) bits.push("+" + (Math.round(y.coin * 10) / 10) + " Coin");
+      var tn = townRow(b.town);
+      gains.push((tr ? tr.name : rules().SECTORS[k].name) + (tn ? " in " + tn.name : "") + ": " + (bits.length ? bits.join(", ") + " a year" : "no goods, but it pays in other ways") + (y.upkeep > 0.04 ? " (upkeep " + (Math.round(y.upkeep * 10) / 10) + " Coin)" : "") + ".");
+    });
+    var goodLines = [], gRep = r.report && r.report[G.eid] ? r.report[G.eid].goods : null;
+    if (gRep) rules().GOODS.forEach(function (gd, g) {
+      var x = gRep[gd.id], a = goodsBefore[g], b2 = G.state.c[me].g[g], nm = goodName(GOOD_KEYS[gd.id]), rd = function (v) { return Math.round(v * 10) / 10; };
+      if (!x || Math.abs(b2 - a) < 0.5) return;
+      var why = [];
+      if (x.made > 0.04) why.push("made " + rd(x.made)); if (x.used > 0.04) why.push((gd.id === "provisions" ? "eaten " : "used ") + rd(x.used));
+      if (x.sold > 0.04) why.push("sold " + rd(x.sold)); if (x.bought > 0.04) why.push("bought " + rd(x.bought));
+      goodLines.push(nm + " went from " + rd(a) + " to " + rd(b2) + " (" + why.join(", ") + (b2 < a && x.sold > 0.04 ? ": extra is sold for Coin each autumn" : "") + ").");
+    });
+    var ptsAfter = st.mine.total;
+    var result = { ok: true, year: played, gains: gains, goodLines: goodLines, points: { before: ptsBefore, after: ptsAfter }, gapUp: st.gapUp, buildingWorth: st.buildingWorth, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver(),
       built: builtList, joined: joined };
     G.last = copy(result);      // kept in the save, so a reload can still show "What happened"
     persist();
@@ -814,9 +856,10 @@ var DolPlay = (function () {
       out.goods[key] = { name: goodName(key), now: c0.g[g], end: c1.g[g], made: x.made, used: x.used, sold: x.sold, bought: x.bought, taken: x.taken,
         ordered: x.ordered };   // ordered = goods your draft's orders take out of the stock (buildings, deals): the screens show stock minus this
     });
-    var fs = sim().finalScores(r.state), rankEnd = 0;
-    fs.scores.forEach(function (row) { if (row.id === G.eid) rankEnd = row.rank; });
+    var fs = sim().finalScores(r.state), rankEnd = 0, ptsEnd = 0;
+    fs.scores.forEach(function (row) { if (row.id === G.eid) { rankEnd = row.rank; ptsEnd = row.total; } });
     out.rank = { now: standings().rank, end: rankEnd };
+    out.points = { now: standings().mine.total, end: ptsEnd };       // your Legacy points if the game ended then (buildings count at their full value)
     // Towns: step a COPY of the town numbers, then judge the mood with next year's facts.
     var built = [], plantBuilt = [];
     d.list.forEach(function (o) {
@@ -858,7 +901,7 @@ var DolPlay = (function () {
     if (v.ok) return { ok: true, why: "" };
     var msg = (v.errors || []).join(" ");
     var c = G.state.c[sim().ids.indexOf(G.eid)];
-    if (msg.indexOf("afford") >= 0) return { ok: false, why: "Not now: you need " + Math.round(v.cost) + " Coin in all this year and have " + Math.round(c.coin) + "." };
+    if (msg.indexOf("afford") >= 0) return { ok: false, why: "Not now: with your other orders this would cost " + Math.round(v.cost) + " Coin in all, and you have " + Math.round(c.coin) + "." };
     if (msg.indexOf("twice") >= 0 || msg.indexOf("only once") >= 0 || msg.indexOf("only one") >= 0 || msg.indexOf("two deals") >= 0) return { ok: false, why: "Not now: you already have this order this year." };
     if (msg.indexOf("Goodwill") >= 0) return { ok: false, why: "Not now: you need more Goodwill." };
     if (msg.indexOf("boycott") >= 0) return { ok: false, why: "Not now: the boycott blocks buying Imported Goods." };
@@ -936,6 +979,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
+    tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
   };
 })();
