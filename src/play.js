@@ -585,7 +585,7 @@ var DolPlay = (function () {
   function mission() {
     need();
     var m = sim().legalOrders(G.state, G.eid).mission;
-    return m ? { text: m.text, done: m.steps, needed: m.stepsNeeded } : null;
+    return m ? { text: m.text, done: m.steps, needed: m.stepsNeeded, progress: m.progress || "" } : null;
   }
 
   // ---------------------------------------------------------------------------------------------------------

@@ -24,7 +24,7 @@
                options: { comply: "Obey", petition: "Ask politely", defy: "Defy" } },
     west:    { name: "Western lands", hint: "",
                options: { honour: "Keep to the Proclamation Line", push: "Push west" } },
-    trade:   { name: "Trade rules", hint: "Smuggling earns more but makes Britain suspicious.",
+    trade:   { name: "Trade rules", hint: "Smuggling usually loses goods to customs and makes Britain suspicious.",
                options: { legal: "Follow the rules", smuggleLittle: "Smuggle a little", smuggleLot: "Smuggle a lot" } },
     boycott: { name: "Boycott of British goods", hint: "Only counts in years when a boycott is called.",
                options: { no: "Stay out", join: "Join" } },
@@ -152,7 +152,7 @@
   function changed() { refreshTray(); if (hooks.onChange) hooks.onChange(); }
 
   function renderPanel() {
-    const p = ui.panel;
+    const p = ui.panel; tipHide();
     // The panel is rebuilt from scratch on every click, which would jump the list back to the top and drop keyboard
     // focus. So remember the scroll position and the focused control (by data-key) and put them back afterwards.
     const oldBody = p.querySelector(".dbody"), keepScroll = oldBody && !scrollReset ? oldBody.scrollTop : 0;
@@ -173,10 +173,10 @@
     // money strip: Coin now, what the draft costs, People
     const strip = el("div", "dstrip");
     const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
-    strip.appendChild(stat("Coin", num(m.coin)));
-    strip.appendChild(stat("Cost", num(cost), cost > m.coin + 0.001 ? "bad" : ""));
-    strip.appendChild(stat("Left over", num(m.coin - cost), m.coin - cost < 0 ? "bad" : ""));
-    strip.appendChild(stat("People", people(m.people)));
+    strip.appendChild(stat("Coin", num(m.coin), "", "Coin in your chest right now."));
+    strip.appendChild(stat("Cost", num(cost), cost > m.coin + 0.001 ? "bad" : "", "The whole price of the orders you have chosen this year, Coin and goods together."));
+    strip.appendChild(stat("Left over", num(m.coin - cost), m.coin - cost < 0 ? "bad" : "", "Coin left after paying for your orders. Below zero means you cannot afford them all."));
+    strip.appendChild(stat("People", people(m.people), "", "How many people live in your colony. More people means more of everything."));
     p.appendChild(strip);
     // the seven desks, as a row of small icons, so you can move between them without going back to the tray
     const tabs = el("div", "dtabs"); tabs.setAttribute("role", "tablist");
@@ -219,7 +219,25 @@
     const f = DolCards.foldout(list, ctx || {}, { noTut: true }); if (f) wrap.appendChild(f);
     return wrap;
   }
-  function stat(label, value, cls) { const s = el("div", "stat" + (cls ? " " + cls : "")); s.appendChild(el("small", null, label)); s.appendChild(el("b", null, value)); return s; }
+  // One shared tag for plain-words tips on the desk (the same look as the resource bar's tag): hover on a mouse, first tap on a touch screen.
+  let tipTag = null, tipOwner = null;
+  function tipShow(node, label, text) {
+    if (!tipTag) { tipTag = el("div", "restag"); tipTag.setAttribute("role", "tooltip"); document.body.appendChild(tipTag); document.addEventListener("pointerdown", function (ev) { if (tipOwner && !(ev.target.closest && ev.target.closest("[data-tip]"))) tipHide(); }); }
+    tipTag.textContent = ""; tipTag.appendChild(el("b", null, label)); tipTag.appendChild(el("span", null, text)); tipTag.hidden = false; tipOwner = node;
+    const r = node.getBoundingClientRect(), w = tipTag.offsetWidth;
+    tipTag.style.top = Math.round(r.bottom + 6) + "px";
+    tipTag.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(r.left))) + "px";
+  }
+  function tipHide() { if (tipTag) tipTag.hidden = true; tipOwner = null; }
+  function addTip(node, label, text) {
+    node.setAttribute("data-tip", label); node.tabIndex = 0; node.setAttribute("aria-label", label + ": " + text);
+    node.addEventListener("mouseenter", function (ev) { if (ev.pointerType !== "touch") tipShow(node, label, text); });
+    node.addEventListener("mouseleave", tipHide); node.addEventListener("blur", tipHide);
+    node.addEventListener("focus", function () { tipShow(node, label, text); });
+    node.addEventListener("pointerdown", function (ev) { if (ev.pointerType === "touch") { if (tipOwner === node) tipHide(); else tipShow(node, label, text); } });
+    return node;
+  }
+  function stat(label, value, cls, tip) { const s = el("div", "stat" + (cls ? " " + cls : "")); if (tip) addTip(s, label, tip); s.appendChild(el("small", null, label)); s.appendChild(el("b", null, value)); return s; }
 
   // ---- 3a. One desk ----------------------------------------------------------------------------------------------
   // Every desk has the same layout: what it is for, Randolph's pick, your orders so far, then Laws, Orders, "Build in a town" and
@@ -246,8 +264,9 @@
     if (e.policy) return (draft.pol && draft.pol[e.policy.key] != null ? draft.pol[e.policy.key] : legal.policies[e.policy.key].current) === e.policy.value;
     return draft.list.some(function (o) { return sameOrder(e.order, o); });
   }
-  function coinCost(e) { return e.cost && typeof e.cost.coin === "number" ? e.cost.coin : 0; }
-  function costWord(e) { const c = coinCost(e); return c > 0 ? num(c) + " Coin" : (e.cost && e.cost.goods && Object.keys(e.cost.goods).length ? "Goods" : "Free"); }
+  // The whole price counts (Coin plus what the goods are worth), the same number "you need X Coin in all" uses; the Coin part alone said a mill cost 31 when it cost 55.
+  function coinCost(e) { return e.cost && typeof e.cost.total === "number" ? e.cost.total : e.cost && typeof e.cost.coin === "number" ? e.cost.coin : 0; }
+  function costWord(e) { const c = coinCost(e); if (!(c > 0) && e.gainNow > 0) return "+" + e.gainNow + " Coin now"; return c > 0 ? num(c) + " Coin" : (e.cost && e.cost.goods && Object.keys(e.cost.goods).length ? "Goods" : "Free"); }
 
   // Randolph's pick: the one legal action on this desk with the best next year, by a simple rule: first a better place in the table,
   // then more Coin at the year's end. Each candidate costs one preview (a year played on a copy), so this runs once when the desk opens.
@@ -293,7 +312,7 @@
   }
   // Do what an entry says: set the law or add the order. Tells the bus (policy:set / order:add) once it worked.
   function doEntry(e) {
-    if (e.legal === false) { notice = "Not now: " + (e.why || "this order is not allowed"); renderPanel(); return; }
+    if (e.legal === false) { notice = /^Not now/.test(e.why || "") ? e.why : "Not now: " + (e.why || "this order is not allowed"); renderPanel(); return; }
     let r;
     if (e.policy) { r = DolPlay.setPolicy(e.policy.key, e.policy.value); if (!r || r.ok !== false) say("policy:set", { key: e.policy.key, value: e.policy.value }); }
     else r = addDraftOrder(e.order);
@@ -434,7 +453,7 @@
     const wrap = el("div", "ordwrap actwrap");
     const b = el("button", "order" + (e.legal === false ? " off" : "")); b.type = "button";
     const top = el("span", "otop"); top.appendChild(el("b", null, e.label)); top.appendChild(el("em", null, costWord(e))); b.appendChild(top);
-    if (e.legal === false) { b.appendChild(el("span", "owhy", "Not now: " + e.why)); b.setAttribute("aria-disabled", "true"); }
+    if (e.legal === false) { b.appendChild(el("span", "owhy", /^Not now/.test(e.why || "") ? e.why : "Not now: " + e.why)); b.setAttribute("aria-disabled", "true"); }
     b.addEventListener("click", function () { doEntry(e); });
     keyed(b, "act:" + e.id);
     wrap.appendChild(b);
@@ -703,10 +722,9 @@
     if (!st) return;
     badge.textContent = "";
     badge.appendChild(el("b", null, ordinal(st.rank) + " of " + st.of));
-    badge.appendChild(el("small", null, "Leader: " + (st.rank === 1 ? "you" : st.leader.name)));
-    badge.appendChild(el("small", null, "Heading for: " + st.endingName));
-    badge.title = "Where you stand if the game ended today. Click to open your Objectives, with all thirteen colonies.";
-    badge.setAttribute("aria-label", "Standings: " + ordinal(st.rank) + " of " + st.of + ". Click to open your Objectives.");
+    badge.appendChild(el("small", "sbmore", "Overview \u25B8"));
+    badge.title = "Where you stand if the game ended today. Click to open your Overview, with all thirteen colonies.";
+    badge.setAttribute("aria-label", "Standings: " + ordinal(st.rank) + " of " + st.of + ". Click to open your Overview.");
   }
   // What an order costs, read from the engine's list of legal orders.
   function costOf(o, legal) {
@@ -866,6 +884,7 @@
     if (prev !== desk) { openId = desk; emitScreen("open", desk); }
   }
   function hide() {
+    tipHide();
     if (ui.panel) ui.panel.hidden = true;
     if (openId) { const k = openId; openId = null; emitScreen("close", k); }
     refreshTray();

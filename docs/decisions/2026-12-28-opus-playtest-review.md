@@ -25,7 +25,7 @@ your towns, What happened) already has a good rhythm.
    building therefore looks like a loss (a fishery shows "Coin 172 to 143, minus 29"). Defense, Influence, Service,
    Patriot feeling and Frontier Peace never appear, so militia, schools, envoys and aid show only their cost.
 4. **The Council does nothing.** Washington and Mason start on the Council but count for nothing in the rules. Inviting
-   Patrick Henry and inviting a 14-year-old printer's apprentice give exactly the same +1.6 Influence.
+   Patrick Henry and inviting a printer's apprentice give exactly the same +1.6 Influence.
 5. **The secret Mission is muddled.** Virginia's Mission reads "Host the Congress with the most Influence" but is really
    checked as "have 3 invited leaders". A Mission step is just a Coin payment; on its own it is worth nothing.
 6. **Several labels say the opposite of what happens.** "Smuggle a lot: much more Coin" loses about 12 points.

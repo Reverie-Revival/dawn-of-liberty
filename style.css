@@ -395,7 +395,11 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 .tslot.empty.adder .tplus { animation: adderpulse 2.4s ease-in-out infinite; }
 @keyframes adderpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 .soonbox, .dsoon { margin: 8px 0; }
-.dbody .dc-soonbox { color: var(--ink, #2a1d0a); }
+.dbody .dc-soonbox { color: var(--paper); background: rgba(255,255,255,0.07); border-color: var(--gold); }
+.dbody .dc-soonbox .dc-label { color: var(--gold); margin-top: 0; }
+.dbody .dc-soonbox .dc-soonname { color: #fff1c4; }
+.dbody .dc-soonbox .dc-needs li.met { color: #8fd08a; } .dbody .dc-soonbox .dc-needs li.unmet { color: #ff9a8a; }
+.standbadge .sbmore { font-size: 11.5px; letter-spacing: 0.06em; color: var(--gold); font-variant: small-caps; opacity: 1; }
 
 /* ---- Chunk B: the seven desks (tray buttons, the desk panel, Randolph's pick) and the "touches" icons ------------------------------ */
 .tdesks { display: flex; gap: 4px; flex-wrap: nowrap; }

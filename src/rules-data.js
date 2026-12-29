@@ -415,7 +415,7 @@ var DolRules = (function () {
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
     { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.084, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
       sectors: [1, 3, 0, 1, 1, 0, 1, 1, 1], pat: 40, con: 56, sus: 14, faith: "Anglican", faithTight: 2, personality: "Radical",
-      missions: [{ text: "Host the Congress with the most Influence", check: ["leaders", 3] },
+      missions: [{ text: "Invite three leaders to your Council", check: ["leaders", 3] },
                  { text: "Give the most Service to the common cause", check: ["service", 28] }] },
     { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 1.14, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
       sectors: [2, 1, 0, 2, 0, 0, 0, 0, 1], pat: 32, con: 56, sus: 8, faith: "Mixed faiths", faithTight: 0, personality: "Moderate",

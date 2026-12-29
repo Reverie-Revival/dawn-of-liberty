@@ -21,7 +21,7 @@ var DolCards = (function () {
     plantations: { name: "Plantations", role: "Big farms for cash crops", story: "The full story of Virginia's plantations is being written for this card.", dyk: "" },
     fisheries:   { name: "Fisheries", role: "Fishing boats and drying racks", story: "Fishing boats bring in cod and other fish, which feed your people and sell well abroad. A harbour is needed.", dyk: "Fish were salted and dried so they would keep for months, even on a long sea trip." },
     lumber:      { name: "Lumber", role: "Sawmills and timber", story: "Lumberjacks cut tall trees for boards, barrels and ship masts. Timber is one of the colonies' best goods to sell.", dyk: "The tallest pine trees were saved for the Royal Navy, to be masts for warships." },
-    shipyards:   { name: "Shipyards", role: "Where ships are built", story: "A shipyard builds the ships that carry your goods across the ocean. It earns Coin and uses plenty of timber.", dyk: "Colonial shipyards built about a third of all the ships sailing under the British flag." },
+    shipyards:   { name: "Shipyards", role: "Where ships are built", story: "A shipyard builds the ships that carry your goods across the ocean. It earns some Coin, slowly, and uses plenty of timber.", dyk: "Colonial shipyards built about a third of all the ships sailing under the British flag." },
     mills:       { name: "Mills and Distilleries", role: "Grinding and brewing", story: "A mill uses a river to turn heavy stones that grind grain into flour. Distilleries turn molasses into rum, a popular trade good.", dyk: "A mill wheel could turn all day and night without anyone pushing it: the river did the work." },
     trading:     { name: "Trading Houses", role: "Merchants and warehouses", story: "Merchants buy and sell your goods and bring back things from far away. Trading houses earn Coin and help you get imported goods.", dyk: "Merchants kept careful account books, and a good name for paying debts mattered more than money in the bank." },
     schools:     { name: "Schools and Press", role: "Teaching and printing", story: "Schools teach children to read and write, and printing presses spread news and ideas. Educated people tend to speak up about their rights.", dyk: "Printers in the colonies published newspapers, almanacs and pamphlets that people read aloud in taverns." },
@@ -39,9 +39,9 @@ var DolCards = (function () {
     stance:  { name: "Answer to Britain", what: "How your colony replies when the King's government makes a new law.", dyk: "Colonists often wrote letters of protest first, and sometimes saved stronger action for later.",
                options: { comply: "Obey: Britain is pleased, but your people may grumble.", petition: "Ask politely: send a respectful request. It earns respect, and sometimes it works.", defy: "Defy: your people cheer, but Britain grows suspicious." } },
     west:    { name: "Western lands", what: "Whether to keep to the Proclamation Line or push beyond it.", dyk: "The Line was meant to keep peace in the west, but many colonists wanted to settle beyond it anyway.",
-               options: { honour: "Keep to the Line: Britain is pleased, and the west stays calmer.", push: "Push west: your colony gains room to grow, but Britain is displeased." } },
+               options: { honour: "Keep to the Line: Britain is pleased, and the west stays calmer.", push: "Push west: some land and newcomers, but raids wear down Defense and people, and Britain is displeased." } },
     trade:   { name: "Trade rules", what: "Whether your merchants follow Britain's trade laws.", dyk: "Smuggling was common. Ship captains often slipped goods past the customs men.",
-               options: { legal: "Follow the rules: safe and steady.", smuggleLittle: "Smuggle a little: a bit more Coin, a bit more suspicion.", smuggleLot: "Smuggle a lot: much more Coin, but Britain watches closely." } },
+               options: { legal: "Follow the rules: safe and steady.", smuggleLittle: "Smuggle a little: usually loses some goods to customs, and Britain grows suspicious.", smuggleLot: "Smuggle a lot: usually loses more goods to customs, and Britain watches closely." } },
     boycott: { name: "Boycott of British goods", what: "Whether your colony joins a refusal to buy British goods when one is called.", dyk: "A boycott only works if many colonies join together, and that is hard to do.",
                options: { no: "Stay out: you keep your trade, but you don't help the cause.", join: "Join: you lose some trade income, and the cause gets stronger." } },
   };
@@ -746,6 +746,7 @@ var DolCards = (function () {
       const steps = el("div", "dc-steps"); steps.setAttribute("aria-label", m.done + " of " + m.needed + " steps done");
       for (let i = 0; i < m.needed; i++) steps.appendChild(el("span", "dc-step" + (i < m.done ? " done" : ""), String(i + 1)));
       steps.appendChild(el("em", null, m.done + " of " + m.needed + " steps done")); card.extras.push(steps);
+      if (m.progress) line("Right now: " + m.progress + ". It counts at the end, once all " + m.needed + " steps are done (each step costs Coin).", "dc-where");
     } else line("Only you know it.");
     // 5. side objectives
     section(5, "Side objectives");
@@ -851,7 +852,7 @@ var DolCards = (function () {
     if (!a.legal) { b.disabled = true; wrap.classList.add("off"); }
     wrap.appendChild(b);
     tierExtras(a, wrap);
-    const why = !a.legal ? (a.why ? "Not now: " + a.why + "." : "Not possible right now.") : (a.what || a.hint || "");
+    const why = !a.legal ? (a.why ? (/^Not now/.test(a.why) ? a.why : "Not now: " + a.why + ".") : "Not possible right now.") : (a.what || a.hint || "");
     if (why) wrap.appendChild(el("small", null, why));
     if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
     if (a.act) { const tn = touchesNode(a.act); if (tn) wrap.appendChild(tn); const f = foldout(a.act, a.ctx, { touches: tn }); if (f) wrap.appendChild(f); }

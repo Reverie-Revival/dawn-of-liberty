@@ -51,13 +51,13 @@ var DolActions = (function () {
     west: {
       title: "The western frontier",
       honour: { what: "Keep to the Line along the mountains.", pros: ["Britain stays calm.", "The frontier stays safer."], cons: ["No new land to sell."] },
-      push:   { what: "Settle west of the Line anyway.", pros: ["Extra Coin from frontier land.", "More newcomers come."], cons: ["Crown Suspicion rises.", "Frontier raids wear down Defense."] }
+      push:   { what: "Settle west of the Line anyway.", pros: ["Some Coin from frontier land and some newcomers."], cons: ["Crown Suspicion rises.", "Frontier raids wear down Defense and people."] }
     },
     trade: {
       title: "Trade rules",
       legal:         { what: "Ship your goods only the legal way.", pros: ["Britain stays happy.", "No goods are seized."], cons: ["Britain takes its full share of {cash}, Timber and Furs."] },
-      smuggleLittle: { what: "Slip a little cargo past the customs men.", pros: ["You keep more of your goods."], cons: ["Customs may seize some.", "Crown Suspicion rises."] },
-      smuggleLot:    { what: "Smuggle as much as you can.", pros: ["You keep a lot more of your goods."], cons: ["More goods are seized.", "Crown Suspicion rises quickly."] }
+      smuggleLittle: { what: "Slip a little cargo past the customs men.", pros: ["Some goods may slip past the customs men."], cons: ["It usually loses goods to customs.", "Crown Suspicion rises."] },
+      smuggleLot:    { what: "Smuggle as much as you can.", pros: ["A bigger chance to keep goods from the Crown's cut."], cons: ["It usually loses goods to customs, and more of them.", "Crown Suspicion rises quickly."] }
     },
     boycott: {
       title: "The boycott",
@@ -71,7 +71,7 @@ var DolActions = (function () {
     plantations: { what: "Big fields of {cash} to sell overseas.", pros: ["{cash} sells for good Coin."], cons: ["Britain takes a share of {cash} shipped overseas.", "It does not feed anyone."] },
     fisheries:   { what: "Fishing boats that bring in Food and some Coin.", pros: ["Both Food and Coin every year."], cons: ["Needs a harbour."] },
     lumber:      { what: "A lumber camp cutting Timber.", pros: ["Timber is needed to build ships and fisheries."], cons: ["Britain takes a share of Timber shipped overseas."] },
-    shipyards:   { what: "A shipyard that builds ships for sale.", pros: ["A good Coin earner."], cons: ["Burns Timber every year, so you need a lumber camp."] },
+    shipyards:   { what: "A shipyard that builds ships for sale.", pros: ["Earns some Coin from ships, slowly."], cons: ["Burns Timber every year, so you need a lumber camp."] },
     mills:       { what: "A mill and distillery making Rum.", pros: ["Rum sells well, plus a little Coin."], cons: ["Needs a river."] },
     trading:     { what: "A trading house that handles ships and cargo.", pros: ["Good Coin every year.", "More Influence among the colonies."], cons: ["Needs a harbour.", "A boycott cuts its income."] },
     schools:     { what: "A school and a printing press.", pros: ["People grow faster.", "More Patriot feeling spreads."], cons: ["Earns no Coin."] },
@@ -194,7 +194,7 @@ var DolActions = (function () {
       var fillN = function (x) { return fill(x).replace("{gain}", gain).replace("{yearly}", yearly); };
       var cons = t.cons.map(fillN);
       if (al.veto) cons.unshift(al.veto);
-      var e = withLegal({ id: "act:" + a.id, level: "colony", kind: "act", label: a.name, what: fillN(t.what), cost: { coin: al.cost, goods: {}, total: al.cost }, upkeep: { coin: 0, goods: {} },
+      var e = withLegal({ id: "act:" + a.id, level: "colony", kind: "act", label: a.name, what: fillN(t.what), cost: { coin: al.cost, goods: {}, total: al.cost }, upkeep: { coin: 0, goods: {} }, gainNow: a.gain ? Math.round(a.gain * lab) : 0,
         pros: t.pros.map(fillN), cons: cons, touches: copy(t.touches), order: { type: "act", act: a.id }, desk: a.desk, event: a.ev ? a.ev[0] : -1, veto: al.veto || "", standing: a.kind === "standing" });
       if (al.inPlace) { e.legal = false; e.why = "Not now: it is already in place."; e.current = true; }
       out.push(e);

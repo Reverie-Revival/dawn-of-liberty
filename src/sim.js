@@ -285,6 +285,18 @@ var DolSim = (function () {
     return false;
   }
 
+  // One honest line on what the Mission's final check is looking at right now (the check itself is missionOK above).
+  function missionProgress(s, i) {
+    var c = s.c[i], ch = R.COLONIES[i].missions[c.mi].check, k = ch[0];
+    if (k === "sector") return R.SECTORS[SECTOR_IDX[ch[1]]].name + " level: " + c.s[SECTOR_IDX[ch[1]]] + " of " + ch[2];
+    if (k === "leaders") return "Leaders invited to your Council: " + c.ldr + " of " + ch[1];
+    if (k === "service") return "Service: " + Math.round(c.svc) + " of " + ch[1];
+    if (k === "popGrowth") return "People grown by " + Math.round((c.pop / c.p0 - 1) * 100) + "% of the " + Math.round((ch[1] - 1) * 100) + "% needed";
+    if (k === "defense") return "Defense: " + Math.round(c.def) + " of " + ch[1];
+    if (k === "boycott") return "Boycott years joined: " + c.ys + " of " + ch[1];
+    return "";
+  }
+
   // ==========================================================================================================
   // 5. ORDERS: costs, what is legal, validation, and the computer planner
   // ==========================================================================================================
@@ -392,7 +404,7 @@ var DolSim = (function () {
       }
     }
     var ml = c.ms < R.MISSION_STEPS && c.coin >= sc;
-    out.mission = { type: "mission", cost: sc, steps: c.ms, stepsNeeded: R.MISSION_STEPS, text: R.COLONIES[i].missions[c.mi].text, legal: ml,
+    out.mission = { type: "mission", cost: sc, steps: c.ms, stepsNeeded: R.MISSION_STEPS, text: R.COLONIES[i].missions[c.mi].text, progress: missionProgress(s, i), legal: ml,
       why: c.ms >= R.MISSION_STEPS ? "Mission steps all done" : ml ? "" : "not enough Coin" };
     if (c.st && !c.pu && !c.path) out.paths = ["shadow", "loyalist"];
     R.ACTS.forEach(function (a) {

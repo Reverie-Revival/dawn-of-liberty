@@ -840,5 +840,24 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   }
 }
 
+// ---- The advisor's tour: no "Show me" that cannot show anything, no step explained twice, old saves still resume ----
+// A mistake here would be a Show me button that only flashes something already ringed (the tray, the Council row), a goLevel to the
+// level the tour is already on, or an alias pointing at a step that no longer exists.
+{
+  load(ROOT + "/src/advisor-script.js");
+  const steps = DolAdvisorScript.steps, ids = {};
+  steps.forEach((st) => {
+    check(!ids[st.id], "advisor step id used twice: " + st.id); ids[st.id] = true;
+    const sm = st.showMe; if (!sm) return;
+    check(!(sm.openScreen === "tray" || sm.openScreen === "council"), "advisor step " + st.id + " offers a Show me that only flashes something already ringed (" + sm.openScreen + ")");
+    check(!(st.tour && sm.goLevel === 2), "advisor step " + st.id + " offers Show me to the colony level, which the tour is already on");
+    check(sm.openCard || sm.openScreen || sm.openTown || sm.goTown || sm.goLevel, "advisor step " + st.id + " has an empty showMe");
+  });
+  Object.keys(DolAdvisorScript.aliases).forEach((k) => check(ids[DolAdvisorScript.aliases[k]], "advisor alias " + k + " points at a missing step " + DolAdvisorScript.aliases[k]));
+  check(!ids.storehouse && DolAdvisorScript.aliases.storehouse === "resources", "the duplicate storehouse step should be gone, with an alias for old saves");
+  const goods = steps.filter((x) => x.id === "resources")[0];
+  check(goods && goods.showMe && goods.showMe.openCard === "storehouse", "the goods step should open the Storehouse on Show me");
+}
+
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }
 print("Dawn of Liberty play: ok");

@@ -57,31 +57,28 @@ var DolAdvisorScript = (function () {
       choices: [{ label: "Show me around", go: "next" }, { label: "Skip the tour", go: "first-year" }] },
 
     // ---------------------------------------------------------------- the tour
-    { id: "resources", year: 1763, tour: true, target: { tut: "resources" }, wait: "next",
-      say: "These are your goods. Food feeds your people. Timber builds things. Tobacco sells for Coin. Imported Goods are needed for schools and for comfort. Tap one to see where it comes from." },
+    { id: "resources", year: 1763, tour: true, target: { tut: "resources" }, wait: "next", showMe: { openCard: "storehouse" },
+      say: "These are your goods. Food feeds your people. Timber builds things. Tobacco sells for Coin. Imported Goods are needed for schools and for comfort. Tap one to see where it comes from, or press Show me to open the Storehouse, where your goods are kept." },
 
     { id: "treasury", year: 1763, tour: true, target: { tut: "treasury", or: { tut: "coin" } }, wait: "next", showMe: { openCard: "treasury" },
       say: "This is your Treasury. Coin comes in from taxes and sales, and goes out for upkeep and orders. Press Show me to see this year line by line." },
 
-    { id: "storehouse", year: 1763, tour: true, target: { tut: "storehouse", or: { tut: "resources" } }, wait: "next", showMe: { openCard: "storehouse" },
-      say: "The Storehouse is where your goods are kept. It shows what you have, what you made, and what was used." },
-
     { id: "standings", year: 1763, tour: true, target: { tut: "standings" }, wait: "next", showMe: { openCard: "objectives" },
       say: "This badge is your rank among the thirteen colonies if the game ended today. Press it any time to open your Objectives and see everyone's score." },
 
-    { id: "council", year: 1763, tour: true, target: { tut: "council" }, wait: "next", showMe: { openScreen: "council" },
+    { id: "council", year: 1763, tour: true, target: { tut: "council" }, wait: "next",
       say: "These faces are your Council: the people who help you. I am one of them. Each can do things for you. Tap a face to meet them." },
 
     { id: "zoom", year: 1763, tour: true, target: { sel: ".zoomgroup" }, wait: "next", showMe: { goLevel: 1 }, after: { goLevel: 2 },
       say: "Three zoom levels: all the colonies, your own colony, and one town up close. Press Show me to see all thirteen. I will take you back." },
 
-    { id: "tour-badges", year: 1763, tour: true, target: { town: "norfolk" }, wait: "next", showMe: { goLevel: 2 },
+    { id: "tour-badges", year: 1763, tour: true, target: { town: "norfolk" }, wait: "next",
       say: "Little badges on a town show what it can do this year: a ship, a sheaf of wheat, a book. Click a town to fly in and see more." },
 
     { id: "tour-mood", year: 1763, tour: true, target: { tut: "town-mood" }, wait: "next", showMe: { openTown: "norfolk" },
       say: "A town's face shows its mood. Green means happy, yellow means uneasy, red means angry. The card tells you why, so you can fix it." },
 
-    { id: "tour-tray", year: 1763, tour: true, target: { tut: "tray" }, wait: "next", showMe: { openScreen: "tray" },
+    { id: "tour-tray", year: 1763, tour: true, target: { tut: "tray" }, wait: "next",
       say: "This is your Orders tray: your plans for the year. Every order you add costs Coin, and you will see your Coin count down." },
 
     { id: "desks", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
@@ -121,7 +118,7 @@ var DolAdvisorScript = (function () {
 
     { id: "first-order", year: 1763, target: { card: "town" }, wait: "order:add", skipIf: draftHasOrder,
       showMe: { openTown: "norfolk" },
-      say: "Now build something you can afford. Fisheries is a good start in a harbour town. Press its button to give the order." },
+      say: "Now build something you can afford. In a harbour town like Norfolk, fishing boats add Food and a little Coin. Press a building's button to give the order, and read the Pros and Cons first." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
       say: "See? Your order dropped into the Orders tray, and your Coin went down. You can add as many orders as you can pay for." },
@@ -184,7 +181,7 @@ var DolAdvisorScript = (function () {
   var tips = {
     1766: "A new year. Tempers are still warm after the Stamp Act. Look at the Forecast in your Letters, and check your standing badge to see how Virginia ranks.", // verify: Stamp Act repealed in 1766
     1767: "More taxes may be coming from London. Keep some Coin in your chest, because surprises cost money.", // verify: Townshend duties 1767
-    1768: "Remember your Council. A person you invited last year is working for you now. Have you invited anyone new?",
+    1768: "Remember your Council. Every leader you invite adds to your Influence and your Patriot feeling. Have you invited anyone new?",
     1769: "Hint: a few good orders beat many scattered ones. Build where a town is strong already. Then click your standing badge to see if it helped.",
     1770: "Trouble is stirring in the cities. A calm colony grows faster, so watch your laws.", // verify: Boston Massacre 1770
     1771: "A quiet year can be a good year to build. Try a school or a mill.",
@@ -202,7 +199,7 @@ var DolAdvisorScript = (function () {
   var generalTip = "Ask me any time. Press Show me when I point at something, and I will do it for you. Press Turn me off if you would rather play alone.";
 
   // Steps that were removed or renamed in earlier versions: a saved game pointing at one resumes at its replacement.
-  var aliases = { "tour-ledger": "desk-trade", coin: "resources", "treasury-open": "treasury", colony: "tour-badges", "council-help": "council" };
+  var aliases = { storehouse: "resources", "tour-ledger": "desk-trade", coin: "resources", "treasury-open": "treasury", colony: "tour-badges", "council-help": "council" };
 
   return { steps: steps, tips: tips, generalTip: generalTip, aliases: aliases };
 })();

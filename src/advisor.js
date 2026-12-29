@@ -216,6 +216,7 @@ var DolAdvisor = (function () {
     // Visible whenever the bubble is not (off, or waiting for a later year).
     els.btn.hidden = !els.bubble.hidden;
     if (!els.btn.hidden) fillPortrait(els.btn, advisorPerson, 52);
+    if (!els.btn.hidden) { var lab = on ? "Ask the advisor for advice" : "Bring the advisor back"; els.btn.title = lab; els.btn.setAttribute("aria-label", lab); }
   }
 
   // ---- Finding the target and drawing the spotlight -------------------------------------------------------------
@@ -473,7 +474,7 @@ var DolAdvisor = (function () {
   var SCORE_HINT = {
     wealth: "Build things that earn Coin, such as Fisheries or a Trading house.",
     people: "Food and farms keep your people growing.",
-    service: "Sending aid or calling the militia earns Service. Look in the Ledger.",
+    service: "Sending aid or calling the militia earns Service. Open the Letters desk to send aid, or the Militia desk to muster.",
     influence: "Invite someone to your Council, or build a Trading house."
   };
 
@@ -549,7 +550,7 @@ var DolAdvisor = (function () {
     },
     function hoard(c) {
       if (c.pv && c.pv.coin && c.pv.coin.now > HOARD_COIN) {
-        return { text: "You have " + Math.round(c.pv.coin.now) + " Coin sitting in the chest, and idle Coin earns nothing. Invest some in a town.", act: buildAct(findBuild(c, INVEST_SECTORS)) };
+        return { text: "You have " + Math.round(c.pv.coin.now) + " Coin sitting in the chest. It counts toward your score as it sits, so spend it only on what a building can pay back over the years.", act: buildAct(findBuild(c, INVEST_SECTORS)) };
       }
     },
     function noOrders(c) {
