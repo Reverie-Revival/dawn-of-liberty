@@ -21,6 +21,7 @@
 .dc-picwrap.portrait { display: flex; justify-content: center; padding: 10px 0 8px; background: radial-gradient(#f3e6c4, #d9c999); }
 .dc-ribbon { position: absolute; left: -2px; top: 12px; padding: 4px 14px 4px 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2;
   color: #fff; background: #8a3b34; box-shadow: 0 2px 4px rgba(0,0,0,0.4); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%); }
+.dc-picwrap.compact canvas { width: 72px !important; height: 72px !important; }   /* a Council member's jobs come first */
 .dc-ribbon.fictional { background: #5a4a8a; }
 
 .dc-body { padding: 10px 16px 16px; font-size: 15px; line-height: 1.45; }

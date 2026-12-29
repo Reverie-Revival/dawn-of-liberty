@@ -290,6 +290,28 @@ var DolRules = (function () {
   R.LEADER_MAX = 4;
   R.LEADER_INFLUENCE = 1.4;        // Influence earned per leader
   R.LEADER_PATRIOT = 1.2;          // Patriot sentiment per leader each year
+  // COUNCIL JOBS (chunk P). Each Council member can do one job a year. A job is a one-off order, so it uses an order slot.
+  // kind "petition", "muster", "aid" and "act" run that order's usual rules with the member's small bonus, and count as that order for the
+  // year (no second petition, muster or set of resolves). kind "gift" is a small one-time effect. Only Virginia has people so far, and only the
+  // screens know who is on the Council (play.js checks it). Computers do not use jobs.
+  // gain, food are times the colony's size (like every order); pat, con, sus, inf, gw, un (Unity), fp (Frontier Peace), svc are points.
+  R.JOBS = [
+    { id: "draft-petition", person: "peyton-randolph",   colony: "virginia", kind: "petition", sus: -2 },          // Suspicion falls 6, not 4
+    { id: "drill",          person: "george-washington", colony: "virginia", kind: "muster", coinShare: 0.5 },    // muster at half the Coin
+    { id: "scout",          person: "george-washington", colony: "virginia", kind: "gift", fx: { fp: 6 } },
+    { id: "mason-resolves", person: "george-mason",      colony: "virginia", kind: "act", act: "resolves", susShare: 0.5 },
+    { id: "speak",          person: "patrick-henry",     colony: "virginia", kind: "act", act: "resolves", patShare: 1.5 },
+    { id: "rally",          person: "patrick-henry",     colony: "virginia", kind: "gift", boycott: true, fx: { pat: 2, svc: 0.5 } },   // only in a boycott year you join
+    { id: "raise-aid",      person: "richard-henry-lee", colony: "virginia", kind: "aid", amount: 10, svcShare: 1.5 },
+    { id: "write",          person: "richard-henry-lee", colony: "virginia", kind: "gift", fx: { gw: 1, un: 0.5 } },
+    { id: "pamphlet",       person: "thomas-jefferson",  colony: "virginia", kind: "gift", fx: { pat: 2, inf: 0.5, sus: 1 } },
+    { id: "cargo",          person: "archibald-sprowle", colony: "virginia", kind: "gift", fx: { gain: 3, sus: 1 } },
+    { id: "haul",           person: "jacob-ammon",       colony: "virginia", kind: "gift", fx: { gain: 1.5, con: 1 } },
+    { id: "flour",          person: "thomas-dunlap",     colony: "virginia", kind: "gift", fx: { food: 3 } },
+    { id: "news",           person: "hannah-brooke",     colony: "virginia", kind: "gift", fx: { con: 2.5 } },
+    { id: "handbill",       person: "mercy-hollins",     colony: "virginia", kind: "gift", fx: { pat: 1.5, inf: 0.3 } },
+    { id: "chain-land",     person: "ezekiel-crane",     colony: "virginia", kind: "gift", fx: { fp: 4, gain: 2 } }
+  ];
   R.MUSTER_COIN = 6;
   R.MUSTER_DEFENSE = 7;
   R.MUSTER_SUSPICION = 1;

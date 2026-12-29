@@ -217,7 +217,7 @@ var DolCards = (function () {
     if (p.crown) { card.actions.push({ note: "He serves the King, so he can't join your Council. He is a person to know about." }); return card; }
     const council = has(D, "council") ? safe(function () { return D.council(); }, []) : [];
     const invitable = has(D, "invitable") ? safe(function () { return D.invitable(); }, []) : [];
-    if (council.indexOf(p.id) >= 0) card.actions.push({ note: p.name + " is already on your Council." });
+    if (council.indexOf(p.id) >= 0) { card.compact = true; card.actions.push({ note: "On your Council. Give one job a year; it uses an order slot." }); }
     else if (invitable.indexOf(p.id) >= 0) {
       const rec = safe(function () { return D.legal().recruit; }, null), cost = rec && typeof rec.cost === "number" ? Math.round(rec.cost) : null;
       card.actions.push({ label: "Invite to your Council" + (cost != null ? ", " + cost + " Coin" : ""), legal: !rec || rec.legal !== false, why: rec && rec.why, order: { type: "recruit", person: p.id },
@@ -953,7 +953,7 @@ var DolCards = (function () {
     const L = ensureLayer(); L.textContent = ""; L.dataset.kind = spec.kind;
     L.appendChild(button("\u00d7", "dc-close", close)).setAttribute("aria-label", "Close card");
     // picture: a framed portrait for people, a painted scene for everything else
-    const pic = el("div", "dc-picwrap" + (card.portrait ? " portrait" : ""));
+    const pic = el("div", "dc-picwrap" + (card.portrait ? " portrait" : "") + (card.compact ? " compact" : ""));
     if (card.portrait && typeof DolPortraits !== "undefined") pic.appendChild(DolPortraits.canvas(card.portrait, 130));
     else if (card.picture) pic.appendChild(card.picture);
     if (card.ribbon) pic.appendChild(el("span", "dc-ribbon" + (card.fictionalNote ? " fictional" : ""), card.ribbon));
@@ -967,7 +967,7 @@ var DolCards = (function () {
     if (card.mood) body.appendChild(moodNode(card.mood));
     if (card.milestone) body.appendChild(milestoneNode(card.milestone));
     const story = function () { card.story.forEach(function (s) { body.appendChild(el("p", "dc-story", s)); }); };
-    if (!card.lot) story();
+    if (!card.lot && !card.compact) story();
     // The actions come right after the short story, so "what can I do here?" is on screen without scrolling (the advisor
     // points at them); the extras and the "Did you know?" follow for anyone who wants more.
     if (card.actions.length) {
@@ -976,7 +976,7 @@ var DolCards = (function () {
       card.actions.forEach(function (a) { box.appendChild(actionNode(a, spec)); });
       body.appendChild(box);
     }
-    if (card.lot) story();
+    if (card.lot || card.compact) story();
     card.extras.forEach(function (n) { body.appendChild(n); });
     if (card.dyk) { const d = el("div", "dc-dyk"); d.dataset.tut = "card-dyk"; d.appendChild(el("b", null, "Did you know?")); d.appendChild(el("span", null, card.dyk)); body.appendChild(d); }
     if (card.checked === false) body.appendChild(el("p", "dc-check", "Facts still being checked"));

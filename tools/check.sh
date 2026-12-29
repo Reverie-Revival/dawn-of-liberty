@@ -18,6 +18,7 @@
 # 15. Tests the Overview score page (tools/tests/overview.js).
 # 16. Tests the desk panel's one-card-per-building grouping (tools/tests/desk.js).
 # 17. Tests town lots: flipping between towns and the build-here pins (tools/tests/lots.js).
+# 18. Tests Council jobs (tools/tests/jobs.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -118,6 +119,11 @@ echo "17. Town lots: arrows between towns, pins never overlap (tools/tests/lots.
 result=$("$JSC" tools/tests/lots.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "lots test failed"
+
+echo "18. Council jobs: one a year each, they use order slots (tools/tests/jobs.js)"
+result=$("$JSC" tools/tests/jobs.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "jobs test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

@@ -74,7 +74,7 @@
   const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier",
     hold_provisions: "trade", hold_cash: "trade", hold_timber: "trade", hold_furs: "trade", hold_rum: "trade", hold_imports: "trade" };
   const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
-  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters" };
+  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly" };
   const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
   // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
   const OLD_NAMES = { policies: "assembly", assembly: "assembly", orders: "trade", ledger: "trade", britain: "letters", letters: "letters" };
@@ -139,6 +139,7 @@
     if (o.type === "petition") return "Petition the King";
     if (o.type === "deal") return "Trade " + o.give.amount + " " + goodWord(o.give.good) + " to " + colonyName(o.with) + " for " + o.get.amount + " " + goodWord(o.get.good);
     if (o.type === "venture") return "Joint venture with " + colonyName(o.with);
+    if (o.type === "job") return personName(o.person) + ": " + (typeof DolActions !== "undefined" ? DolActions.jobName(o.job) : "a job").toLowerCase();
     if (o.type === "mission") return "Work on your mission";
     if (o.type === "slot") return "Open a new order slot";
     if (o.type === "act") { const a = (typeof DolSim !== "undefined" ? DolSim.acts : []).filter(function (x) { return x.id === o.act; })[0]; return a ? a.name : "A new law"; }
@@ -151,6 +152,7 @@
     if (o.type === "deal") return { type: "deal", with: o.with, give: { good: o.give.good, amount: o.give.amount }, get: { good: o.get.good, amount: o.get.amount } };
     if (o.type === "act") return { type: "act", act: o.act };
     if (o.type === "venture") return { type: "venture", with: o.with };
+    if (o.type === "job") return { type: "job", job: o.job };
     return { type: o.type };
   }
 
@@ -904,8 +906,8 @@
   // open the seven desks, and the big End the year button. The Council row (round portraits of
   // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
   // data-tut="..." marks the pieces the advisor can point at.
-  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal" };
-  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", slot: "New order slot" };
+  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", slot: "New order slot" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
@@ -1045,6 +1047,7 @@
     if (o.type === "invest") { const f = (legal.invest || []).filter(function (x) { return x.sector === o.sector; })[0]; return f ? f.cost : 0; }
     if (o.type === "act") { const f = (legal.acts || []).filter(function (x) { return x.act === o.act; })[0]; return f ? f.cost : 0; }
     if (o.type === "slot") return legal.slot ? legal.slot.cost : 0;
+    if (o.type === "job") { const f = (legal.jobs || []).filter(function (x) { return x.job === o.job; })[0]; return f ? f.cost : 0; }
     const x = legal[o.type === "recruit" ? "recruit" : o.type];
     return x && !Array.isArray(x) && typeof x.cost === "number" ? x.cost : 0;
   }

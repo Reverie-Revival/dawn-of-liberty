@@ -18,7 +18,7 @@ var DolPlay = (function () {
   var SAVE_KEY = "dawn-of-liberty-game";   // where the game is saved (through GameKit.save)
   var TOWN_MAX_STEP = 0.15;                // a town's people may change at most 15 percent in one year
   var PEOPLE_PER_UNIT = 1000;              // the engine counts people in thousands; the screens want whole people
-  var ORDER_FIELDS = ["type", "sector", "to", "amount", "with", "give", "get", "act"];   // the only fields an order may carry
+  var ORDER_FIELDS = ["type", "sector", "to", "amount", "with", "give", "get", "act", "job"];   // the only fields an order may carry
   var DESCRIBE_DEALS_SHOWN = 4;            // describe() lists only this many trade deals, so the text stays short
   var DESCRIBE_LIMIT = 6000;               // describe() must stay under this many characters
   var TAG_FIELDS = ["town", "person"];     // extra labels a screen may put on an order. The engine never sees them.
@@ -360,7 +360,11 @@ var DolPlay = (function () {
         if (tn.length) return t.name + " is not ready: " + tn[0].text.replace(/^Needs /, "needs ");
       }
     }
-    if (o.person !== undefined) {
+    if (o.type === "job") {
+      var j = rules().JOBS.filter(function (x) { return x.id === o.job; })[0];
+      if (j && G.council.indexOf(j.person) < 0) return "that person is not on your Council";
+      if (j && o.person !== undefined && o.person !== j.person) return "that is someone else's job";
+    } else if (o.person !== undefined) {
       if (o.type !== "recruit") return "a person can only be named on an invitation";
       if (typeof o.person !== "string" || invitable().indexOf(o.person) < 0) return "that person cannot be invited this year";
     }
@@ -1070,6 +1074,7 @@ var DolPlay = (function () {
     L.sympathy.forEach(function (o) { line(o, "aid " + colonyName(o.to) + " " + o.amount); });
     line(L.muster, "muster the militia");
     line(L.petition, "petition the Crown");
+    L.jobs.forEach(function (o) { if (G.council.indexOf(o.person) >= 0) line(o, "job " + o.job + " (" + o.person + ")"); });
     var shown = 0;
     L.deals.forEach(function (o) {
       if (o.legal && shown < DESCRIBE_DEALS_SHOWN) { shown++; line(o, "deal with " + colonyName(o.with) + ": give " + o.give.amount + " " + o.give.good + " for " + o.get.amount + " " + o.get.good); }

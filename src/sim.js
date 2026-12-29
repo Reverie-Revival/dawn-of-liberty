@@ -126,6 +126,22 @@ var DolSim = (function () {
   var ACT_IDX = {}; R.ACTS.forEach(function (a, i) { ACT_IDX[a.id] = i; });
   var EVN = R.EVENTS.length;
   function actCost(c, a) { return a.coin ? orderCoin(c, a.coin) : 0; }
+  // Council jobs (chunk P, R.JOBS). A job that runs another order's rules needs what that order needs.
+  function jobById(id) { for (var n = 0; n < R.JOBS.length; n++) if (R.JOBS[n].id === id) return R.JOBS[n]; return null; }
+  function jobCost(c, j) {
+    if (j.kind === "muster") return r2(orderCoin(c, R.MUSTER_COIN) * j.coinShare);
+    if (j.kind === "act") return actCost(c, R.ACTS[ACT_IDX[j.act]]);
+    return j.kind === "aid" ? j.amount : 0;
+  }
+  function jobWhy(state, c, j, boycottDraft) {
+    if (j.kind === "act") return actWhy(state, c, R.ACTS[ACT_IDX[j.act]]);
+    if (j.boycott) {
+      if (R.BOYCOTT_YEARS.indexOf(state.year) < 0) return "there is no boycott this year";
+      var joined = boycottDraft !== undefined ? boycottDraft : R.POLICY_NAMES.boycott[c.pol[PK.indexOf("boycott")]];
+      if (joined !== "join") return "join the boycott first";
+    }
+    return "";
+  }
   // Older saves lack the newer fields: fill them in (safe to call again and again).
   function upgrade(state) {
     if (!state || !state.c) return state;
@@ -641,6 +657,11 @@ var DolSim = (function () {
     }
     out.muster = { type: "muster", cost: mc, legal: c.coin >= mc, why: c.coin >= mc ? "" : "not enough Coin" };
     out.petition = { type: "petition", cost: 0, legal: true, why: "" };
+    out.jobs = R.JOBS.filter(function (j) { return j.colony === colonyId; }).map(function (j) {
+      var w = jobWhy(s, c, j), cost = jobCost(c, j);
+      if (!w && c.coin < cost) w = "not enough Coin";
+      return { type: "job", job: j.id, person: j.person, cost: cost, legal: !w, why: w };
+    });
     // Trade deals: one suggestion per partner, swapping my biggest surplus for their biggest surplus. A surplus is what is in the
     // storehouse plus what the colony is expected to make this year beyond its needs (expectedSurplus), minus what it keeps.
     // (chunk I) Goods being HELD count in full as a surplus (that is what holding is for); and the good I ask for is the one I am short of
@@ -693,7 +714,7 @@ var DolSim = (function () {
   }
 
   // Safety check for anything a player (or, later, another device) sends. Returns {ok, errors, cost}.
-  var ORDER_TYPES = ["invest", "recruit", "aid", "muster", "petition", "deal", "mission", "act", "venture", "slot"];
+  var ORDER_TYPES = ["invest", "recruit", "aid", "muster", "petition", "deal", "mission", "act", "venture", "slot", "job"];
   function validateOrders(state, colonyId, orders) {
     upgrade(state);
     var errors = [], cost = 0;
@@ -744,6 +765,7 @@ var DolSim = (function () {
       if (o.type === "deal") { allowedKeys.with = 1; allowedKeys.give = 1; allowedKeys.get = 1; }
       if (o.type === "venture") allowedKeys.with = 1;
       if (o.type === "act") allowedKeys.act = 1;
+      if (o.type === "job") allowedKeys.job = 1;
       Object.keys(o).forEach(function (key) { if (!own(allowedKeys, key)) bad(tag + "unknown field"); });
       if (o.type === "slot") {
         var sl = slotStep(c, c.sl + opening);
@@ -820,6 +842,16 @@ var DolSim = (function () {
         if (seen["a:" + o.act]) return bad(tag + ac.name + " only once a year"); seen["a:" + o.act] = 1;
         var aw = actWhy(state, c, ac); if (aw) return bad(tag + ac.name + ": " + aw);
         cost += actCost(c, ac);
+      } else if (o.type === "job") {
+        var j = jobById(o.job);
+        if (!j || j.colony !== colonyId) return bad(tag + "unknown job");
+        if (seen["j:" + j.person]) return bad(tag + "each Council member can do one job a year"); seen["j:" + j.person] = 1;
+        var jw = jobWhy(state, c, j, own(orders, "pol") && orders.pol ? orders.pol.boycott : undefined); if (jw) return bad(tag + jw);
+        if (j.kind === "petition") { if (seen.p) return bad(tag + "only one petition a year"); seen.p = 1; }
+        if (j.kind === "muster") { if (seen.m) return bad(tag + "only one muster a year"); seen.m = 1; }
+        if (j.kind === "aid") { aidN++; if (aidN > R.AID_MAX_PER_YEAR) return bad(tag + "too many aid orders"); }
+        if (j.kind === "act") { if (seen["a:" + j.act]) return bad(tag + R.ACTS[ACT_IDX[j.act]].name + " only once a year"); seen["a:" + j.act] = 1; }
+        cost += jobCost(c, j);
       } else if (o.type === "mission") {
         if (seen.ms) return bad(tag + "only one Mission step a year"); seen.ms = 1;
         if (c.ms >= R.MISSION_STEPS) return bad(tag + "Mission steps all done");
@@ -1132,23 +1164,27 @@ var DolSim = (function () {
       REP[ci].orders += rcost; c.coin -= rcost; c.gw -= R.RECRUIT_GOODWILL; c.ldr++; addInfluence(c, R.LEADER_INFLUENCE);
       note(ev, ci, "A new leader rises (now " + c.ldr + ").");
     });
-    eachOrder("muster", function (ci) {
-      c = s.c[ci]; var mcost = orderCoin(c, R.MUSTER_COIN); if (c.coin < mcost) return;
+    function doMuster(ci, share) {
+      c = s.c[ci]; var mcost = r2(orderCoin(c, R.MUSTER_COIN) * share); if (c.coin < mcost) return;
       REP[ci].orders += mcost; c.coin -= mcost; c.def = Math.min(100, c.def + R.MUSTER_DEFENSE); c.sus += R.MUSTER_SUSPICION; c.fav = Math.max(0, c.fav - R.MUSTER_FAVOR); addService(c, R.MUSTER_SERVICE);
       note(ev, ci, "The militia musters and drills: Defense rises.");
-    });
-    eachOrder("petition", function (ci) {
-      c = s.c[ci]; c.sus = Math.max(0, c.sus + R.PETITION_SUSPICION); if (!westPushed(c)) c.fav += R.PETITION_FAVOR;      // no Favor while you settle past the King's Line
+    }
+    function doPetition(ci, extra) {
+      c = s.c[ci]; c.sus = Math.max(0, c.sus + R.PETITION_SUSPICION + extra); if (!westPushed(c)) c.fav += R.PETITION_FAVOR;      // no Favor while you settle past the King's Line
       T[ci].pet++;
       note(ev, ci, "A petition goes to the Crown: Suspicion falls.");
-    });
+    }
+    eachOrder("muster", function (ci) { doMuster(ci, 1); });
+    eachOrder("petition", function (ci) { doPetition(ci, 0); });
     eachOrder("mission", function (ci) {
       c = s.c[ci]; var scost = orderCoin(c, R.MISSION_COIN); if (c.coin < scost || c.ms >= R.MISSION_STEPS) return;
       REP[ci].orders += scost; c.coin -= scost; c.ms++;
       note(ev, ci, "Mission step " + c.ms + " of " + R.MISSION_STEPS + ": " + R.COLONIES[ci].missions[c.mi].text + ".");
     });
 
-    eachOrder("act", function (ci, o) {
+    eachOrder("act", function (ci, o) { doAct(ci, o, 1, 1); });
+    // susShare and patShare: a Council member's way of doing it (Mason draws less notice, Henry stirs more people).
+    function doAct(ci, o, susShare, patShare) {
       c = s.c[ci]; var a = R.ACTS[ACT_IDX[o.act]], ai = ACT_IDX[o.act], cost = actCost(c, a), fx = a.now || {}, lab0 = labour(c);
       var skip = actWhy(s, c, a) || (c.coin < cost - 1e-9 ? "you could not afford it by then" : "");
       if (skip) { note(ev, ci, a.name + " did not go ahead: " + skip + "."); return; }
@@ -1160,9 +1196,9 @@ var DolSim = (function () {
       if (a.id === "resolves") { fade = Math.pow(R.RESOLVE_FADE, c.rv || 0); c.rv = (c.rv || 0) + 1; }      // resolves land softer each time they are passed
       if (a.gain) { var gn = orderCoin(c, a.gain); c.coin += gn; REP[ci].acts += gn; }
       if (a.kind === "standing") c.sa[ai] = 1;
-      if (fx.pat) c.pat = clamp(c.pat + fx.pat * fade, 0, 100);
+      if (fx.pat) c.pat = clamp(c.pat + fx.pat * fade * patShare, 0, 100);
       if (fx.con) c.con = clamp(c.con + fx.con, 0, 100);
-      if (fx.sus) c.sus = clamp(c.sus + fx.sus, 0, 100);
+      if (fx.sus) c.sus = clamp(c.sus + fx.sus * susShare, 0, 100);
       if (fx.fav) c.fav = clamp(c.fav + fx.fav, 0, 100);
       if (fx.gw) c.gw += fx.gw;
       if (fx.fp) c.fp = clamp(c.fp + fx.fp, 0, 100);
@@ -1179,6 +1215,32 @@ var DolSim = (function () {
         if (!c.ev[a.ev[0]]) { c.ea[a.ev[0]] = 0; c.ec[a.ev[0]] = R.EVENT_COOLDOWN + 1; }
         note(ev, ci, a.name + ": " + R.EVENTS[a.ev[0]].name + (c.ev[a.ev[0]] ? " eases to stage " + c.ev[a.ev[0]] + "." : " is over."));
       } else note(ev, ci, a.name + (a.kind === "standing" ? ": now in place." : ": done.") + (a.id === "resolves" && fade < 0.99 ? " (the crowds have heard it before: " + Math.round(fade * 100) + "% strength)" : ""));
+    }
+    eachOrder("job", function (ci, o) {
+      var j = jobById(o.job); if (!j || j.colony !== R.COLONIES[ci].id) return;
+      if (j.kind === "petition") return doPetition(ci, j.sus);
+      if (j.kind === "muster") return doMuster(ci, j.coinShare);
+      if (j.kind === "act") return doAct(ci, { act: j.act }, j.susShare === undefined ? 1 : j.susShare, j.patShare || 1);
+      c = s.c[ci];
+      if (j.kind === "aid") {
+        if (c.coin < j.amount) return;
+        REP[ci].orders += j.amount; c.coin -= j.amount; c.au += j.amount; T[ci].aid += j.amount; addService(c, j.amount * R.AID_SERVICE * j.svcShare / labour(c)); addInfluence(c, j.amount * R.AID_INFLUENCE / labour(c)); c.gw += 0.5;
+        note(ev, ci, "Sent " + j.amount + " Coin to the common cause.");
+        return;
+      }
+      if (j.boycott && jobWhy(s, c, j)) return;
+      var fx = j.fx, lab = labour(c);
+      if (fx.gain) { var got = orderCoin(c, fx.gain); c.coin += got; REP[ci].acts += got; }
+      if (fx.food) { c.g[PROV] += fx.food * lab; REP[ci].traded[PROV] += fx.food * lab; }
+      if (fx.pat) c.pat = clamp(c.pat + fx.pat, 0, 100);
+      if (fx.con) c.con = clamp(c.con + fx.con, 0, 100);
+      if (fx.sus) c.sus = clamp(c.sus + fx.sus, 0, 100);
+      if (fx.fp) c.fp = clamp(c.fp + fx.fp, 0, 100);
+      if (fx.gw) c.gw += fx.gw;
+      if (fx.un) s.un = clamp(s.un + fx.un, 0, 100);
+      if (fx.inf) addInfluence(c, fx.inf);
+      if (fx.svc) addService(c, fx.svc);
+      note(ev, ci, "A Council member's work is done.");
     });
 
     // d. the economy, colony by colony

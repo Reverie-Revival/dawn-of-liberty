@@ -774,7 +774,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     const who = P.invitable()[0];
     const inv = DolActions.list({ level: "person", person: who });
     check(who && inv.length === 1 && inv[0].kind === "invite" && inv[0].order.person === who, "person-level list should offer the invitation");
-    check(DolActions.list({ level: "person", person: "peyton-randolph" }).length === 0, "someone already on the Council cannot be invited");
+    check(DolActions.list({ level: "person", person: "peyton-randolph" }).every((e) => e.kind === "job"), "someone already on the Council cannot be invited");
     const fish = DolActions.list({ level: "town", town: "norfolk" }).filter((e) => e.id === "build:norfolk:fisheries")[0];
     check(fish && fish.cost.goods.timber >= 1 && fish.cost.coin > 0 && fish.upkeep.coin > 0 && fish.pros.some((x) => x.indexOf("Food") >= 0), "the fishery entry should say what it makes, costs and runs on");
     // after the money is spent the entry says why not

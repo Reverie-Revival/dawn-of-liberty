@@ -357,6 +357,44 @@ var DolActions = (function () {
       { type: "recruit", person: personId }, { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.invite);
   }
 
+  // Council jobs (chunk P). The numbers come from DolRules.JOBS; only the words are written here. {gain} and {food} are sized for your colony.
+  var JOB_TEXT = {
+    "draft-petition": ["Draft the petition", "Petition the King, written by a lawyer he knows.", "Crown Suspicion falls 6 (a plain petition: 4).", "Counts as this year's petition.", { britain: 1 }, "courtier"],
+    "drill": ["Drill the militia", "Muster under an old colonel.", "Defense rises as in a muster, at half the Coin.", "Counts as this year's muster: Crown Favor falls.", { frontier: 1, coin: -1, britain: -1 }, "patriot frontiersman"],
+    "scout": ["Scout the frontier", "Ride the back country and report what is there.", "Frontier Peace +6, no Coin.", "Nothing else gets done with that slot.", { frontier: 1 }, "frontiersman"],
+    "mason-resolves": ["Write the resolves", "Pass resolves against the Acts, in careful words.", "As Pass resolves, with half the Crown Suspicion.", "Counts as this year's resolves.", { unity: 1, coin: -1, britain: -1 }, "patriot"],
+    "speak": ["Speak for resolves", "Pass resolves with a speech nobody forgets.", "As Pass resolves, with half as much again Patriot feeling.", "Counts as this year's resolves.", { unity: 1, coin: -1, britain: -1 }, "patriot"],
+    "rally": ["Rally the boycott", "Stir the crowds to keep the boycott.", "Patriot feeling +2 and Service +1.", "Only in a boycott year you have joined.", { unity: 1 }, "patriot"],
+    "raise-aid": ["Raise aid", "Send 10 Coin to the common cause, with a letter that moves people.", "Earns half as much again Service as plain aid, plus Unity's thanks in Influence.", "The 10 Coin is gone for good.", { coin: -1 }, "statesman patriot"],
+    "write": ["Write to the colonies", "Letters to friends in the other colonies.", "Goodwill +1 and Unity +0.5, no Coin.", "A small gain.", { unity: 1 }, "statesman"],
+    "pamphlet": ["Write a pamphlet", "Put the colony's case into print.", "Patriot feeling +2 and a little Influence.", "Crown Suspicion +1.", { britain: -1 }, "patriot statesman"],
+    "cargo": ["Carry a cargo", "A quick voyage to the West Indies and back.", "About +{gain} Coin.", "Crown Suspicion +1.", { coin: 1, britain: -1 }, "merchant"],
+    "haul": ["Haul to market", "Wagons carry the farms' goods to town.", "About +{gain} Coin and Contentment +1.", "A small gain.", { coin: 1, mood: 1 }, "merchant grower"],
+    "flour": ["Buy in flour", "Trade for flour while it is plentiful.", "About +{food} Food.", "Nothing else gets done with that slot.", { goods: 1 }, "grower"],
+    "news": ["Share the news", "A warm room and honest news at the tavern.", "Contentment +2.5.", "Nothing else gets done with that slot.", { mood: 1 }, "grower"],
+    "handbill": ["Print a handbill", "Set the news in type and pin it up.", "Patriot feeling +1.5 and a little Influence.", "A small gain.", {}, "patriot"],
+    "chain-land": ["Measure the land", "Mark out fields in the back country.", "Frontier Peace +4 and about +{gain} Coin.", "A small gain.", { frontier: 1, coin: 1 }, "frontiersman"]
+  };
+  function jobName(id) { return JOB_TEXT[id] ? JOB_TEXT[id][0] : id; }
+  function jobEntry(o) {
+    var t = JOB_TEXT[o.job], j = rules().JOBS.filter(function (x) { return x.id === o.job; })[0], fx = j.fx || {}, lab = labourNow();
+    var fillJ = function (x) { return x.replace("{gain}", num((fx.gain || 0) * lab)).replace("{food}", num((fx.food || 0) * lab)); };
+    return withLegal({ id: "job:" + o.job, level: "person", kind: "job", label: t[0], what: t[1], cost: { coin: o.cost, goods: {}, total: o.cost }, upkeep: { coin: 0, goods: {} },
+      pros: [fillJ(t[2])], cons: [t[3], "Uses one order slot. One job a year for each member."], touches: copy(t[4]), order: { type: "job", job: o.job, person: o.person } });
+  }
+  function jobEntries(personId) {
+    if (DolPlay.council().indexOf(personId) < 0) return [];
+    return DolPlay.legal().jobs.filter(function (o) { return o.person === personId; }).map(function (o) {
+      var e = jobEntry(o);
+      if (!o.legal) { e.legal = false; e.why = "Not now: " + o.why + "."; }
+      e = decorate(e, null);
+      var j = rules().JOBS.filter(function (x) { return x.id === o.job; })[0];
+      e.goodFor = JOB_TEXT[o.job][5].split(" ");
+      if (j.fx && j.fx.gain) e.payback = "Pays at once: about +" + num(j.fx.gain * labourNow()) + " Coin.";
+      return e;
+    });
+  }
+
   function labourNow() { var m = DolPlay.meters(), R = rules(); return Math.min(R.LABOUR_MAX, Math.max(R.LABOUR_MIN, Math.sqrt(m.people / 1000) / 10)); }   // same formula as the engine's labour(c); people = engine units x 1000
   function actEntries(L) {
     var R = rules(), lab = labourNow(), out = [];
@@ -497,7 +535,10 @@ var DolActions = (function () {
     if (DolPlay.isOver()) return [];
     if (level === "colony") return colonyEntries();
     if (level === "town") return opts.town ? townEntries(opts.town) : [];
-    if (level === "person") return opts.person && DolPlay.invitable().indexOf(opts.person) >= 0 ? [decorate(inviteEntry(opts.person), null)] : [];
+    if (level === "person") {
+      if (!opts.person) return [];
+      return DolPlay.invitable().indexOf(opts.person) >= 0 ? [decorate(inviteEntry(opts.person), null)] : jobEntries(opts.person);
+    }
     return [];
   }
 
@@ -566,5 +607,5 @@ var DolActions = (function () {
   // How many entries there are of each kind: handy for a test and for a quick look.
   function reasonsTable() { return { laws: LAWS, sectors: SECTOR_TEXT, other: OTHER, touches: TOUCHES }; }
 
-  return { list: list, preview: preview, reasons: reasonsTable, events: events, plans: PLANS, meterRows: METER_ROWS, favorCard: favorCard, committeeTally: committeeTally };
+  return { list: list, preview: preview, reasons: reasonsTable, events: events, jobName: jobName, plans: PLANS, meterRows: METER_ROWS, favorCard: favorCard, committeeTally: committeeTally };
 })();

@@ -617,8 +617,25 @@ function planOrdersFor(plan, state, id) {
   };
   // a person who does exactly what the market strip says
   const followHints = () => S.marketReport(state, IDS.indexOf(id)).forEach((m) => { pol["hold_" + m.good] = /^keep/.test(m.hint) ? "keep" : /^hold/.test(m.hint) ? "hold" : "sell"; });
+  const tryJob = (id) => { const j = R.JOBS.filter((x) => x.id === id)[0]; if (j && L.jobs.some((x) => x.job === id && x.legal)) add({ type: "job", job: id }); };
+  if (plan === "job:rally" || plan.indexOf("+job:rally") >= 0 || plan === "builder+boycott") { if (boy) pol.boycott = "join"; }
+  if (plan.indexOf("job:scout") >= 0 || plan.indexOf("job:chain-land") >= 0 || plan === "builder+west") pol.west = "push";
+  // the plain orders some jobs improve on, for comparison
+  if (plan === "builder+petition" || plan === "builder+muster" || plan === "builder+aid10" || plan === "builder+resolves") {
+    if (plan === "builder+petition") add({ type: "petition" }); else if (plan === "builder+muster") add({ type: "muster" }); else if (plan === "builder+aid10") add({ type: "aid", to: "common", amount: 10 }); else add({ type: "act", act: "resolves" });
+    buildBest(state, id, list, pol, reserve);
+  }
+  if (plan === "petition only") add({ type: "petition" });
+  if (plan === "builder+boycott" || plan === "builder+west") buildBest(state, id, list, pol, reserve);
+  if (plan.indexOf("job:") >= 0) {      // "job:drill" alone, "builder+job:drill" with the builder
+    tryJob(plan.split("job:")[1]);
+    if (plan.indexOf("builder+") === 0) buildBest(state, id, list, pol, reserve);
+  }
   switch (plan) {
     case "do-nothing": break;
+    // the do-it-all player who also works the Council: the three starting members' best jobs take the slots first
+    case "everything+jobs": pol.land = "strict"; pol.west = "push"; pol.tol = "open"; 
+      ["draft-petition", "drill"].forEach(tryJob); stack(false); break;
     case "builder+hints": followHints(); buildBest(state, id, list, pol, reserve); break;
     case "everything": stack(false); break;
     case "everything+crown": stack(true); break;
@@ -749,8 +766,21 @@ function sevenPlans(seedCount) {
   if (out.merchant && out.builder && out.merchant.pts <= out.builder.pts) flags.push("merchant does not beat builder (" + out.merchant.pts.toFixed(1) + " against " + out.builder.pts.toFixed(1) + ")");
   print(flags.length ? "PLAN FLAGS:\n  " + flags.join("\n  ") : "PLAN FLAGS: none");
 }
+// COUNCIL JOBS (chunk P): Virginia only (the one colony with people). Each job alone and on top of the builder, against the same player without it.
+// The robot is not made to invite anyone first, so invited members' jobs look a little better here than in play.
+//   jsc tools/tests/sim.js -- "$PWD" jobs [seeds]
+function jobsTable(n) {
+  const run = (plan) => { let p = 0, rk = 0, w = 0; for (let sd = 1; sd <= n; sd++) { const r = playPlan(sd, "virginia", plan); p += r.total; rk += r.rank; w += r.rank === 1 ? 1 : 0; } return { p: p / n, rk: rk / n, w: 100 * w / n }; };
+  const line = (name, r, base) => print((name + "                              ").slice(0, 30) + r.p.toFixed(1) + "  rank " + r.rk.toFixed(1) + "  wins " + r.w.toFixed(0) + "%" + (base ? "  (" + (r.p - base.p >= 0 ? "+" : "") + (r.p - base.p).toFixed(1) + ")" : ""));
+  const none = run("do-nothing"), b = run("builder"), e = run("everything");
+  line("do-nothing", none); line("builder", b); line("everything", e); line("everything+jobs", run("everything+jobs"), e);
+  line("petition only", run("petition only"), none);
+  ["petition", "muster", "aid10", "resolves", "boycott", "west"].forEach((k) => line("builder+" + k, run("builder+" + k), b));
+  R.JOBS.forEach((j) => { line("job:" + j.id, run("job:" + j.id), none); line("builder+job:" + j.id, run("builder+job:" + j.id), b); });
+}
 const process_flags = { seats: arguments[4] === "seats" };
 if (MODE === "plans") { plans(COUNT > 12 ? 4 : COUNT); sevenPlans(COUNT > 12 ? 4 : Math.max(COUNT, 3)); }
+else if (MODE === "jobs") jobsTable(COUNT > 100 ? 40 : COUNT);
 else if (MODE === "plans7") sevenPlans(COUNT > 12 ? 4 : COUNT);
 else if (MODE === "measure") measure(COUNT); else quick();
 if (MODE === "seats") {   // debugging aid: seats <strategy> <games>: wins and average score by seat
