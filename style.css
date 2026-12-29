@@ -554,3 +554,20 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 .milenote { margin: 6px 0; padding: 5px 8px; border-radius: 6px; background: rgba(224,189,101,0.25); border-left: 4px solid #e0bd65; font-weight: 600; }
 .growthcard small, .fchain small { text-transform: none; letter-spacing: 0; font-variant: normal; }
 .growthcard small.glabel, .fchain small.glabel { text-transform: uppercase; letter-spacing: 0.05em; }
+
+.tslot.empty.locked { width: 104px; padding: 4px 6px; text-align: center; border-color: rgba(201,162,75,0.3); opacity: 0.75; }
+.tslot.empty.locked b { font-size: 13px; }
+.tslot.empty.locked small { text-transform: none; letter-spacing: 0; font-size: 11px; line-height: 1.2; white-space: normal; }
+.tslot.empty.locked.buy { border: 1.5px solid var(--gold); background: rgba(201,162,75,0.28); opacity: 1; }
+
+/* Fun Tester fixes (chunks I to K): a button on each step of the western chain, the one common-cause card, and folded reference lists. */
+#decide .fchain li .chainbtn { display: inline-block; margin: 3px 0; padding: 4px 12px; min-height: 32px; font-size: 13px; }
+#decide .fchain li .chainbtn.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; }
+#decide .fchain li .chainbtn.off { opacity: 0.55; }
+#decide .fchain li small { text-transform: none; letter-spacing: 0; font-variant: normal; }
+#decide .fchain li .owhy { display: block; font-size: 12px; color: #ff9a8a; }
+#decide .aidcard .aidpick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; font-size: 13px; }
+#decide .aidcard .aidpick button { min-width: 40px; padding: 4px 8px; }
+#decide .aidcard .aidpick button.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
+#decide summary { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gold); }
+#decide .favorcard details.fcost summary { color: #ffb4a0; font-size: 11px; }

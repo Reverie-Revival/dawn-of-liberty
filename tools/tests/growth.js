@@ -41,7 +41,7 @@ function part(g, id) { const p = g.parts.filter((x) => x.id === id)[0]; return p
 
 // 2. GROWER LEVERS have a price and a payoff: poor relief, market days, light taxes, open tolerance, the granary.
 {
-  const s = fresh("virginia", 6, 1765), vi = IDS.indexOf("virginia"); s.c[vi].coin = 200; s.c[vi].s[0] = 3;
+  const s = fresh("virginia", 6, 1765), vi = IDS.indexOf("virginia"); s.c[vi].coin = 200; s.c[vi].s[0] = 3; s.c[vi].sl = 2;      // four orders need four slots
   const base = S.growthReport(s, "virginia").total;
   const o = { pol: { tax: "low", tol: "open" }, list: [{ type: "act", act: "relief" }, { type: "act", act: "market" }, { type: "act", act: "inoculate" }, { type: "act", act: "granary" }] };
   check(S.validateOrders(s, "virginia", o).ok, "the Grower's levers are all legal together: " + S.validateOrders(s, "virginia", o).errors);

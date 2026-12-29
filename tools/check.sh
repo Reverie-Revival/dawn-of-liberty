@@ -12,6 +12,7 @@
 # 9. Tests trouble (events), acts and the Crown's veto (tools/tests/events.js).
 # 10. Tests Crown Favor, joint ventures, Committees and the common cause (tools/tests/crown.js).
 # 11. Tests the Growth line, town milestones, the western chain and the furs trade (tools/tests/growth.js).
+# 12. Tests order slots (tools/tests/slots.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -82,6 +83,11 @@ echo "11. Growth line, market days, town milestones, the western chain, Native t
 result=$("$JSC" tools/tests/growth.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "growth test failed"
+
+echo "12. Order slots: two to start, five at most, opened by growth and Coin (tools/tests/slots.js)"
+result=$("$JSC" tools/tests/slots.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "slots test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

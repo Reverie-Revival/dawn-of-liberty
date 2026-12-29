@@ -35,7 +35,7 @@ var DolActions = (function () {
       title: "Land sales",
       cheap:  { what: "Sell land cheaply to settlers.", pros: ["Settlers flock in.", "People are pleased."], cons: ["Almost no Coin from land."] },
       normal: { what: "Sell land at the usual price.", pros: ["Some steady Coin from land."], cons: ["No extra settlers."] },
-      strict: { what: "Sell land dear and only to those who can pay.", pros: ["More Coin from land sales."], cons: ["Fewer settlers come.", "Some people grumble."] }
+      strict: { what: "Sell land dear and only to those who can pay.", pros: ["More Coin from land sales."], cons: ["Fewer settlers come.", "Some people grumble.", "With Push west: no extra newcomers come from the frontier."] }
     },
     tol: {
       title: "Tolerance",
@@ -44,20 +44,20 @@ var DolActions = (function () {
     },
     stance: {
       title: "Your answer to Britain",
-      comply:   { what: "Obey Britain's Acts quietly.", pros: ["Britain trusts you more (Crown Favor rises).", "Crown Suspicion falls."], cons: ["Patriot feeling fades.", "You stay away from the Congress."] },
+      comply:   { what: "Obey Britain's Acts quietly.", pros: ["Britain trusts you more (Crown Favor rises).", "Crown Suspicion falls."], cons: ["Patriot feeling fades.", "You stay away from the Congress.", "Does not calm Britain or raise Favor if you push west."] },
       petition: { what: "Protest politely and keep talking.", pros: ["Britain stays fairly calm.", "You can still go to the Congress."], cons: ["Neither side is fully pleased."] },
       defy:     { what: "Refuse Britain's Acts out loud.", pros: ["Patriot feeling grows.", "You go to the Congress."], cons: ["Crown Suspicion rises fast.", "Britain may send troops."] }
     },
     west: {
       title: "The western frontier",
       honour: { what: "Keep to the Line along the mountains.", pros: ["Britain stays calm.", "The frontier stays safer."], cons: ["No new land to sell."] },
-      push:   { what: "Settle west of the Line anyway.", pros: ["Coin from selling frontier land and more newcomers settle here."], cons: ["Crown Suspicion rises.", "Frontier raids wear down Defense and people."] }
+      push:   { what: "Settle west of the Line anyway.", pros: ["Coin from selling frontier land and more newcomers settle here."], cons: ["Crown Favor cannot rise while you do this.", "Obeying Britain no longer lowers Crown Suspicion.", "With strict land sales, no extra newcomers come.", "Crown Suspicion rises.", "Frontier raids wear down Defense and people."] }
     },
     trade: {
       title: "Trade rules",
       legal:         { what: "Ship your goods only the legal way.", pros: ["Britain stays happy.", "No goods are seized."], cons: ["Britain takes its full share of {cash}, Timber and Furs."] },
       smuggleLittle: { what: "Slip a little cargo past the customs men.", pros: ["Goods that slip through pay no duty and sell for a better price."], cons: ["Customs seize a share, and more when Britain already suspects you.", "Crown Suspicion rises."] },
-      smuggleLot:    { what: "Smuggle as much as you can.", pros: ["More goods slip through, at a better price and with no duty."], cons: ["Customs seize a share of the larger load, more when Britain suspects you.", "Crown Suspicion rises quickly."] }
+      smuggleLot:    { what: "Smuggle as much as you can.", pros: ["More goods slip through, at a better price and with no duty."], cons: ["Usually loses points over the game.", "Customs seize a share of the larger load, more when Britain suspects you.", "Crown Suspicion rises quickly."] }
     },
     boycott: {
       title: "The boycott",
@@ -65,6 +65,11 @@ var DolActions = (function () {
       join: { what: "Stop buying British goods with the other colonies.", pros: ["You earn Service and Goodwill.", "It only works if enough colonies join."], cons: ["You lose trade income.", "Crown Suspicion rises."] }
     }
   };
+
+  // The words on the law buttons (the same as the desk's), so a card never says "comply" where the button says "Obey".
+  var OPTION_WORDS = { low: "Low", normal: "Normal", high: "High", cheap: "Cheap", strict: "Strict", open: "Open to other faiths", main: "Main faith only",
+    comply: "Obey", petition: "Ask politely", defy: "Defy", honour: "Keep to the Proclamation Line", push: "Push west", legal: "Follow the rules",
+    smuggleLittle: "Smuggle a little", smuggleLot: "Smuggle a lot", sell: "Sell", keep: "Keep", hold: "Hold", no: "Stay out", join: "Join" };
 
   // SELL OR HOLD (chunk I): one law per good, with the same three choices. Written once and filled in for each good.
   var HOLD_GOODS = [["provisions", "Food", "Food"], ["cash", "{cash}", "{cash}"], ["timber", "Timber", "Timber"], ["furs", "Furs", "Furs"], ["rum", "Rum", "Rum"], ["imports", "Imported Goods", "Imported Goods"]];
@@ -91,9 +96,9 @@ var DolActions = (function () {
   };
 
   var OTHER = {
-    aidCommon:   { what: "Send Coin to the common cause of all the colonies.", pros: ["Earns about {svc10} Service for every 10 Coin, plus Unity, a little Influence and Goodwill.", "Up to 20 Coin an order, it earns more points than the Wealth it costs."], cons: ["The Coin is gone for good: it lowers your Wealth and earns no Coin back.", "At a few hundred Coin it would stop paying: it is for moderate amounts."] },
+    aidCommon:   { what: "Send Coin to the common cause of all the colonies.", pros: ["Earns about {svc10} Service for every 10 Coin, plus Unity, a little Influence and Goodwill."], cons: ["The Coin is gone for good: it lowers your Wealth and earns no Coin back.", "It may cost more points in Wealth than it earns: give it for the cause."] },
     aidSympathy: { what: "Send Coin to a colony whose charter Britain took away.", pros: ["Helps a colony in trouble.", "Earns more Service than common aid (about 1 for every 10 Coin) and Goodwill."], cons: ["The Coin leaves your Treasury.", "It uses one of your orders."] },
-    muster:      { what: "Call out the militia to drill.", pros: ["Defense rises.", "Earns Service."], cons: ["Costs Coin.", "Crown Suspicion rises a little."] },
+    muster:      { what: "Call out the militia to drill.", pros: ["Defense rises.", "Earns Service."], cons: ["Crown Favor falls: the Crown dislikes armed colonists.", "Costs Coin.", "Crown Suspicion rises a little."] },
     petition:    { what: "Send a respectful petition to the Crown.", pros: ["Crown Suspicion falls.", "Free: no Coin."], cons: ["It uses one of your orders.", "Britain may still not listen."] },
     mission:     { what: "Take a step toward your secret Mission.", pros: ["Each step is worth half a Mission point, and finishing all four steps while your goal is met is worth 8 more."], cons: ["Costs Coin.", "The steps alone do not meet your goal: the goal line shows that part."] },
     invite:      { what: "Invite this person to your Council.", pros: ["A new leader raises your Influence.", "They can advise you."], cons: ["Costs Coin and 1 Goodwill.", "Only one leader can join each year."] },
@@ -103,7 +108,7 @@ var DolActions = (function () {
 
   // THE EXTRA ACTS (chunk D) and the responses to trouble (chunk C). {gain} and {yearly} are filled from the rules table.
   var ACT_TEXT = {
-    paper:     { what: "Print paper money to pay what the colony owes.", pros: ["About {gain} Coin right now."], cons: ["Prices rise for a few years.", "After 1764 the Currency Act says London must agree."], touches: { coin: 1, mood: -1, britain: -1 } },
+    paper:     { what: "Print paper money to pay what the colony owes.", pros: ["About {gain} Coin right now."], cons: ["Prices rise for a few years, and Coin in your chest counts for less in your Wealth while they are high.", "After 1764 the Currency Act says London must agree."], touches: { coin: 1, mood: -1, britain: -1 } },
     loan:      { what: "Lend Coin to farmers and take a fair interest.", pros: ["About {yearly} Coin of interest every year.", "Farms grow a little more Food."], cons: ["Costs Coin to open.", "In a hard year the loans go unpaid and nothing comes in."], touches: { coin: 1, goods: 1, britain: -1 } },
     relief:    { what: "Give bread and firewood to families in need.", pros: ["Happier people, and fewer leave.", "People grow a little faster."], cons: ["Costs about {yearly} Coin every year."], touches: { mood: 1, people: 1, coin: -1 } },
     inoculate: { what: "Allow doctors to protect people against smallpox.", pros: ["Smallpox would hurt much less, now and later.", "People grow a little faster."], cons: ["Some people are afraid: Contentment dips this year.", "Costs Coin."], touches: { people: 1, mood: -1, coin: -1 } },
@@ -227,8 +232,13 @@ var DolActions = (function () {
   function costChips(e) {
     var chips = [], c = e.cost || {};
     if (c.total > 0 || c.coin > 0) chips.push({ icon: "coin", text: price(c.total > 0 ? c.total : c.coin) + " Coin" });
-    var stock = stockNow();
-    Object.keys(c.goods || {}).forEach(function (k) { if (c.goods[k] > 0) chips.push({ icon: iconOfGood(k), text: num(c.goods[k]) + " " + goodNameOf(k) + (stock[k] !== undefined && stock[k] < c.goods[k] - 0.05 ? " (bought if short)" : "") }); });
+    var stock = stockNow(), short = false;
+    Object.keys(c.goods || {}).forEach(function (k) { if (c.goods[k] > 0) { var lack = stock[k] !== undefined && stock[k] < c.goods[k] - 0.05; if (lack) short = true; chips.push({ icon: iconOfGood(k), text: num(c.goods[k]) + " " + goodNameOf(k) }); } });
+    // The goods are listed on their own, so the Coin chip is the Coin part only; a short good is priced once, in the "in all" figure (never counted twice).
+    if (c.coin > 0 && c.total > c.coin + 0.5) {
+      if (chips.length && chips[0].icon === "coin") chips[0].text = price(c.coin) + " Coin";
+      if (short) chips.push({ icon: "coin", text: price(c.total) + " Coin in all, buying what you lack" });
+    }
     if (c.goodwill) chips.push({ icon: "unity", text: num(c.goodwill) + " Goodwill" });
     if (c.favor) chips.push({ icon: "", text: num(c.favor) + " Crown Favor" });
     if (!chips.length) chips.push({ icon: "", text: "Free" });
@@ -287,6 +297,9 @@ var DolActions = (function () {
     if (words.length) return "Not for Coin: " + join(words) + ".";
     return "Not for Coin: it earns about " + num(yearly) + " Coin a year after upkeep.";
   }
+  // SLOW CARDS (Fun Tester, chunks I to K): their good side arrives over years, so "next year's points" would teach a player to skip them.
+  var SLOW = { relief: "Pays off over the years.", market: "Pays off over the years.", envoys: "Pays off over the years.", survey: "Pays off over the years.", treaty: "Pays off over the years.",
+    "trade:smuggleLot": "Usually loses points over the game." };
   // Fill every slot on an entry. Buildings use their sector's real yield; everything else is built from the written pros and cons.
   function decorate(e, y) {
     var key = slotKey(e), sl = y ? slotsFor(e, y) : null;
@@ -310,6 +323,7 @@ var DolActions = (function () {
     if (!e.gets.length) e.gets = ["A step along your own road."];
     if (!e.worse.length) e.worse = ["Nothing is lost, but it uses an order."];
     e.goodFor = (GOOD_FOR[key] || ["statesman"]).slice();
+    if (SLOW[key]) { e.slow = SLOW[key]; e.payback = SLOW[key] + (e.payback && e.payback.indexOf("Not for Coin") === 0 ? " " + e.payback : ""); }
     if (e.kind === "mission") e.goodFor = missionPlan();
     return e;
   }
@@ -323,7 +337,7 @@ var DolActions = (function () {
       var cur = L.policies[key].current;
       L.policies[key].options.forEach(function (opt) {
         var t = LAWS[key][opt];
-        out.push({ id: "law:" + key + ":" + opt, level: "colony", kind: "law", label: fill(LAWS[key].title) + ": " + opt.replace("smuggleLittle", "smuggle a little").replace("smuggleLot", "smuggle a lot"),
+        out.push({ id: "law:" + key + ":" + opt, level: "colony", kind: "law", label: fill(LAWS[key].title) + ": " + (OPTION_WORDS[opt] || opt),
           what: fill(t.what), cost: { coin: 0, goods: {}, total: 0 }, upkeep: { coin: 0, goods: {} }, pros: fillAll(t.pros), cons: fillAll(t.cons),
           policy: { key: key, value: opt }, current: opt === cur, legal: true, why: "", touches: copy(TOUCHES[key + ":" + opt] || {}) });
       });
@@ -518,13 +532,14 @@ var DolActions = (function () {
     if (Math.abs(d.favor) >= CHANGE_SHOWN) line("Crown Favor: " + (d.favor > 0 ? "+" : "") + num(d.favor), d.favor > 0);
     METER_ROWS.forEach(function (m) { if (Math.abs(d[m.key]) >= CHANGE_SHOWN) line(m.label + ": " + (d[m.key] > 0 ? "+" : "") + num(d[m.key]), d[m.key] > 0); });
     if (entry.yieldNow && Math.abs(entry.yieldNow.perYear) >= CHANGE_SHOWN) line("Each year after, about " + (entry.yieldNow.perYear > 0 ? "+" : "") + num(entry.yieldNow.perYear) + " Coin", entry.yieldNow.perYear > 0);
-    if (Math.abs(d.points) >= 0.05) line("Points: " + (d.points > 0 ? "+" : "") + num(d.points), d.points > 0);
-    if (d.rank !== 0) line("Your place in the table: " + ordinal(without.rank.end) + " to " + ordinal(withIt.rank.end), d.rank > 0);
+    if (entry.slow) line(entry.slow.replace(/\.$/, ""), entry.slow.indexOf("Pays") === 0);
+    else if (Math.abs(d.points) >= 0.05) line("Points: " + (d.points > 0 ? "+" : "") + num(d.points), d.points > 0);
+    if (d.rank !== 0 && !entry.slow) line("Your place in the table: " + ordinal(without.rank.end) + " to " + ordinal(withIt.rank.end), d.rank > 0);
     without.towns.forEach(function (t, i) {
       var w = withIt.towns[i];
       if (w.end !== t.end || w.mood.end !== t.mood.end) d.towns.push({ id: t.id, people: w.end - t.end, moodWithout: t.mood.end, moodWith: w.mood.end });
     });
-    return { ok: true, without: without, with: withIt, diff: d, lines: lines };
+    return { ok: true, without: without, with: withIt, diff: d, lines: lines, slow: entry.slow || "" };
   }
 
   // THE CROWN FAVOR CARD (chunk J): where Favor stands, what each step of it pays (real numbers from the rules), what it costs you, and the next step.
@@ -539,11 +554,12 @@ var DolActions = (function () {
       if (t.id === "cash" && !t.applies) text += ": not in your colony";
       return { at: t.at, on: t.on, gap: t.gap, text: text, applies: t.applies };
     });
-    var costs = ["Each Favor point cools Patriot feeling by " + num(R.PATRIOT_FAVOR) + " a year and Contentment by " + num(R.CONTENT_FAVOR) + ".",
-      "Obeying Britain keeps you out of the Congress.", "A boycott you skip that works costs you Goodwill."];
+    var per = Math.round(1 / R.LEGACY.favorAlways);      // whole steps of Favor, because one point's worth is too small to read
+    var costs = ["Every " + per + " Favor cools Patriot feeling by " + num(per * R.PATRIOT_FAVOR) + " a year and Contentment by " + num(per * R.CONTENT_FAVOR) + ".",
+      "Obeying Britain keeps you out of the Congress.", "A boycott you skip that works costs you Goodwill.", "Each muster costs " + R.MUSTER_FAVOR + " Favor, and while you push west Favor cannot rise."];
     return { favor: f.favor, rows: rows, next: f.next ? "Next: Favor " + f.next.at + " (" + num(f.next.gap) + " more). " + fill(f.next.text) + "." : "You have every step. Keep your standing.", costs: costs,
       how: "Favor rises when you obey (+" + num(R.STANCE_FAVOR[0]) + " a year), petition (+" + num(R.PETITION_FAVOR) + " each) and pay your duties, and fades by " + Math.round((1 - R.FAVOR_KEEP) * 100) + "% a year.",
-      score: "Favor counts " + num(R.LEGACY.favorAlways) + " point each in your score, in every ending." };
+      score: "Every " + per + " Favor is worth 1 point in your score, in every ending." };
   }
   function committeeTally() { var L = DolPlay.legal(); return L.committees || null; }
 

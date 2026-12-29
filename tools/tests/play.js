@@ -94,10 +94,10 @@ MAP_IDS.forEach((m) => { check(P.start(m, 5) === true && P.player() === m, "star
   const L = P.legal();
   let added = 0;
   L.invest.concat([L.muster, L.petition, L.recruit]).forEach((o) => { if (o.legal && P.addOrder(o).ok) added++; });
-  check(L.slots === null, "orders have no limit now: legal().slots should be null");
+  check(L.slots === 2, "a new colony has two order slots");
   check(added >= 1, "no legal order could be drafted at all");
   check(P.check().ok, "a draft built only from legal orders should check ok");
-  check(P.slotsUsed().normal === added, "slotsUsed disagrees with the draft");
+  check(P.slotsUsed().normal === P.draft().list.filter((o) => o.type !== "invest").length && P.draft().list.length === added, "slotsUsed disagrees with the draft");
   check(savedRecord().snap === snap, "game state changed while drafting");
 }
 
@@ -323,7 +323,7 @@ MAP_IDS.forEach((m) => { check(P.start(m, 5) === true && P.player() === m, "star
     const u = P.slotsUsed(), m = P.meters();
     S.legalOrders = real;
     check(calls === 0, "meters()/slotsUsed() must not call legalOrders (" + calls + " calls)");
-    check(u.slots === null && L.slots === null && u.missionSlot === L.missionSlot, "slotsUsed slots differ from legal() in " + y);
+    check(u.slots === L.slots, "slotsUsed slots differ from legal() in " + y);
     check(JSON.stringify(m.orders) === JSON.stringify(u) && m.coin === L.coin && m.goodwill === L.goodwill, "meters() differ from legal() in " + y);
     P.clearDraft(); P.done();
   }
@@ -448,13 +448,13 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     if (r.ok) P.removeOrder(P.draft().list.length - 1);
     check(JSON.stringify(P.draft()) === before, "the draft should be back as it was after trying " + x.sector);
   }));
-  // Fill every slot: nothing is legal any more, and the reason says why.
+  // Buildings need no order slot, so several go in and the next is still judged the same way by both.
   P.start("virginia", 5);
   P.addOrder({ type: "invest", sector: "farms", town: "norfolk" });
   P.addOrder({ type: "invest", sector: "lumber", town: "norfolk" });
   P.addOrder({ type: "invest", sector: "militia", town: "norfolk" });
   const left = P.townActions("richmond").filter((x) => x.sector === "mills")[0];
-  check(P.slotsUsed().slots === null && left.legal === P.addOrder(left.order).ok, "with no order limit, legal must match what addOrder says (" + left.why + ")");
+  check(P.slotsUsed().normal === 0 && left.legal === P.addOrder(left.order).ok, "buildings use no slot, and legal must match what addOrder says (" + left.why + ")");
 }
 
 // 17. townBuildings counts what was built, only when the engine really did it.
@@ -869,12 +869,12 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   // north: no plantations offered
   P.start("massachusetts", 5);
   check(P.townActions("boston").every((x) => x.sector !== "plantations"), "plantations are only offered in the South");
-  // a no-limit draft works: many orders, slotsUsed counts them, slots is null
+  // one-off orders use slots; buildings do not
   P.start("virginia", 5);
   const u0 = P.slotsUsed();
-  check(u0.slots === null && u0.missionSlot === 1 && u0.normal === 0, "slotsUsed shape wrong: " + JSON.stringify(u0));
+  check(u0.slots === 2 && u0.normal === 0 && u0.locked.length === 3, "slotsUsed shape wrong: " + JSON.stringify(u0));
   P.addOrder({ type: "petition" }); P.addOrder({ type: "invest", sector: "farms", town: "norfolk" }); P.addOrder({ type: "invest", sector: "farms", town: "richmond" });
-  check(P.slotsUsed().normal >= 2 && P.meters().orders.slots === null, "meters().orders should show no limit");
+  check(P.slotsUsed().normal === 1 && P.meters().orders.slots === 2, "buildings should use no slot");
 }
 
 // 21. Town needs are re-checked for the whole draft; removing a prerequisite takes its dependents with it.
@@ -964,10 +964,10 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   const mdv = vents.filter((e) => e.order.with === "maryland")[0];
   if (mdv.legal) { const r = P.addOrder(mdv.order); check(r.ok, "the legal Maryland venture should go into the draft: " + r.errors); const mdv2 = DolActions.list({ level: "colony" }).filter((e) => e.id === "venture:maryland")[0]; check(!mdv2.legal && /Not now/.test(mdv2.why), "a venture already in the draft greys its card"); P.clearDraft(); }
   const grant = col.filter((e) => e.id === "act:grant")[0], com = col.filter((e) => e.id === "act:committee")[0];
-  check(grant && grant.cost.goodwill === 3 && grant.cost.favor === 8 && !grant.legal && /Crown Favor 30/.test(grant.why), "the grant card says what it costs and what it needs (" + (grant && grant.why) + ")");
+  check(grant && grant.cost.goodwill === 3 && grant.cost.favor === 8 && !grant.legal && /Crown Favor 20/.test(grant.why), "the grant card says what it costs and what it needs (" + (grant && grant.why) + ")");
   check(com && !com.legal && /Opens in 1772/.test(com.why) && /colonies have one so far/.test(com.pros.join(" ")), "the Committee card opens in 1772 and shows the tally");
   const aid = col.filter((e) => e.id === "aid:common:10")[0];
-  check(/Service for every 10 Coin/.test(aid.pros.join(" ")) && aid.pros.join(" ").indexOf("{") < 0 && /more points than the Wealth/.test(aid.pros.join(" ")), "the common-cause card says what it earns, in numbers");
+  check(/Service for every 10 Coin/.test(aid.pros.join(" ")) && aid.pros.join(" ").indexOf("{") < 0, "the common-cause card says what it earns, in numbers");
   col.forEach((e) => check(!/\{[a-z0-9]+\}/.test(JSON.stringify(e)), "action " + e.id + " left a placeholder"));
   const tally = DolActions.committeeTally(); check(tally && tally.of === 13, "the Committee tally is available");
 }

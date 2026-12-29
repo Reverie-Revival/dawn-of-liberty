@@ -121,7 +121,7 @@ var DolAdvisorScript = (function () {
       say: "Now build something you can afford. In a harbour town like Norfolk, fishing boats add Food and a little Coin. Press a building's button to give the order, and read the Pros and Cons first." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
-      say: "See? Your order dropped into the Orders tray, and your Coin went down. You can add as many orders as you can pay for." },
+      say: "See? Your order dropped into the Orders tray, and your Coin went down. Build as much as you can pay for; other orders need a slot, and a bigger colony can pay to open more slots." },
 
     { id: "grow", year: 1763, target: { tut: "coming-soon" }, wait: "next", skipIf: noComingSoon,
       say: "Build the same thing again and it grows into something bigger. Some things unlock only after others: look at the pips under a button, or the Coming soon list, to see what to build next." },
@@ -143,8 +143,8 @@ var DolAdvisorScript = (function () {
     { id: "y64-news", year: 1764, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
       say: "1764, and Parliament wants money. This is the Sugar Act, a tax on goods our merchants bring in. Read the card, then close it." },
 
-    { id: "y64-mission", year: 1764, target: { tut: "mission-slot" }, wait: "next",
-      say: "See this special slot beside your orders? It is the Mission slot, for one bigger errand each year. Think of it as your one great project." },
+    { id: "y64-mission", year: 1764, target: { tut: "tray-slot" }, wait: "next",
+      say: "You have a secret Mission: one step a year, and each step uses one of your order slots. Think of it as your one great project." },
 
     { id: "y64-letters", year: 1764, target: { tut: "desk-letters" }, wait: "screen:open", match: { id: "letters" },
       showMe: { openScreen: "letters" },

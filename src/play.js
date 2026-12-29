@@ -268,7 +268,15 @@ var DolPlay = (function () {
       built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null };
     G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
     repairTowns();
+    fitDraft();
     return true;
+  }
+  // A save from before order slots may hold more one-off orders than there is room for: keep the ones that fit, in the order chosen.
+  function fitDraft() {
+    if (isOver() || sim().validateOrders(G.state, G.eid, engineOrders(G.draft)).errors.join(" ").indexOf("order slots left") < 0) return;
+    var keep = copy(G.draft); keep.list = [];
+    G.draft.list.forEach(function (o) { var t = copy(keep); t.list.push(o); if (sim().validateOrders(G.state, G.eid, engineOrders(t)).ok) keep = t; });
+    G.draft = keep;
   }
   function clearSave() {
     var st = store();
@@ -278,16 +286,23 @@ var DolPlay = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // DRAFTING THE YEAR (nothing happens until done())
   // ---------------------------------------------------------------------------------------------------------
-  function legal() { need(); return sim().legalOrders(G.state, G.eid); }
+  function legal() {
+    need(); var L = sim().legalOrders(G.state, G.eid);
+    L.deals.forEach(function (d) { if (d.text) d.text = plainGoods(d.text); if (d.answer && d.answer.text) d.answer.text = plainGoods(d.answer.text); });
+    return L;
+  }
   function draft() { need(); return copy(G.draft); }
   function check() { need(); return sim().validateOrders(G.state, G.eid, engineOrders(G.draft)); }
   // Reads the colony straight from the state: the engine's legalOrders builds every order list, far too much work
-  // for a number the panel asks for on every click.
+  // for a number the panel asks for on every click. normal = one-off orders chosen; slots = how many the year has room for (counting any being
+  // opened in this draft); locked = the slots still shut, each with its price and the people it needs.
   function slotsUsed() {
     need();
-    var normal = 0, mission = 0;
-    G.draft.list.forEach(function (o) { if (o.type === "mission") mission++; else normal++; });
-    return { normal: normal, slots: null, mission: mission, missionSlot: rules().MISSION_SLOT };   // slots: null = no limit on orders
+    var normal = 0, mission = 0, opening = 0;
+    G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; else if (o.type !== "invest") normal++; if (o.type === "mission") mission++; });
+    var info = sim().slotInfo(G.state, G.eid);
+    return { normal: normal, slots: info.open + opening, mission: mission, opening: opening, max: info.max,
+      locked: info.locked.slice(opening).map(function (x) { return { slot: x.slot, cost: x.cost, grown: x.grown, people: Math.round(x.need * PEOPLE_PER_UNIT) }; }) };
   }
   // Try a changed draft: keep it only if the engine accepts it.
   // Two judges must agree: the engine (Coin, goods, tiers, boycott) and the town needs (harbour, river, size), re-checked
@@ -399,7 +414,7 @@ var DolPlay = (function () {
       r.order = gone; r.removed = dropped;
       if (dropped.length) {
         var R = rules(), label = function (o) { var k = o.type === "invest" ? sectorIndex(o.sector) : -1; return k >= 0 ? R.SECTORS[k].name : o.type; };
-        r.note = "Also removed: " + dropped.map(label).join(", ") + " (it needed " + (gone.type === "invest" ? "the " + label(gone).toLowerCase() : "that order") + ")";
+        r.note = "Also removed: " + dropped.map(label).join(", ") + " (it needed " + (gone.type === "slot" ? "the extra order slot" : gone.type === "invest" ? "the " + label(gone).toLowerCase() : "that order") + ")";
       }
     }
     return r;
@@ -638,6 +653,14 @@ var DolPlay = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // RESOLVING A YEAR
   // ---------------------------------------------------------------------------------------------------------
+  // What changed about order slots this year: one opened, or the colony grew enough to open the next.
+  function slotNews(before) {
+    var now = sim().slotInfo(G.state, G.eid), out = [];
+    if (now.open > before.open) out.push("You opened a new order slot: " + now.open + " one-off orders a year from now on.");
+    var n = now.locked[0], was = n && before.locked.filter(function (x) { return x.slot === n.slot; })[0];
+    if (n && n.grown && !(was && was.grown)) out.push("Your colony has grown past " + Math.round(n.need * PEOPLE_PER_UNIT).toLocaleString("en-US") + " people: you can now open order slot " + n.slot + " for " + Math.round(n.cost) + " Coin.");
+    return out;
+  }
   function done() {
     need();
     if (isOver()) return { ok: false, errors: ["the game is over: time for the vote"] };
@@ -653,6 +676,7 @@ var DolPlay = (function () {
     var tagged = G.draft.list.filter(function (o) { return tagProblem(o) === ""; });
     var orders = {};
     ids.forEach(function (id) { orders[id] = id === G.eid ? mine : sim().computerOrders(S, id); });
+    var slotsBefore = sim().slotInfo(S, G.eid);
     var ptsBefore = standings().mine.total, goodsBefore = S.c[me].g.slice(), yieldBy = [], lvNow = levelsBefore.slice();
     tagged.forEach(function (o) {      // what each new building will make, worked out on today's numbers, before the year is played
       if (o.type !== "invest" || !o.town) return;
@@ -711,8 +735,8 @@ var DolPlay = (function () {
       goodLines.push(nm + " went from " + rd(a) + " to " + rd(b2) + " (" + why.join(", ") + (b2 < a && x.sold > 0.04 ? ": extra is sold for Coin each autumn" : "") + ").");
     });
     var ptsAfter = st.mine.total;
-    var result = { ok: true, year: played, gains: gains, goodLines: goodLines, points: { before: ptsBefore, after: ptsAfter }, gapUp: st.gapUp, buildingWorth: st.buildingWorth, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver(),
-      built: builtList, joined: joined, milestones: crossed };
+    var result = { ok: true, year: played, gains: gains, goodLines: goodLines, points: { before: ptsBefore, after: ptsAfter }, gapUp: st.gapUp, buildingWorth: st.buildingWorth, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).map(function (t) { return plainGoods(t); }), before: before, after: after, towns: towns, over: isOver(),
+      built: builtList, joined: joined, milestones: crossed, slotNews: slotNews(slotsBefore) };
     G.last = copy(result);      // kept in the save, so a reload can still show "What happened"
     persist();
     return result;
@@ -751,6 +775,10 @@ var DolPlay = (function () {
   function goodName(key, colonyEngineId) {
     if (key === "cash") return CASH_CROP_NAME[colonyEngineId || (G && G.eid)] || GOOD_NAMES.cash;
     return GOOD_NAMES[key] || key;
+  }
+  // The engine's own good names, swapped for the plain ones in any sentence it wrote, so the player sees one name for each good.
+  function plainGoods(text, colonyEngineId) {
+    return String(text).replace(/Timber and Naval Stores/g, "Timber").replace(/Rum and Molasses/g, "Rum").replace(/Provisions/g, "Food").replace(/Cash Crops/g, goodName("cash", colonyEngineId));
   }
   // The stock of each good, with what was made and used last year (zeros before the first year is played).
   function goods() {
@@ -936,6 +964,7 @@ var DolPlay = (function () {
     if (v.ok) return { ok: true, why: "" };
     var msg = (v.errors || []).join(" ");
     var c = G.state.c[sim().ids.indexOf(G.eid)];
+    if (msg.indexOf("order slots left") >= 0) return { ok: false, why: "No order slots left this year." };
     if (msg.indexOf("afford") >= 0) return { ok: false, why: "Not now: with your other orders this would cost " + Math.round(v.cost) + " Coin in all, and you have " + Math.round(c.coin) + "." };
     if (msg.indexOf("twice") >= 0 || msg.indexOf("only once") >= 0 || msg.indexOf("only one") >= 0 || msg.indexOf("two deals") >= 0) return { ok: false, why: "Not now: you already have this order this year." };
     if (msg.indexOf("Goodwill") >= 0) return { ok: false, why: "Not now: you need more Goodwill." };
@@ -973,7 +1002,7 @@ var DolPlay = (function () {
     if (isOver()) { add("All thirteen years are played. Call vote(\"yes\"|\"no\"|\"abstain\")."); return out.join("\n"); }
     add("Coin " + m.coin + ", Goodwill " + m.goodwill + ", people " + m.people + ", Contentment " + Math.round(m.contentment) + ", Defense " + Math.round(m.defense)
       + ", Crown Suspicion " + Math.round(m.suspicion) + ", Crown Favor " + Math.round(m.favor) + ", Patriot " + Math.round(m.patriot));
-    add("Orders: " + m.orders.normal + " given (no limit), Mission step " + m.orders.mission + " of " + m.orders.missionSlot + ". Status: " + L.status + ".");
+    add("Orders: " + m.orders.normal + " of " + m.orders.slots + " order slots used (buildings need none). Status: " + L.status + ".");
     add("");
     add("POLICIES (now / choices):");
     Object.keys(L.policies).forEach(function (k) {
@@ -1008,17 +1037,21 @@ var DolPlay = (function () {
   // Sell or hold (chunk I). market(): per good, the shared price rung, plain words for it, a hint and how many colonies sold it last year.
   // goodsStrip(): this colony's storehouse per good with the law the draft would set (sell / keep / hold), the stock, the cap and the amount that would be kept.
   // dealAnswer(deal): would the other colony accept this swap? (computers answer by a fixed rule; a person must send the same swap)
-  function market() { need(); return sim().marketReport(G.state); }
+  function market() {
+    need();
+    return sim().marketReport(G.state, sim().ids.indexOf(G.eid)).map(function (m) { m.name = goodName(GOOD_KEYS[m.good]); m.note = plainGoods(m.note); return m; });
+  }
   function goodsStrip() {
     need();
     var i = sim().ids.indexOf(G.eid), c = G.state.c[i], PK = rules().POLICY_KEYS, saved = c.pol.slice(), out;
     try {
       Object.keys(G.draft.pol || {}).forEach(function (key) { var pi = PK.indexOf(key); if (pi >= 0) c.pol[pi] = rules().POLICY_NAMES[key].indexOf(G.draft.pol[key]); });
       out = sim().goodsReport(G.state, i);
+      out.forEach(function (x) { x.name = goodName(GOOD_KEYS[x.good]); });
     } finally { c.pol = saved; }
     return out;
   }
-  function dealAnswer(deal) { need(); return sim().dealAnswer(G.state, G.eid, deal); }
+  function dealAnswer(deal) { need(); var a = sim().dealAnswer(G.state, G.eid, deal); if (a) a.text = plainGoods(a.text); return a; }
 
   // Tests hand in fakes here (a T13 table, a save store). Passing nothing resets to the real ones.
   function configure(o) { o = o || {}; cfg.T13 = o.T13 || null; cfg.store = o.store || null; cfg.people = o.people || null; builtFor = null; }

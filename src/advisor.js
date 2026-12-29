@@ -43,7 +43,7 @@ var DolAdvisor = (function () {
   var pendingAdvice = false, adviceYear = 0;   // advice is due once the year's news card is closed
   var snapNow = null, snapPrev = null;  // standings at the start of this year and of the year before, to explain a falling rank
   var names = {};                       // every bus event we listen to
-  var TRAY_TARGETS = ["tray", "tray-slot", "mission-slot", "end-year", "assembly-btn", "letters-btn", "ledger-btn", "coin", "desks", "desk-treasury", "desk-trade", "desk-people", "desk-assembly", "desk-letters", "desk-militia", "desk-frontier"];
+  var TRAY_TARGETS = ["tray", "tray-slot", "end-year", "assembly-btn", "letters-btn", "ledger-btn", "coin", "desks", "desk-treasury", "desk-trade", "desk-people", "desk-assembly", "desk-letters", "desk-militia", "desk-frontier"];
   var els = {};                         // root, dim, bubble, portrait, name, role, say, next, show, off, btn
 
   // ---- Saving ---------------------------------------------------------------------------------------------------
@@ -576,6 +576,10 @@ var DolAdvisor = (function () {
       Object.keys(SCORE_NAME).forEach(function (k) { var d = (snapPrev.mine[k] || 0) - (c.st.mine[k] || 0); if (d > drop) { drop = d; worst = k; } });
       var said = "Your rank slipped from " + ordinal(snapPrev.rank) + " to " + ordinal(c.st.rank) + ". ";
       return { text: said + (worst ? "Your " + SCORE_NAME[worst] + " score fell most. " + SCORE_HINT[worst] : "The other colonies grew faster than you did this year.") };
+    },
+    function newSlot() {
+      var u = dol(function () { return DolPlay.slotsUsed(); }, null), n = u && u.locked[0];
+      if (n && n.grown && u.normal >= u.slots) return { text: "Your order slots are full, and your colony has grown enough to open another for " + Math.round(n.cost) + " Coin: see the gold slot in the tray." };
     },
     function hoard(c) {
       if (c.pv && c.pv.coin && c.pv.coin.now > HOARD_COIN) {

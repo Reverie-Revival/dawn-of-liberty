@@ -16,13 +16,13 @@
   const POLICY_LABELS = {
     tax:     { name: "Taxes", hint: "Low taxes keep people happy; high taxes bring in more Coin.",
                options: { low: "Low", normal: "Normal", high: "High" } },
-    land:    { name: "Selling land", hint: "Cheap land draws settlers; strict prices earn more Coin.",
+    land:    { name: "Selling land", hint: "Cheap land draws settlers; strict prices earn more Coin, but with Push west the frontier brings no extra newcomers.",
                options: { cheap: "Cheap", normal: "Normal", strict: "Strict" } },
     tol:     { name: "Who may settle", hint: "",
                options: { open: "Open to other faiths", main: "Main faith only" } },
-    stance:  { name: "Answer to Britain", hint: "How your colony replies to the King's laws.",
+    stance:  { name: "Answer to Britain", hint: "How your colony replies to the King's laws. If you push west, obeying neither calms Britain nor raises Favor.",
                options: { comply: "Obey", petition: "Ask politely", defy: "Defy" } },
-    west:    { name: "Western lands", hint: "",
+    west:    { name: "Western lands", hint: "Push west makes worse: Crown Favor cannot rise and obeying calms nobody. With strict land sales, no extra newcomers come.",
                options: { honour: "Keep to the Proclamation Line", push: "Push west" } },
     trade:   { name: "Trade rules", hint: "Smuggling usually loses goods to customs and makes Britain suspicious.",
                options: { legal: "Follow the rules", smuggleLittle: "Smuggle a little", smuggleLot: "Smuggle a lot" } },
@@ -32,8 +32,6 @@
   };
   const SECTOR_LABELS = { farms: "Farms", plantations: "Plantations", fisheries: "Fisheries", lumber: "Lumber", shipyards: "Shipyards",
     mills: "Mills and Distilleries", trading: "Trading Houses", schools: "Schools and Press", militia: "Militia" };
-  const GOOD_LABELS = { provisions: "Provisions", cash: "Cash Crops", timber: "Timber and Naval Stores", furs: "Furs",
-    rum: "Rum and Molasses", imports: "Imported Goods" };
   const METER_LABELS = [
     ["coin", "Coin", "Money to spend on orders."],
     ["people", "People", "How many people live in your colony."],
@@ -127,6 +125,8 @@
     buildTray();
   }
 
+  // One set of names: the same word the top bar uses (Food, Tobacco, Timber), never the engine's.
+  function goodWord(id) { return DolPlay.goodName(id === "provisions" ? "food" : id); }
   // Label for an order, used in the chosen-orders list and on the order buttons.
   function orderLabel(o) {
     if (o.type === "invest") return "Build " + (SECTOR_LABELS[o.sector] || o.sector) + (o.town ? " in " + townName(o.town) : "");
@@ -134,9 +134,10 @@
     if (o.type === "aid") return o.to === "common" ? "Give " + o.amount + " Coin to the common cause" : "Send " + o.amount + " Coin to " + colonyName(o.to);
     if (o.type === "muster") return "Muster the militia";
     if (o.type === "petition") return "Petition the King";
-    if (o.type === "deal") return "Trade " + o.give.amount + " " + (GOOD_LABELS[o.give.good] || o.give.good) + " to " + colonyName(o.with) + " for " + o.get.amount + " " + (GOOD_LABELS[o.get.good] || o.get.good);
+    if (o.type === "deal") return "Trade " + o.give.amount + " " + goodWord(o.give.good) + " to " + colonyName(o.with) + " for " + o.get.amount + " " + goodWord(o.get.good);
     if (o.type === "venture") return "Joint venture with " + colonyName(o.with);
     if (o.type === "mission") return "Work on your mission";
+    if (o.type === "slot") return "Open a new order slot";
     if (o.type === "act") { const a = (typeof DolSim !== "undefined" ? DolSim.acts : []).filter(function (x) { return x.id === o.act; })[0]; return a ? a.name : "A new law"; }
     return o.type;
   }
@@ -197,8 +198,10 @@
     // footer: messages and the big DONE button
     const foot = el("div", "dfoot");
     if (notice) foot.appendChild(el("p", "dnotice", notice));
-    foot.appendChild(el("p", "dslots", ordersWord(used)));   // ordersWord already names the Mission slot
-    const done = keyed(button("End the year", "done", onDone), "done");
+    foot.appendChild(el("p", "dslots", ordersWord(used)));
+    const nx = used.locked[0];
+    if (nx && nx.grown && used.normal >= used.slots) foot.appendChild(keyed(button("Open slot " + nx.slot + " for " + price(nx.cost) + " Coin", "small slotbuy", openSlot), "openslot"));
+    const done = keyed(button("End the year", "done", onDone), "done"); done.setAttribute("data-tut", "end-year");
     if (chk && chk.ok === false) done.classList.add("warn");
     foot.appendChild(done);
     p.appendChild(foot);
@@ -362,7 +365,7 @@
     });
     box.appendChild(list);
     box.appendChild(el("p", "fnext", f.next));
-    const costs = el("div", "fcost"); costs.appendChild(el("small", null, "What it costs you"));
+    const costs = el("details", "fcost"); costs.appendChild(el("summary", null, "What it costs you"));
     f.costs.forEach(function (c) { costs.appendChild(el("p", null, c)); });
     box.appendChild(costs);
     box.appendChild(el("p", "fhow", f.how + " " + f.score));
@@ -401,20 +404,55 @@
     if (ms.length) { const t = el("div", "gtips"); t.appendChild(el("p", null, "Next town milestones:")); ms.forEach(function (m) { t.appendChild(el("p", null, m.text)); }); box.appendChild(t); }
     return box;
   }
-  // THE WESTERN CHAIN (chunk K, the Frontiersman): Native trust, the furs trade, and the five steps with what each one pays.
-  function frontierPanel(legal) {
+  // THE WESTERN CHAIN (chunk K, the Frontiersman): Native trust, the furs trade, and the five steps with what each one pays. Each step has its own
+  // button and price on its row, so the chain is the thing you press.
+  const CHAIN_ENTRY = { envoys: "act:envoys", survey: "act:survey", treaty: "act:treaty", fort: "act:fort", west: "law:west:push" };
+  function chainButton(e, draft, legal) {
+    const chosen = inDraft(e, draft, legal), off = e.legal === false && !chosen;
+    const label = e.policy ? (chosen ? "Chosen: push west" : "Push west (a law, free)") : chosen ? "Added. Tap to remove" : e.current ? "In place" : (coinCost(e) > 0 ? "Do it: " + costWord(e) : "Do it");
+    const b = keyed(button(label, "chainbtn" + (chosen ? " on" : "") + (off ? " off" : ""), function () {
+      if (chosen && e.order) { const i = DolPlay.draft().list.findIndex(function (o) { return sameOrder(e.order, o); }); if (i >= 0) removeDraftOrder(i); notice = ""; rerender(); }
+      else if (chosen && e.policy) { const r = DolPlay.setPolicy("west", "honour"); if (!r || r.ok !== false) say("policy:set", { key: "west", value: "honour" }); rerender(); }
+      else doEntry(e);
+    }), "act:" + e.id);
+    if (off) b.setAttribute("aria-disabled", "true");
+    return b;
+  }
+  function frontierPanel(legal, entries, draft) {
     const f = legal.frontierInfo; if (!f) return null;
     const box = el("div", "fchain"); box.setAttribute("data-tut", "frontier-chain");
     const head = el("div", "fhead"); head.appendChild(el("small", "glabel", "Native trust and the furs trade")); head.appendChild(el("b", "gnum", Math.round(f.trust) + " of 100")); box.appendChild(head);
     const bar = el("span", "ftrust"); const fill = el("i"); fill.style.width = Math.max(2, f.trust) + "%"; bar.appendChild(fill); box.appendChild(bar);
-    box.appendChild(el("p", "fnote", f.exposure > 0 ? "Trust lowers the raid risk and brings furs to trade: about " + f.furs.toFixed(1) + " Furs (" + f.fursPerYear.toFixed(1) + " Coin) a year at this trust. A treaty adds trust every year; settling west wears it down."
+    box.appendChild(el("p", "fnote", f.exposure > 0 ? "At trust " + f.atTrust + ": about " + f.fursAt.toFixed(1) + " Furs (" + f.coinAt.toFixed(1) + " Coin) a year. Trust also lowers the raid risk."
       : "This colony has no open frontier, so there is no furs trade here, but trust still lowers the raid risk."));
     const ol = el("ol"); let nextMarked = false;
     f.chain.forEach(function (st) {
       const li = el("li", st.done ? "done" : !nextMarked ? "next" : ""); if (!st.done) nextMarked = true;
-      li.appendChild(el("b", null, st.name + (st.done ? " (in place)" : ""))); li.appendChild(el("small", null, st.note)); ol.appendChild(li);
+      li.appendChild(el("b", null, st.name + (st.done && st.id !== "west" ? " (in place)" : "")));
+      const e = entries.filter(function (x) { return x.id === CHAIN_ENTRY[st.id]; })[0];
+      if (e && !(e.current && !e.policy)) {
+        li.appendChild(chainButton(e, draft, legal));
+        if (e.legal === false && !inDraft(e, draft, legal)) li.appendChild(el("span", "owhy", /^Not now/.test(e.why || "") ? e.why : "Not now: " + e.why));
+      }
+      li.appendChild(el("small", null, st.note));
+      if (e && e.order && typeof DolCards !== "undefined" && DolCards.foldout) { const fo = DolCards.foldout([e], {}, { noTut: true }); if (fo) li.appendChild(fo); }
+      ol.appendChild(li);
     });
     box.appendChild(ol);
+    return box;
+  }
+  // The common cause: one card with a 5 / 10 / 15 / 20 picker instead of four near-identical cards.
+  let aidPick = 10;
+  function aidCard(entries) {
+    const box = el("div", "aidcard"); box.setAttribute("data-tut", "common-cause");
+    const row = el("div", "aidpick"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", "Coin for the common cause");
+    row.appendChild(el("b", null, "Common cause, Coin to send"));
+    entries.forEach(function (e) {
+      const amt = e.order.amount, b = keyed(button(String(amt), "choice" + (amt === aidPick ? " on" : ""), function () { aidPick = amt; rerender(); }), "aidpick:" + amt);
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", amt === aidPick ? "true" : "false"); row.appendChild(b);
+    });
+    box.appendChild(row);
+    box.appendChild(actButton(entries.filter(function (e) { return e.order.amount === aidPick; })[0] || entries[0], {}));
     return box;
   }
   // A trouble that is happening: what it does this year, what happens if you ignore it, and the answers (the same cards as any order).
@@ -434,36 +472,34 @@
     const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
     const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
     trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
-    if (D.key === "treasury") body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more while they are high.", m.prices > 100.5, 150));
-    if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40, 100));
-    if (D.key === "people") { const gp = growthPanel(legal); if (gp) body.appendChild(gp); }
-    if (D.key === "frontier") { const fp = frontierPanel(legal); if (fp) body.appendChild(fp); }
-    if (D.key === "assembly") { body.appendChild(favorPanel()); const tl = committeeTallyBox(legal); if (tl) body.appendChild(tl); }
     body.appendChild(pickBox(D, ents, draft, legal, m));
-    renderChosen(body, legal, chk, used, draft);
-    if (D.key === "treasury" && typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
+    const haveOrders = draft.list.length > 0 || (chk && chk.ok === false) || legal.status === "suspended" || (legal.paths && legal.paths.length);
+    if (haveOrders) renderChosen(body, legal, chk, used, draft);
+    if (D.key === "frontier") { const fp = frontierPanel(legal, ents.colony, draft); if (fp) body.appendChild(fp); }
     // Laws first
     const laws = ents.colony.filter(function (e) { return e.policy; }), lawKeys = [];
     laws.forEach(function (e) { if (e.policy.key.indexOf("hold_") !== 0 && lawKeys.indexOf(e.policy.key) < 0) lawKeys.push(e.policy.key); });
-    if (D.key === "trade") { body.appendChild(marketStrip()); body.appendChild(goodsStrip(laws)); }
     if (lawKeys.length) {
       body.appendChild(el("h4", "dgroup", "Laws"));
       body.appendChild(el("p", "dhelp", "Laws are free. Each one lasts all year. Pick one choice for each."));
       lawKeys.forEach(function (key) { renderLaw(body, key, legal, laws.filter(function (e) { return e.policy.key === key; })); });
     }
-    // then Orders (the colony-wide ones that are not invitations)
-    const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.kind !== "venture" && e.id.indexOf("recruit") !== 0 && e.kind !== "build" && !answering[e.id]; });
-    if (orders.length) {
-      const box = el("div", "ogroup"); box.setAttribute("data-tut", "orders-" + D.key); box.appendChild(el("h4", "dgroup", "Orders"));
-      orders.forEach(function (e) { box.appendChild(actButton(e, {})); });
-      body.appendChild(box);
-    }
-    // Joint ventures (the Statesman): one card for each neighbour that shares a border with you, with its answer shown before you commit.
+    // Joint ventures (the Statesman): one card for each neighbour that shares a border with you, with its answer shown before you commit. Above aid.
     const ventures = ents.colony.filter(function (e) { return e.kind === "venture"; });
     if (ventures.length) {
       const box = el("div", "ogroup"); box.setAttribute("data-tut", "ventures"); box.appendChild(el("h4", "dgroup", "Joint ventures with your neighbours"));
       box.appendChild(el("p", "dhelp", "A road and bridge across the border. Each colony puts in Coin and Timber; both gain. A computer neighbour takes part if it can pay its share and keep 10 Coin spare. Two at a time."));
       ventures.forEach(function (e) { box.appendChild(actButton(e, {})); });
+      body.appendChild(box);
+    }
+    // then Orders (the colony-wide ones that are not invitations; the western acts live in the chain above)
+    const chained = D.key === "frontier" ? Object.keys(CHAIN_ENTRY).map(function (k) { return CHAIN_ENTRY[k]; }) : [];
+    const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.kind !== "venture" && e.id.indexOf("recruit") !== 0 && e.kind !== "build" && !answering[e.id] && chained.indexOf(e.id) < 0; });
+    if (orders.length) {
+      const box = el("div", "ogroup"); box.setAttribute("data-tut", "orders-" + D.key); box.appendChild(el("h4", "dgroup", "Orders"));
+      const common = orders.filter(function (e) { return e.id.indexOf("aid:common:") === 0; });
+      orders.forEach(function (e) { if (common.indexOf(e) < 0) box.appendChild(actButton(e, {})); });
+      if (common.length) box.appendChild(aidCard(common));
       body.appendChild(box);
     }
     // Build in a town (each town with its name and a link to go there)
@@ -485,6 +521,17 @@
       invites.forEach(function (e) { box.appendChild(actButton(e, { person: e.order && e.order.person })); });
       body.appendChild(box);
     }
+    if (!haveOrders) renderChosen(body, legal, chk, used, draft);
+    // Then what to read: the market and storehouse, the meters, the plan panels and Britain's news.
+    if (D.key === "trade") { body.appendChild(marketStrip()); body.appendChild(goodsStrip(laws)); }
+    if (D.key === "treasury") {
+      body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more, and Coin in your chest counts for less, while they are high.", m.prices > 100.5, 150));
+      if (typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
+    }
+    if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40, 100));
+    if (D.key === "people") { const gp = growthPanel(legal); if (gp) body.appendChild(gp); }
+    if (D.key === "assembly") { body.appendChild(favorPanel()); const tl = committeeTallyBox(legal); if (tl) body.appendChild(tl); }
+    if (D.key === "letters") renderBritain(body, m);
     if (!laws.length && !orders.length && !ventures.length && !ents.towns.length && !invites.length) body.appendChild(el("p", "dhelp", "Nothing to do here yet. New things open as the years go by."));
     // Coming soon: the locked buildings that belong on this desk
     if (typeof DolCards !== "undefined" && DolCards.comingSoonList) {
@@ -500,9 +547,9 @@
   // "Your orders this year", with Remove buttons, and the comeback paths when the charter is suspended. Every desk shows it, so a
   // problem with your orders (the red text) is never hidden on another desk.
   function renderChosen(body, legal, chk, used, draft) {
-    if (legal.status === "suspended") body.appendChild(el("p", "dnotice", "Britain has suspended your charter. You have fewer orders."));
+    if (legal.status === "suspended") body.appendChild(el("p", "dnotice", "Britain has suspended your charter."));
     const mine = el("div", "chosen");
-    mine.appendChild(el("h4", null, "Your orders this year (" + (used.slots == null ? used.normal : used.normal + " of " + used.slots) + (used.missionSlot ? ", mission " + used.mission + " of " + used.missionSlot : "") + ")"));
+    mine.appendChild(el("h4", null, "Your orders this year (" + ordersWord(used) + ")"));
     if (!draft.list.length) mine.appendChild(el("p", "empty", "Nothing chosen yet. You may end the year with no orders."));
     draft.list.forEach(function (o, i) {
       const r = el("div", "chosenrow"); r.appendChild(el("span", null, orderLabel(o)));
@@ -536,10 +583,10 @@
     const row = el("div", "mktrow");
     mk.forEach(function (m) {
       const t = el("div", "mkt-tile " + m.level); t.title = m.name + ": " + m.price + " Coin each now (the middle price is " + m.base + "). " + (m.note || "");
-      const top = el("div", "mkt-top"); top.appendChild(goodIcon(m.good, 22)); top.appendChild(el("b", null, m.name.replace(/ and .*/, ""))); t.appendChild(top);
+      const top = el("div", "mkt-top"); top.appendChild(goodIcon(m.good, 22)); top.appendChild(el("b", null, m.name)); t.appendChild(top);
       const ladder = el("div", "mkt-ladder"); for (let k = 0; k < 8; k++) ladder.appendChild(el("i", k === m.rung ? "now" : k < m.rung ? "lo" : "hi")); t.appendChild(ladder);
       t.appendChild(el("span", "mkt-price", m.level + " · " + num(m.price) + " Coin"));
-      t.appendChild(el("span", "mkt-hint " + (m.hint === "sell now" ? "sell" : m.hint === "hold" ? "hold" : ""), m.hint));
+      t.appendChild(el("span", "mkt-hint " + (m.hint === "sell now" ? "sell" : /^keep/.test(m.hint) ? "hold" : ""), m.hint));
       if (m.crowded) t.appendChild(el("span", "mkt-crowd", m.sellers + " colonies sold it"));
       row.appendChild(t);
     });
@@ -551,14 +598,14 @@
   function goodsStrip(laws) {
     const box = el("div", "goodsstrip"); box.setAttribute("data-tut", "goods-strip");
     box.appendChild(el("h4", "dgroup", "Your goods: sell or hold"));
-    box.appendChild(el("p", "dhelp", "Each stack is your storehouse. Hold goods for a better price or for swaps. Held Food spoils, raiders take held goods when Frontier Peace is low."));
+    box.appendChild(el("p", "dhelp", "Each stack is your storehouse. Selling is usually best. Keep a good only when a building or a swap needs it: held Food spoils, raiders take held goods when Frontier Peace is low."));
     let rep = []; try { rep = DolPlay.goodsStrip(); } catch (e) { rep = []; }
     const draft = DolPlay.draft(), legal = DolPlay.legal();
     const wrap = el("div", "gsrow");
     rep.forEach(function (g) {
       const key = "hold_" + g.good, cur = legal.policies[key] ? legal.policies[key].current : "sell", chosen = draft.pol && draft.pol[key] != null ? draft.pol[key] : cur;
       const card = el("div", "gscard " + chosen);
-      const top = el("div", "gstop"); top.appendChild(goodIcon(g.good, 24)); top.appendChild(el("b", null, g.name.replace(/ and .*/, ""))); top.appendChild(el("span", "gsnum", num(g.stock) + " / " + g.cap)); card.appendChild(top);
+      const top = el("div", "gstop"); top.appendChild(goodIcon(g.good, 24)); top.appendChild(el("b", null, g.name)); top.appendChild(el("span", "gsnum", num(g.stock) + " / " + g.cap)); card.appendChild(top);
       const tokens = el("div", "gstokens"), per = g.cap / 10, filled = Math.min(10, Math.round(g.stock / per)), keepAt = Math.min(10, Math.round(g.keeps / per));
       for (let k = 0; k < 10; k++) tokens.appendChild(el("i", (k < filled ? "full" : "") + (k < keepAt ? " kept" : "")));
       card.appendChild(tokens);
@@ -651,13 +698,14 @@
     const bx = el("div", "britain"); bx.appendChild(el("h4", null, br.headline || "News from Britain"));
     (br.lines || []).forEach(function (l) { bx.appendChild(el("p", null, l)); });
     body.appendChild(bx);
+    const fold = el("details", "metersfold"); fold.appendChild(el("summary", null, "Your colony's ten meters"));
     const dl = el("dl", "meters");
     METER_LABELS.forEach(function (ml) {
       if (m[ml[0]] == null) return;
       dl.appendChild(el("dt", null, ml[1])); dl.appendChild(el("dd", null, ml[0] === "people" ? people(m.people) : num(m[ml[0]])));
       dl.appendChild(el("dd", "mhint", ml[2]));
     });
-    body.appendChild(dl);
+    fold.appendChild(dl); body.appendChild(fold);
   }
 
   function onDone() {
@@ -697,6 +745,7 @@
     if (events.length) { const ul = el("ul", "events"); events.forEach(function (e) { ul.appendChild(el("li", null, e)); }); c.appendChild(ul); }
     else c.appendChild(el("p", "empty", "A quiet year."));
     (r.milestones || []).forEach(function (m) { c.appendChild(el("p", "milenote", "\u2605 " + m.text)); });
+    (r.slotNews || []).forEach(function (t) { c.appendChild(el("p", "milenote", "\u2605 " + t)); });
     const grew = (r.towns || []).filter(function (t) { return t.after !== t.before; });
     if (grew.length) {
       c.appendChild(el("h3", null, "Your towns"));
@@ -782,12 +831,12 @@
   }
 
   // ---- 3b. The Orders tray and the Council row ---------------------------------------------------------------------------------
-  // The tray sits at the bottom of the map: Coin, the year, four order slots (like cards) and a Mission slot, then the buttons that
+  // The tray sits at the bottom of the map: Coin, the year, this year's buildings and order slots (like cards; shut slots say what opens them), then the buttons that
   // open the seven desks, and the big End the year button. The Council row (round portraits of
   // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
   // data-tut="..." marks the pieces the advisor can point at.
   const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal" };
-  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", slot: "New order slot" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
@@ -921,6 +970,7 @@
     if (o.type === "aid") return o.amount || 0;
     if (o.type === "invest") { const f = (legal.invest || []).filter(function (x) { return x.sector === o.sector; })[0]; return f ? f.cost : 0; }
     if (o.type === "act") { const f = (legal.acts || []).filter(function (x) { return x.act === o.act; })[0]; return f ? f.cost : 0; }
+    if (o.type === "slot") return legal.slot ? legal.slot.cost : 0;
     const x = legal[o.type === "recruit" ? "recruit" : o.type];
     return x && !Array.isArray(x) && typeof x.cost === "number" ? x.cost : 0;
   }
@@ -935,8 +985,8 @@
   }
   function iconEl(kind, px) { return typeof DolMarkers !== "undefined" ? DolMarkers.icon(kind, px) : el("span", "dolicon"); }
 
-  function slotEl(o, index, cost, mission) {
-    const s = el("div", "tslot full" + (mission ? " mission" : ""));
+  function slotEl(o, index, cost) {
+    const s = el("div", "tslot full" + (o.type === "mission" ? " mission" : ""));
     s.appendChild(iconEl(orderIconKind(o), 30));
     const t = el("div", "tinfo");
     t.appendChild(el("b", null, o.type === "invest" ? (SECTOR_SHORT[o.sector] || o.sector) : (ORDER_SHORT[o.type] || o.type)));
@@ -948,16 +998,40 @@
     s.appendChild(x);
     return s;
   }
-  function ordersWord(used) {
-    return (used.slots == null ? used.normal + (used.normal === 1 ? " order" : " orders") : used.normal + " of " + used.slots + " orders used") + (used.missionSlot ? " \u00b7 Mission " + used.mission + " of " + used.missionSlot : "");
-  }
-  function emptySlot(mission, adder) {
-    const s = el("button", "tslot empty" + (mission ? " mission" : "") + (adder ? " adder" : "")); s.type = "button";
-    s.appendChild(el("span", "tplus", mission ? "★" : "+"));
-    s.appendChild(el("small", null, mission ? "Mission" : adder ? "Add an order" : "Empty order"));
-    s.title = mission ? "Your Mission slot: set your mission in the Assembly." : adder ? "Add an order: click a town on the map to choose what to do there." : "An empty order slot. Click a town on the map to choose what to do there.";
-    s.addEventListener("click", function () { if (mission) showScreen("desk-assembly"); else if (hooks.onEmptySlot) hooks.onEmptySlot(); });
+  function ordersWord(used) { return used.normal + " of " + used.slots + " order slots used"; }
+  function openSlot() { const r = addDraftOrder({ type: "slot" }); notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); }
+  function emptySlot() {
+    const s = el("button", "tslot empty"); s.type = "button";
+    s.appendChild(el("span", "tplus", "+"));
+    s.appendChild(el("small", null, "Order slot"));
+    s.title = "An empty order slot, for one order this year. Pick one on a desk. Buildings and laws need no slot.";
+    s.addEventListener("click", function () { showScreen("desk-letters"); });
     return s;
+  }
+  // A shut slot says what would open it: first enough people, then a price in Coin. Only the next one can be bought.
+  function lockedSlot(info, first, coinLeft) {
+    const can = first && info.grown && coinLeft >= info.cost - 0.001;
+    const s = el("button", "tslot empty locked" + (can ? " buy" : "")); s.type = "button";
+    const words = info.grown && first ? "Open for " + price(info.cost) + " Coin" : "Needs " + people(info.people) + " people";
+    s.appendChild(el("b", null, "Slot " + info.slot));
+    s.appendChild(el("small", null, words));
+    s.title = can ? "Open order slot " + info.slot + " for good, for " + price(info.cost) + " Coin. It works this year."
+      : "Order slot " + info.slot + " opens when your colony has " + people(info.people) + " people, for " + price(info.cost) + " Coin." + (first && info.grown ? " You need more Coin." : "");
+    s.setAttribute("aria-label", s.title);
+    if (!can) s.setAttribute("aria-disabled", "true");
+    s.addEventListener("click", function () { if (can) openSlot(); else { notice = s.title; rerender(); } });
+    return s;
+  }
+  // Buildings (no slot) first, then one card per slot: filled, empty or shut.
+  function fillSlots(box, draft, legal, used, coinLeft) {
+    const builds = [], ones = [];
+    draft.list.forEach(function (o, i) { if (o.type === "invest") builds.push({ o: o, i: i }); else if (o.type !== "slot") ones.push({ o: o, i: i }); });
+    builds.forEach(function (x) { box.appendChild(slotEl(x.o, x.i, costOf(x.o, legal))); });
+    for (let k = 0; k < Math.max(used.slots, ones.length); k++) {
+      const e = ones[k] ? slotEl(ones[k].o, ones[k].i, costOf(ones[k].o, legal)) : emptySlot();
+      e.setAttribute("data-tut", "tray-slot"); box.appendChild(e);
+    }
+    used.locked.forEach(function (info, k) { box.appendChild(lockedSlot(info, k === 0, coinLeft)); });
   }
 
   function refreshTray() {
@@ -982,25 +1056,11 @@
     top.appendChild(coin);
     const yr = el("div", "tstat tyear"); yr.setAttribute("data-tut", "year");
     yr.appendChild(el("small", null, "Year")); yr.appendChild(el("b", null, String(DolPlay.year())));
-    yr.appendChild(el("span", null, used.slots == null ? used.normal + (used.normal === 1 ? " order" : " orders") : used.normal + " of " + used.slots + " orders"));
+    yr.appendChild(el("span", null, used.normal + " of " + used.slots + " slots"));
     top.appendChild(yr);
     const slots = el("div", "tslots");
-    const normal = [], mission = [];
-    draft.list.forEach(function (o, i) { (o.type === "mission" ? mission : normal).push({ o: o, i: i }); });
-    // No limit: one card per order chosen (the row scrolls sideways), then one "+ Add an order" slot. With an old engine that still
-    // reports a number of slots, the extra empty slots are drawn as before.
-    const nShown = used.slots == null ? normal.length : Math.max(used.slots, normal.length);
-    for (let k = 0; k < nShown; k++) {
-      const e = normal[k] ? slotEl(normal[k].o, normal[k].i, costOf(normal[k].o, legal), false) : emptySlot(false);
-      e.setAttribute("data-tut", "tray-slot"); slots.appendChild(e);
-    }
-    if (used.slots == null) { const add = emptySlot(false, true); add.setAttribute("data-tut", "tray-slot"); slots.appendChild(add); }
+    fillSlots(slots, draft, legal, used, m.coin - cost);
     top.appendChild(slots);
-    if (used.missionSlot > 0) {
-      const ms = el("div", "tmission");
-      const e = mission[0] ? slotEl(mission[0].o, mission[0].i, costOf(mission[0].o, legal), true) : emptySlot(true);
-      e.setAttribute("data-tut", "mission-slot"); ms.appendChild(e); top.appendChild(ms);
-    }
     tray.appendChild(top);
     // bottom row: the seven desks and the big button
     const bot = el("div", "trow tbtns");
@@ -1016,9 +1076,11 @@
     });
     bot.appendChild(desks);
     bot.appendChild(el("span", "spacer"));
-    const end = button("End the year", "tend" + (chk && chk.ok === false ? " warn" : ""), onDone); end.setAttribute("data-tut", "end-year");
-    end.title = chk && chk.ok === false ? "Something is wrong with your orders: open a desk to see what" : "Everyone has decided: let the year play out";
-    bot.appendChild(end);
+    if (!ui.panel || ui.panel.hidden) {      // an open desk has its own "End the year" button, so the tray does not show a second one
+      const end = button("End the year", "tend" + (chk && chk.ok === false ? " warn" : ""), onDone); end.setAttribute("data-tut", "end-year");
+      end.title = chk && chk.ok === false ? "Something is wrong with your orders: open a desk to see what" : "Everyone has decided: let the year play out";
+      bot.appendChild(end);
+    }
     tray.appendChild(bot);
     refreshCouncil();
     refreshStandings();

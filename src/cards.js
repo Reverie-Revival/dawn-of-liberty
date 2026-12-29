@@ -349,7 +349,7 @@ var DolCards = (function () {
     people: "Grow your towns, and open schools.",
     service: "Give to the common cause or join a boycott.",
     influence: "Keep Britain's goodwill, invite people to your Council and open schools.",
-    mission: "Spend your Mission slot each year on your secret errand."
+    mission: "Spend one order slot each year on your secret errand."
   };
   function rulesNow() { return typeof DolRules !== "undefined" ? DolRules : null; }
   // "Service and Influence count extra" / "Service counts less", read from an ending's multipliers.
@@ -598,7 +598,7 @@ var DolCards = (function () {
       if (bm != null && wm != null && Math.abs(wm - bm) >= 0.05) add(m.label, bm, wm);
     });
     if (act && act.yieldNow && Math.abs(act.yieldNow.perYear) >= 0.05) rows.splice(1, 0, { label: "Each year after (Coin, about)", delta: act.yieldNow.perYear, better: act.yieldNow.perYear > 0, same: false });
-    add("Your rank", pick(b, ["rank", "end"]), pick(w, ["rank", "end"]), true);
+    if (r.slow) rows.slow = r.slow; else add("Your rank", pick(b, ["rank", "end"]), pick(w, ["rank", "end"]), true);
     return rows;
   }
   function townLabel(id) { const T = typeof T13 !== "undefined" ? T13 : null; return T && T.townById && T.townById[id] ? T.townById[id].name : id; }
@@ -606,6 +606,7 @@ var DolCards = (function () {
     const box = el("div", "dc-numbers");
     box.appendChild(el("b", "dc-fl", "Next year if you do this"));
     if (!rows) { box.appendChild(el("p", "dc-note", "The numbers are not available yet.")); return box; }
+    if (rows.slow) box.appendChild(el("p", "dc-note", rows.slow));
     if (rows.error) { box.appendChild(el("p", "dc-note", "No forecast for this one: " + rows.error)); return box; }
     if (!rows.length) { box.appendChild(el("p", "dc-note", "No big change next year.")); return box; }
     rows.forEach(function (r) {

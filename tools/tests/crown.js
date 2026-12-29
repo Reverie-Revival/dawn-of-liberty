@@ -16,12 +16,12 @@ function yearWith(s, seat, mine, seatOnly) {
 function fresh(seat, seed, year) { const s = S.newGame(seed || 3, { humans: [seat] }); if (year) s.year = year; return s; }
 function line(r, seat, key) { return r.report[seat].lines.filter((l) => l.key === key)[0]; }
 
-// 1. THE CROWN'S BOUNTY: paid only from Favor 20, on the Timber a colony makes; the ledger shows it as its own line.
+// 1. THE CROWN'S BOUNTY: paid only from Favor 12, on the Timber a colony makes; the ledger shows it as its own line.
 {
-  const lo = fresh("northcarolina", 5); lo.c[IDS.indexOf("northcarolina")].fav = 10;
+  const lo = fresh("northcarolina", 5); lo.c[IDS.indexOf("northcarolina")].fav = 8;
   const hi = copy(lo); hi.c[IDS.indexOf("northcarolina")].fav = 35;
   const rl = yearWith(lo, "northcarolina", { list: [] }), rh = yearWith(hi, "northcarolina", { list: [] });
-  check(line(rl, "northcarolina", "bounty").amount === 0, "no bounty below Favor 20");
+  check(line(rl, "northcarolina", "bounty").amount === 0, "no bounty below Favor 12");
   check(line(rh, "northcarolina", "bounty").amount > 1, "a bounty should be paid at Favor 35 (got " + line(rh, "northcarolina", "bounty").amount + ")");
   const f = S.favorReport(hi, "northcarolina"); check(f.bountyTimber > 0 && f.bountyCash > 0 && f.cashColony, "North Carolina at Favor 35 gets the Timber and cash-crop bounty");
   const fv = S.favorReport(fresh("virginia", 5), "virginia"); check(fv.cashColony === false && fv.tiers.filter((t) => t.id === "cash")[0].applies === false, "the cash-crop bounty does not apply to Virginia");
@@ -40,10 +40,10 @@ function line(r, seat, key) { return r.report[seat].lines.filter((l) => l.key ==
   check(patG < patB, "a colony loyal enough for troops should have less Patriot feeling (" + patG + " against " + patB + ")");
 }
 
-// 3. THE ROYAL GRANT: needs Favor 30 and Goodwill, spends both, pays Coin now and rents, opens the top tier; the Crown may veto when Suspicion is high.
+// 3. THE ROYAL GRANT: needs Favor 20 and Goodwill, spends both, pays Coin now and rents, opens the top tier; the Crown may veto when Suspicion is high.
 {
-  const s = fresh("virginia", 6, 1766), vi = IDS.indexOf("virginia"); s.c[vi].fav = 20; s.c[vi].gw = 5; s.c[vi].coin = 100;
-  check(!S.validateOrders(s, "virginia", { list: [{ type: "act", act: "grant" }] }).ok, "the grant should be refused below Favor 30");
+  const s = fresh("virginia", 6, 1766), vi = IDS.indexOf("virginia"); s.c[vi].fav = 12; s.c[vi].gw = 5; s.c[vi].coin = 100;
+  check(!S.validateOrders(s, "virginia", { list: [{ type: "act", act: "grant" }] }).ok, "the grant should be refused below Favor 20");
   s.c[vi].fav = 36; s.c[vi].sus = 8;
   const L = S.legalOrders(s, "virginia"), g = L.acts.filter((a) => a.act === "grant")[0];
   check(g && g.legal, "the grant should be offered at Favor 36 (" + (g && g.why) + ")");
@@ -136,6 +136,22 @@ function line(r, seat, key) { return r.report[seat].lines.filter((l) => l.key ==
   const r = yearWith(old, "virginia", { list: [] });
   check(!r.error && r.state.c[0].jv && r.state.c[0].sa.length === R.ACTS.length && r.state.c[0].rv === 0, "an old save should be padded and play on");
   check(S.legalOrders(old, "virginia").ventures.length === R.NEIGHBOURS.virginia.length, "an old save can be asked for ventures");
+}
+
+// 11. OPPOSITES (Fun Tester, chunks I to K): pushing west stops Favor rising and the calm that obeying brings; with strict land the newcomers stay away;
+// a muster costs Favor; Coin counts for less in Wealth while prices are high.
+{
+  const s = fresh("virginia", 4, 1766), vi = IDS.indexOf("virginia"); s.c[vi].coin = 80; s.c[vi].fav = 10; s.c[vi].sus = 30;
+  const home = yearWith(s, "virginia", { pol: { stance: "comply" }, list: [{ type: "petition" }] }).state.c[vi];      // the same petition both times, so only the west differs
+  const west = yearWith(s, "virginia", { pol: { stance: "comply", west: "push" }, list: [{ type: "petition" }] }).state.c[vi];
+  check(home.fav > 10 && west.fav <= 10 * R.FAVOR_KEEP + 1e-9, "Favor cannot rise while pushing west (" + west.fav + ")");
+  check(west.sus > home.sus + R.WEST_SUSPICION, "obeying should not calm Britain while pushing west");
+  const open = yearWith(s, "virginia", { pol: { west: "push" }, list: [] }).state.c[vi], strict = yearWith(s, "virginia", { pol: { west: "push", land: "strict" }, list: [] }).state.c[vi];
+  check(strict.ap <= open.ap - R.WEST_APPEAL, "strict land sales lose the western newcomers");
+  const calm = yearWith(s, "virginia", { list: [] }).state.c[vi], drill = yearWith(s, "virginia", { list: [{ type: "muster" }] }).state.c[vi];
+  check(drill.fav < calm.fav, "a muster costs Crown Favor");
+  const cheap = copy(s), dear = copy(s); dear.c[vi].pl = 200;
+  check(S.wealthValue(dear.c[vi], dear) < S.wealthValue(cheap.c[vi], cheap) - 30, "Coin counts for less while prices are high");
 }
 
 // 10. Computers form Committees and keep playing legal games (the robot test plays whole games; here just the tally across a computers-only game).
