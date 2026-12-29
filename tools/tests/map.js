@@ -325,5 +325,18 @@ function check(cond, text) { if (!cond) fail(text); }
   T13.TOWNS.forEach(function (t) { check(T13.townInfo(t.id, all[t.colony], t.pop).people === t.pop, "fog off: " + t.id + " should be fully visible"); });
 }
 
+// Every kind of building a town may have (the FITS rules in play.js) has a lot to stand on, so its pin can show.
+{
+  const SOUTH = { maryland: 1, virginia: 1, "north-carolina": 1, "south-carolina": 1, georgia: 1 };
+  T13.TOWNS.forEach(function (t) {
+    const want = ["farms", "lumber", "schools", "militia"];
+    if (SOUTH[t.colony]) want.push("plantations");
+    if (t.coastal) want.push("fisheries", "shipyards", "trading");
+    if (t.river) want.push("mills");
+    const plan = Town.planFor(t, T13.colonyById[t.colony]);
+    want.forEach(function (s) { check(plan.builtSlots[s], t.id + ": no lot for " + s); });
+  });
+}
+
 if (failures === 0) print("Dawn of Liberty map: ok");
 else { print(failures + " problem(s) found."); throw new Error("Dawn of Liberty map test failed"); }

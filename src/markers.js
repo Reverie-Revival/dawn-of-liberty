@@ -287,7 +287,7 @@ var DolMarkers = (function () {
       show.push({ key: key, x: l.x, y: l.y - PIN_H / 2 - 4 });
     });
     var band = opts.band ? opts.band() : { l: 0, t: 0, r: 0, b: 0 };
-    spreadPins(show, PIN_W + PIN_GAP, PIN_H + PIN_GAP, { l: band.l, t: band.t, r: w - band.r, b: h - band.b }, show.length ? floating() : []);
+    spreadPins(show, PIN_W + PIN_GAP, PIN_H + PIN_GAP, { l: band.l, t: band.t, r: w - band.r, b: h - band.b }, show.length ? floating().concat(at.sign ? [at.sign] : []) : []);
     var on = {};
     show.forEach(function (s) { on[s.key] = 1; var r = pins[s.key].root; r.style.display = ""; r.style.transform = "translate(" + Math.round(s.x - PIN_W / 2) + "px," + Math.round(s.y - PIN_H / 2) + "px)"; });
     Object.keys(pins).forEach(function (k) { if (!on[k]) pins[k].root.style.display = "none"; });

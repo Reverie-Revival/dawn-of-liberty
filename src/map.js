@@ -924,7 +924,20 @@
       function add(sector, built, u, v) { seen[sector] = 1; list.push({ sector: sector, built: built, x: detail.focusPos.x + (u * ct - v * st) * s, y: detail.focusPos.y + (u * st + v * ct) * s - 1.5 * s }); }
       sl.specials.forEach(function (sp) { if (sp.built && sp.sector && !seen[sp.sector]) add(sp.sector, true, sp.u, sp.kind === "wharf" ? sp.shoreV : sp.v); });
       lotsOf(plan, sl, t).forEach(function (l) { if (!seen[l.sector]) add(l.sector, false, l.u, l.v); });
-      return { town: t.id, list: list };
+      return { town: t.id, list: list, sign: detail.s >= 0.18 ? signRect(t) : null };
+    }
+    // Where the town's name sign is drawn (drawTownBanner), so the build-here pins can keep off it.
+    function signSize(t) {
+      const pop = view.pops[t.id] || t.pop;
+      const sub = T13.colonyById[t.colony].name + "  ·  about " + (Math.round(pop / 10) * 10).toLocaleString("en-US") + " people";
+      ctx.save();
+      ctx.font = "700 21px " + FONT; const w1 = ctx.measureText(t.name).width; ctx.font = "italic 13px " + FONT; const w2 = ctx.measureText(sub).width;
+      ctx.restore();
+      return { sub: sub, w: Math.max(w1, w2) + 56, h: 56 };
+    }
+    function signRect(t) {
+      const z = signSize(t), cx = anchor().x, y = insets.t + 22;
+      return { l: cx - z.w / 2 - 12, r: cx + z.w / 2 + 12, t: y, b: y + z.h };
     }
     function drawHoverOverlay() {
       const h = view.hover;
@@ -968,12 +981,10 @@
         return;
       }
       if (!detail.focus || detail.s < 0.18) return;
-      const t = detail.focus, pop = view.pops[t.id] || t.pop, al = clamp((detail.s - 0.18) / 0.25, 0, 1);
+      const t = detail.focus, al = clamp((detail.s - 0.18) / 0.25, 0, 1);
       const cx = anchor().x, y = insets.t + 22;
       c.save(); c.globalAlpha = al;
-      const title = t.name, sub = T13.colonyById[t.colony].name + "  ·  about " + (Math.round(pop / 10) * 10).toLocaleString("en-US") + " people";
-      c.font = "700 21px " + FONT; const w1 = c.measureText(title).width; c.font = "italic 13px " + FONT; const w2 = c.measureText(sub).width;
-      const w = Math.max(w1, w2) + 56, h = 56;
+      const title = t.name, z = signSize(t), sub = z.sub, w = z.w, h = z.h;
       ribbon(c, cx - w / 2, y, w, h);
       c.textAlign = "center"; c.textBaseline = "alphabetic"; c.fillStyle = INK; c.font = "700 21px " + FONT; c.fillText(title, cx, y + 26);
       c.fillStyle = INK_SOFT; c.font = "italic 13px " + FONT; c.fillText(sub, cx, y + 44);

@@ -282,7 +282,7 @@
       if (b.near === "shore" && !coastal) return;
       if (sector === "mills" && !river && !coastal) return;
       const list = [];
-      const bw = b.w * BUILT_SCALE, bd = b.d * BUILT_SCALE;   // the real footprint in metres
+      let bw = b.w * BUILT_SCALE, bd = b.d * BUILT_SCALE;   // the real footprint in metres
       const tryAt = function (u, v, extra) {
         if (list.length >= b.count || !free(u, v, bw, bd, b.near === "shore" || (extra && extra.wheel && !river))) return false;
         const slot = { kind: b.kind, sector: sector, u: u, v: v, w: bw, d: bd, a: 0, slot: list.length };
@@ -291,27 +291,32 @@
         plan.reserved.push({ u0: u - bw / 2, u1: u + bw / 2, v0: v - bd / 2, v1: v + bd / 2 });
         return true;
       };
-      if (b.near === "shore" || (sector === "mills" && !river)) {
-        // along the harbour: sit just behind the shore line, scanning outwards from a favourite spot for each kind
-        const start = { shipyards: 300, fisheries: -240, trading: 120, mills: -300 }[sector] || 0;
-        for (let k = 0; k < 60 && list.length < b.count; k++) {
-          const u = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 36;
-          const sv = Math.min(plan.shoreV(u - bw / 2), plan.shoreV(u), plan.shoreV(u + bw / 2));
-          tryAt(u, sv - 8 - bd / 2, { wheel: 1 });
-        }
-      } else if (b.near === "river") {
-        const start = { mills: 40 }[sector] || 0;
-        for (let k = 0; k < 60 && list.length < b.count; k++) {
-          const u = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 30;
-          const rc = plan.riverC(u), sg = rc > 0 ? 1 : -1;   // which side of the river the town is on (the wheel faces the water)
-          tryAt(u, rc - sg * (riverHalf + 6 + bd / 2), { wheel: sg });
-        }
-      } else {
-        for (let ring = 0; ring < 9 && list.length < b.count; ring++) {
-          const R = b.from + ring * 55;
-          for (let k = 0; k < 24 && list.length < b.count; k++) {
-            const ang = (b.phase + k * 15) * Math.PI / 180;
-            tryAt(Math.cos(ang) * R, Math.sin(ang) * R, null);
+      // A crowded town may have no free ground for a big footprint: try again a fifth smaller, up to three times,
+      // so that everything you may build here has a lot (and a pin).
+      for (let shrink = 0; shrink < 4 && !list.length; shrink++) {
+        if (shrink) { bw *= 0.8; bd *= 0.8; }
+        if (b.near === "shore" || (sector === "mills" && !river)) {
+          // along the harbour: sit just behind the shore line, scanning outwards from a favourite spot for each kind
+          const start = { shipyards: 300, fisheries: -240, trading: 120, mills: -300 }[sector] || 0;
+          for (let k = 0; k < 60 && list.length < b.count; k++) {
+            const u = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 36;
+            const sv = Math.min(plan.shoreV(u - bw / 2), plan.shoreV(u), plan.shoreV(u + bw / 2));
+            tryAt(u, sv - 8 - bd / 2, { wheel: 1 });
+          }
+        } else if (b.near === "river") {
+          const start = { mills: 40 }[sector] || 0;
+          for (let k = 0; k < 60 && list.length < b.count; k++) {
+            const u = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 30;
+            const rc = plan.riverC(u), sg = rc > 0 ? 1 : -1;   // which side of the river the town is on (the wheel faces the water)
+            tryAt(u, rc - sg * (riverHalf + 6 + bd / 2), { wheel: sg });
+          }
+        } else {
+          for (let ring = 0; ring < 9 && list.length < b.count; ring++) {
+            const R = b.from + ring * 55;
+            for (let k = 0; k < 24 && list.length < b.count; k++) {
+              const ang = (b.phase + k * 15) * Math.PI / 180;
+              tryAt(Math.cos(ang) * R, Math.sin(ang) * R, null);
+            }
           }
         }
       }
@@ -526,7 +531,7 @@
   // view: { x, y (screen position of the town centre, pixels), s (pixels per metre), W, H (canvas size), alpha (0 to 1) }
   // Empty lots in a slice: for each kind of building the town has room for, the next spot that has nothing built on it
   // (built things take the spots in order, see slice). Capped so a town shows "a few", not a field of plus signs.
-  const MAX_LOTS = 7;
+  const MAX_LOTS = 9;   // one for each kind in BUILT
   // allow (optional): { sector: true } of what may be built here; other sectors get no lot (the map passes it for your own towns).
   Town.lots = function (plan, sl, allow) {
     const key = allow ? Object.keys(allow).sort().join() : "*";

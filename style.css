@@ -603,7 +603,7 @@ button[data-tip] { cursor: pointer; }
 @media (min-width: 901px) {
   #decide { top: calc(var(--topbar-h) + var(--res-h) + 6px); bottom: 8px; }
   body.desk-open .council, body.desk-open .standbadge { left: calc(var(--decide-w) + 22px); }
-  body.desk-open .tray { left: calc(50% + (var(--decide-w) + 12px) / 2); max-width: calc(100vw - var(--decide-w) - 32px); }
+  body.desk-open .tray { left: calc(50% + (var(--decide-w) + 12px) / 2 - 28px); max-width: calc(100vw - var(--decide-w) - 88px); }   /* leaves the + and - buttons clear */
   body.desk-open .tray .tbtn.tdesk .tlab { display: none; }
 }
 /* Expanded: wider, with the cards side by side. The tray waits underneath (the panel has its own End the year button). */

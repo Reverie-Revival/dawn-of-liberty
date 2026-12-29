@@ -312,16 +312,18 @@ var DolCards = (function () {
     const card = { picture: buildingPicture(sector), name: info.name, role: info.role + (town ? " in " + town.name : ""), story: [info.story], dyk: info.dyk, actions: [], extras: [], checked: false };
     // A lot card (chunk O): one thing in one town. No big picture and the choice comes first, so it reads at a glance.
     const here = town && has(D, "townBuildings") ? safe(function () { return D.townBuildings(townId)[sector] || 0; }, 0) : 0;
+    let ordered = false;
     if (town) {
       card.lot = sector; card.noPicture = true;
       card.role = here ? "You have built " + here + " in " + town.name : "An empty lot in " + town.name + ": nothing built yet";
       card.nav = townNav(townId, sector);
-      const ordered = has(D, "draft") && safe(function () { return D.draft().list.some(function (o) { return o.sector === sector && o.town === townId; }); }, false);
+      ordered = has(D, "draft") && safe(function () { return D.draft().list.some(function (o) { return o.sector === sector && o.town === townId; }); }, false);
+      if (ordered) card.role = (here ? "Being improved in " : "Being built in ") + town.name + " this year";
       if (ordered) card.status = "Ordered for this year: see the tray at the bottom.";
     }
     if (town && has(D, "townActions")) {
       safe(function () { return D.townActions(townId); }, []).filter(function (a) { return a.sector === sector; }).forEach(function (a) {
-        card.actions.push(withAct({ label: (here ? "Improve it" : "Build it") + ": " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
+        card.actions.push(withAct({ label: (ordered ? "Order another level" : here ? "Improve it" : "Build it") + ": " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
       });
       if (!card.actions.length) card.actions.push({ note: "Nothing of this kind can be built here." });
     } else card.actions.push({ note: "Open a town's card to build one there." });
@@ -961,7 +963,7 @@ var DolCards = (function () {
     const name = el("h3", "dc-name", card.name);
     if (card.lot && typeof DolMarkers !== "undefined" && DolMarkers.icon) { const ic = DolMarkers.icon(card.lot, 30); ic.classList.add("dc-loticon"); name.insertBefore(ic, name.firstChild); }
     body.appendChild(name); body.appendChild(el("p", "dc-role", card.role));
-    if (card.status) body.appendChild(el("p", "dc-done", card.status));
+    if (card.status && !(card.lot && message)) body.appendChild(el("p", "dc-done", card.status));
     if (card.mood) body.appendChild(moodNode(card.mood));
     if (card.milestone) body.appendChild(milestoneNode(card.milestone));
     const story = function () { card.story.forEach(function (s) { body.appendChild(el("p", "dc-story", s)); }); };
