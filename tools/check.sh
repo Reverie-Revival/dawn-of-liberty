@@ -19,6 +19,7 @@
 # 16. Tests the desk panel's one-card-per-building grouping (tools/tests/desk.js).
 # 17. Tests town lots: flipping between towns and the build-here pins (tools/tests/lots.js).
 # 18. Tests Council jobs (tools/tests/jobs.js).
+# 19. Tests game feel: the next-step chip, the boycott tally and trouble markers (tools/tests/juice.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -124,6 +125,11 @@ echo "18. Council jobs: one a year each, they use order slots (tools/tests/jobs.
 result=$("$JSC" tools/tests/jobs.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "jobs test failed"
+
+echo "19. Game feel: the next-step chip, the boycott tally, trouble markers (tools/tests/juice.js)"
+result=$("$JSC" tools/tests/juice.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "game feel test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

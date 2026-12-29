@@ -796,6 +796,7 @@
     grid.appendChild(beforeAfter("Coin", num(r.before.coin), num(r.after.coin), delta(r.before.coin, r.after.coin, num), r.after.coin - r.before.coin));
     grid.appendChild(beforeAfter("People", people(r.before.people), people(r.after.people), delta(r.before.people, r.after.people, people), r.after.people - r.before.people));
     c.appendChild(grid);
+    if (typeof DolJuice !== "undefined") DolJuice.yearCoins(grid.firstChild, r.before.coin, r.after.coin, num);
     const rl = rankLine(r); if (rl) c.appendChild(rl);
     // The year's three goals: a star for each one met (they add no points).
     if (r.goals && r.goals.length) {
@@ -1034,6 +1035,7 @@
     const top = el("b", ranked ? null : "sbnone", ranked ? ordinal(st.rank) + " of " + st.of : "Not ranked yet");
     if (ranked && sb && sb.change) top.appendChild(el("i", sb.change > 0 ? "sbup" : "sbdown", (sb.change > 0 ? "\u25b2" : "\u25bc") + Math.abs(sb.change)));
     badge.appendChild(top);
+    if (typeof DolJuice !== "undefined") DolJuice.rank(top, badge, ranked ? st.rank : null, DolPlay.player(), function (n) { return ordinal(n) + " of " + st.of; });
     // Progress you can see before the rank moves: points gained last year (building counts at once, through Wealth).
     const gain = lr && lr.points ? lr.points.after - lr.points.before : null;
     badge.appendChild(el("small", "sbmore", (gain != null ? (gain >= 0 ? "+" : "\u2212") + num(Math.abs(Math.round(gain * 10) / 10)) + " \u00b7 " : "") + "Overview \u25b8"));
@@ -1139,6 +1141,7 @@
     fillSlots(slots, draft, legal, used, m.coin - cost);
     top.appendChild(slots);
     tray.appendChild(top);
+    if (typeof DolJuice !== "undefined") tray.appendChild(DolJuice.row());      // the next-step chip, and the boycott flags in a boycott year
     // bottom row: the seven desks and the big button
     const bot = el("div", "trow tbtns");
     const desks = el("div", "tdesks");
@@ -1159,6 +1162,7 @@
       bot.appendChild(end);
     }
     tray.appendChild(bot);
+    if (typeof DolJuice !== "undefined") DolJuice.tray(tray, draft, cost);
     refreshCouncil();
     refreshStandings();
     refreshBar();

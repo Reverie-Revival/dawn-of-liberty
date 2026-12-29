@@ -620,3 +620,38 @@ body.desk-wide .tray { visibility: hidden; }
 @media (max-width: 900px) { body.desk-open .adv-btn { bottom: calc(min(68vh, 640px) + 8px); } body.desk-wide .adv-btn { display: none; } }
 /* In the side panel Randolph's pick is just the headline and its button, so Laws and the rest are in reach. Expand shows the four rows. */
 #decide:not(.wide) .randolph .dc-slots { display: none; }
+
+/* ---- Chunk Q: game feel. The next-step chip, boycott flags, flying coins, the card bounce, the rank flip, scaffolding, trouble. ---- */
+.tnext { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.tchip { display: flex; gap: 4px; }
+.tchip .tstep { display: flex; align-items: center; gap: 5px; padding: 2px 10px 2px 4px; border-radius: 14px; border: 1px solid rgba(201,162,75,0.35); background: rgba(0,0,0,0.25); color: var(--paper2); font: inherit; font-size: 12px; white-space: nowrap; }
+.tray .tchip button.tstep { min-height: 28px; cursor: pointer; }
+.tstep i { width: 17px; height: 17px; border-radius: 9px; background: rgba(201,162,75,0.3); font-style: normal; font-size: 11px; line-height: 17px; text-align: center; }
+.tstep.done { opacity: 0.65; } .tstep.done i { background: #4f7d3a; color: #fff; }
+.tstep.now { border-color: #f3d27a; color: #fff1c4; font-weight: 700; } .tstep.now i { background: #f3d27a; color: #17202b; }
+body.matopen .tchip, body.desk-open .tchip, body:has(.adv-bubble:not([hidden])) .tchip { visibility: hidden; }   /* the advisor, the mat and a desk each say their own next thing */
+.tray .tboycott { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 10px; border-radius: 14px; border: 1px solid rgba(201,162,75,0.5); background: rgba(0,0,0,0.25); color: var(--paper); font: inherit; font-size: 12px; cursor: pointer; }
+.tray .tboycott.works { border-color: #9bd98a; }
+.tflags { display: flex; gap: 3px; align-items: flex-end; }
+.tflags i { position: relative; width: 9px; height: 15px; border-left: 2px solid #8a7a58; }
+.tflags i::after { content: ""; position: absolute; left: 0; top: 0; width: 8px; height: 7px; background: rgba(233,220,180,0.18); clip-path: polygon(0 0, 100% 25%, 0 100%); }
+.tflags i.up { border-left-color: #f3d27a; } .tflags i.up::after { background: #d9503a; } .tflags i.mine::after { background: #f3d27a; }
+.tflags i.mark { margin-right: 6px; }   /* a gap after the seventh flag: the line to cross */
+.flycoin { position: fixed; z-index: 30; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 7px; pointer-events: none; background: radial-gradient(circle at 35% 35%, #fff1c4, #e0bd65 55%, #9c7424); border: 1px solid #6d5018; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.flycoin.go { transition: transform 0.4s cubic-bezier(0.45, -0.25, 0.6, 1); }
+.tslot.thunk { animation: thunk 0.5s ease-out; }
+@keyframes thunk { 0% { transform: translateY(-22px) scale(1.12); } 55% { transform: translateY(2px) scale(0.96); } 75% { transform: translateY(-4px); } 100% { transform: none; } }
+.rankflip { display: inline-grid; overflow: hidden; vertical-align: bottom; } .rankflip > span { grid-area: 1 / 1; }
+.rfold { animation: rankout 0.9s ease-in-out forwards; } .rfnew { animation: rankin 0.9s ease-in-out both; }
+.rankflip.up .rfnew { color: #9bd98a; } .rankflip.down .rfnew { color: #f2a08f; }
+@keyframes rankout { 0%, 25% { transform: none; opacity: 1; } 70%, 100% { transform: translateY(-100%); opacity: 0; } }
+@keyframes rankin { 0%, 25% { transform: translateY(100%); opacity: 0; } 70%, 100% { transform: none; opacity: 1; } }
+/* a building ordered but not yet up: poles and planks over its pin */
+.lotpin.ordered::before { content: ""; position: absolute; left: 6px; right: 6px; top: -13px; height: 14px; pointer-events: none;
+  background: repeating-linear-gradient(90deg, #c99a58 0 3px, transparent 3px 17px), repeating-linear-gradient(0deg, transparent 0 4px, #a87a3c 4px 7px); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.6)); }
+.lotpin.ordered::before, .tbadge .bchip.tick.new { animation: bounce-in 0.5s ease-out; }
+@keyframes bounce-in { 0% { opacity: 0; transform: translateY(-14px); } 60% { opacity: 1; transform: translateY(3px); } 100% { transform: none; } }
+.tbadge .btrouble { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px; background: #d9503a; color: #fff; font-weight: 700; font-size: 15px; box-shadow: 0 0 0 0 rgba(217,80,58,0.8); animation: troublepulse 1.4s ease-out infinite; }
+@keyframes troublepulse { 0% { box-shadow: 0 0 0 0 rgba(217,80,58,0.85); } 70% { box-shadow: 0 0 0 9px rgba(217,80,58,0); } 100% { box-shadow: 0 0 0 0 rgba(217,80,58,0); } }
+@media (max-width: 900px) { .tstep:not(.now) span { display: none; } .tstep:not(.now) { padding-right: 4px; } .tboycott .twords { max-width: 60vw; } }
+@media (prefers-reduced-motion: reduce) { .flycoin { display: none; } .tslot.thunk, .rfold, .rfnew, .lotpin.ordered::before, .tbadge .bchip.tick.new, .tbadge .btrouble { animation: none !important; } .rfold { display: none; } }

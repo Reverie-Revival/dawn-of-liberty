@@ -112,6 +112,10 @@ var DolMarkers = (function () {
     coin: function (c) { c.beginPath(); c.arc(12, 12, 8.5, 0, 6.2832); c.fill(); c.save(); c.globalCompositeOperation = "destination-out"; c.lineWidth = 1.5; c.beginPath(); c.arc(12, 12, 5.2, 0, 6.2832); c.stroke(); c.restore(); },
     tick: function (c) { c.lineWidth = 3.4; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); c.moveTo(5.5, 12.5); c.lineTo(10.2, 17.2); c.lineTo(18.8, 7); c.stroke(); }
   };
+  GLYPHS.hammer = function (c) { // a hammer: head and slanted handle
+    c.lineWidth = 2.6; c.lineCap = "round"; c.beginPath(); c.moveTo(5, 20); c.lineTo(14, 10); c.stroke();
+    c.save(); c.translate(14.5, 8.5); c.rotate(Math.PI / 4); c.fillRect(-7, -3.2, 14, 6.4); c.restore();
+  };
   GLYPHS.sympathy = GLYPHS.aid;
   // Desk icons (the seven desks on the tray) and "touches" icons (what an action moves: Coin, goods, People, Mood, Britain, Unity, Frontier).
   GLYPHS.deskTreasury = function (c) { // a stack of coins
@@ -312,6 +316,13 @@ var DolMarkers = (function () {
     // remove badges for towns that are no longer yours (a new game)
     Object.keys(badges).forEach(function (id) { if (ids.indexOf(id) < 0) { layer.removeChild(badges[id].root); delete badges[id]; } });
     var fits = {}; townInfo = {};
+    var trouble = {};      // one town per trouble wears a red mark (juice.js says which)
+    if (typeof DolJuice !== "undefined" && typeof DolActions !== "undefined" && DolActions.events) {
+      try {
+        var sizes = DolPlay.allTownPeople();
+        trouble = DolJuice.troubleTowns(DolActions.events(), ids.map(function (id) { return { id: id, people: sizes[id] || 0, lon: T13.townById[id].lon }; }));
+      } catch (e) { trouble = {}; }
+    }
     ids.forEach(function (id) {
       var actions = [];
       if (typeof DolPlay.townActions === "function") { try { actions = DolPlay.townActions(id) || []; } catch (e) { actions = []; } }
@@ -337,11 +348,17 @@ var DolMarkers = (function () {
       if (typeof DolPlay.townMood === "function") { try { mood = DolPlay.townMood(id); } catch (e) { mood = null; } }
       var mile = null;
       if (typeof DolPlay.townMilestone === "function") { try { mile = DolPlay.townMilestone(id); } catch (e) { mile = null; } }
-      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed + "|" + (mood ? mood.face : "") + "|" + (mile && mile.next ? mile.pct : "x");
+      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed + "|" + (mood ? mood.face : "") + "|" + (mile && mile.next ? mile.pct : "x") + "|" + (trouble[id] ? trouble[id].id + trouble[id].stage : "");
+      var hit = trouble[id], building = draft.some(function (o) { return o.town === id && o.type === "invest"; });
       if (key !== b.key) {
-        b.key = key; b.root.textContent = "";
+        var fresh = placed > (b.placed || 0); b.key = key; b.placed = placed; b.root.textContent = "";
+        if (hit) {
+          var warn = el("span", "bchip btrouble", "!"); warn.title = hit.name + ": tap to see what you can do";
+          warn.addEventListener("click", (function (desk) { return function (e) { e.stopPropagation(); if (typeof DolPanels !== "undefined") DolPanels.showDecisions(desk); }; })(hit.desk));
+          b.root.appendChild(warn);
+        }
         if (mood && MOODS[mood.face]) { var fc = el("span", "bchip bface"); fc.appendChild(face(mood.face, 20)); b.root.appendChild(fc); }
-        if (placed) { var t = el("span", "bchip tick"); t.appendChild(icon("tick", 20)); if (placed > 1) t.appendChild(el("b", null, "x" + placed)); b.root.appendChild(t); }
+        if (placed) { var t = el("span", "bchip tick" + (fresh ? " new" : "")); t.appendChild(icon(building ? "hammer" : "tick", 20)); if (placed > 1) t.appendChild(el("b", null, "x" + placed)); b.root.appendChild(t); }
         list.slice(0, MAX_ICONS).forEach(function (a) { var chip = el("span", "bchip" + (a.legal ? "" : " off")); chip.appendChild(icon(a.sector, 20)); b.root.appendChild(chip); });
         if (list.length > MAX_ICONS) b.root.appendChild(el("span", "bmore", "+" + (list.length - MAX_ICONS)));
         if (!list.length && !placed) b.root.appendChild(el("span", "bmore", "-"));
@@ -351,8 +368,8 @@ var DolMarkers = (function () {
       var words = list.map(function (a) { return KIND_NAMES[a.sector] || a.sector; }).join(", ");
       var moodText = mood && MOODS[mood.face] ? moodWord(mood.face) + (mood.reasons && mood.reasons.length ? " (" + mood.reasons.join("; ") + ")" : "") : "";
       var mileText = mile ? ". " + mile.text : "";
-      b.root.title = name + mileText + (moodText ? ". Mood: " + moodText : "") + (words ? ". Can do: " + words : "") + (placed ? " (order placed)" : "");
-      b.root.setAttribute("aria-label", name + (moodText ? ", mood: " + moodText : "") + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
+      b.root.title = (hit ? hit.name + " (stage " + hit.stage + " of 3). " : "") + name + mileText + (moodText ? ". Mood: " + moodText : "") + (words ? ". Can do: " + words : "") + (placed ? " (order placed)" : "");
+      b.root.setAttribute("aria-label", name + (hit ? ", trouble: " + hit.name : "") + (moodText ? ", mood: " + moodText : "") + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
     });
     if (JSON.stringify(map.view.lotFit) !== JSON.stringify(fits)) { map.view.lotFit = fits; map.view.version++; map.requestDraw(); }
     update();

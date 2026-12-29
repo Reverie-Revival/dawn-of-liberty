@@ -441,6 +441,22 @@ var DolPlay = (function () {
   }
   function forecast() { need(); return sim().forecast(G.state); }
 
+  // THE BOYCOTT TALLY (chunk Q). Every computer colony decides from the state at the start of the year, before it sees your orders, so
+  // their choices can be told truthfully now. Returns null when no boycott is called. mine follows your draft, then your standing law.
+  var boyCache = null;     // the computers' count, once per game and year: working out twelve sets of orders is too slow for every tray redraw
+  function boycottTally() {
+    need();
+    var R = rules(), S = G.state;
+    if (isOver() || R.BOYCOTT_YEARS.indexOf(S.year) < 0) return null;
+    var key = G.player + "|" + S.year;
+    if (!boyCache || boyCache.state !== S || boyCache.key !== key) {
+      var n = sim().ids.filter(function (id) { return id !== G.eid && sim().computerOrders(S, id).pol.boycott === "join"; }).length;
+      boyCache = { state: S, key: key, others: n };
+    }
+    var c = S.c[sim().ids.indexOf(G.eid)], chosen = G.draft.pol.boycott !== undefined ? G.draft.pol.boycott : R.POLICY_NAMES.boycott[c.pol[R.POLICY_KEYS.indexOf("boycott")]];
+    return { others: boyCache.others, mine: chosen === "join", needed: R.BOYCOTT_NEEDED, of: sim().ids.length };
+  }
+
   // Britain this year, in plain words. Dates are from BRITAIN_BY_YEAR; troops and boycott facts are read live.
   function britain() {
     need();
@@ -1116,7 +1132,7 @@ var DolPlay = (function () {
   return {
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
-    check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
+    check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission
