@@ -10,6 +10,7 @@
 # 7. Tests the map data and town generator (tools/tests/map.js).
 # 8. Tests the join between map and engine (tools/tests/play.js).
 # 9. Tests trouble (events), acts and the Crown's veto (tools/tests/events.js).
+# 10. Tests Crown Favor, joint ventures, Committees and the common cause (tools/tests/crown.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -70,6 +71,11 @@ echo "9. Trouble and acts (events grow and shrink, the Crown's veto is visible, 
 result=$("$JSC" tools/tests/events.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "events test failed"
+
+echo "10. Crown Favor pays, joint ventures, Committees of Correspondence, resolves that fade, the common cause"
+result=$("$JSC" tools/tests/crown.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "crown test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

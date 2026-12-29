@@ -947,5 +947,28 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(engineState().c[ENGINE_IDS.indexOf("virginia")].pol.length === DolRules.POLICY_KEYS.length, "a saved game holds all the laws");
 }
 
+
+// 22. Chunk J: the Crown Favor card, joint-venture cards, the grant and Committee cards, and the common cause's honest numbers.
+{
+  P.start("virginia", 7); P.done(); P.done();
+  const fc = DolActions.favorCard();
+  check(fc && fc.rows.length === R.FAVOR_TIERS.length && fc.rows.every((r) => typeof r.text === "string" && r.text.indexOf("{") < 0 && typeof r.at === "number"), "the Favor card has a row for every step, with real words");
+  check(fc.costs.length >= 3 && /Congress/.test(fc.costs.join(" ")) && /Goodwill/.test(fc.costs.join(" ")) && /Patriot/.test(fc.costs.join(" ")), "the Favor card says what Favor costs you");
+  check(/^Next: Favor \d+/.test(fc.next) || /every step/.test(fc.next), "the Favor card names the next step");
+  check(fc.rows.some((r) => /Tobacco/.test(r.text) && r.applies === false), "Virginia's card says the cash-crop bounty is not paid there");
+  const col = DolActions.list({ level: "colony" });
+  const vents = col.filter((e) => e.kind === "venture");
+  check(vents.length === R.NEIGHBOURS.virginia.length && vents.every((e) => /^Joint venture with /.test(e.label) && e.order.type === "venture" && e.goodFor.indexOf("statesman") >= 0 && e.cost.goods.timber >= 1 && e.answer), "each neighbour gets a joint-venture card with its answer");
+  const mdv = vents.filter((e) => e.order.with === "maryland")[0];
+  if (mdv.legal) { const r = P.addOrder(mdv.order); check(r.ok, "the legal Maryland venture should go into the draft: " + r.errors); const mdv2 = DolActions.list({ level: "colony" }).filter((e) => e.id === "venture:maryland")[0]; check(!mdv2.legal && /Not now/.test(mdv2.why), "a venture already in the draft greys its card"); P.clearDraft(); }
+  const grant = col.filter((e) => e.id === "act:grant")[0], com = col.filter((e) => e.id === "act:committee")[0];
+  check(grant && grant.cost.goodwill === 3 && grant.cost.favor === 8 && !grant.legal && /Crown Favor 30/.test(grant.why), "the grant card says what it costs and what it needs (" + (grant && grant.why) + ")");
+  check(com && !com.legal && /Opens in 1772/.test(com.why) && /colonies have one so far/.test(com.pros.join(" ")), "the Committee card opens in 1772 and shows the tally");
+  const aid = col.filter((e) => e.id === "aid:common:10")[0];
+  check(/Service for every 10 Coin/.test(aid.pros.join(" ")) && aid.pros.join(" ").indexOf("{") < 0 && /more points than the Wealth/.test(aid.pros.join(" ")), "the common-cause card says what it earns, in numbers");
+  col.forEach((e) => check(!/\{[a-z0-9]+\}/.test(JSON.stringify(e)), "action " + e.id + " left a placeholder"));
+  const tally = DolActions.committeeTally(); check(tally && tally.of === 13, "the Committee tally is available");
+}
+
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }
 print("Dawn of Liberty play: ok");

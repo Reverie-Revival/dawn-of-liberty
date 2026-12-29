@@ -48,7 +48,7 @@ const STRATEGY_NAMES = Object.keys(STRATEGIES);
 function randomOrders(state, id, rnd) {
   const L = S.legalOrders(state, id), pol = {};
   Object.keys(L.policies).forEach((key) => { const o = L.policies[key].options; pol[key] = o[Math.floor(rnd() * o.length)]; });
-  const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals).filter((x) => x.legal);
+  const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals, L.ventures || []).filter((x) => x.legal);
   const list = [], used = {};
   let coin = L.coin, tries = 0;
   while (list.length < R.ORDERS_MAX && pool.length && tries++ < 30) {
@@ -224,7 +224,7 @@ function quick() {
   check(!S.validateOrders(poor, "newyork", { list: [{ type: "invest", sector: "shipyards" }] }).ok, "a boatyard without a lumber camp was accepted");
   check(S.validateOrders(poor, "newyork", { list: [{ type: "invest", sector: "lumber" }, { type: "invest", sector: "shipyards" }] }).ok, "lumber then boatyard in one draft was refused");
   // every tier table row is well formed and the counts match the owner's ruling
-  const want = { lumber: 2, mills: 2, plantations: 2, farms: 3, fisheries: 3, shipyards: 3, trading: 3, schools: 4, militia: 4 };
+  const want = { lumber: 3, mills: 2, plantations: 3, farms: 3, fisheries: 3, shipyards: 3, trading: 3, schools: 4, militia: 4 };
   R.SECTORS.forEach((sec) => {
     const ts = R.TIERS[sec.id];
     check(ts && ts.length === want[sec.id], sec.id + " should have " + want[sec.id] + " tiers");
@@ -560,11 +560,14 @@ function measure(n) {
 // PLANS MODE: human-like strategies for ONE seat against the twelve computers (chunk F). Each plan builds a year's orders from the
 // engine's own legal list, the way a person at the desks would. It prints final points and rank per plan, averaged over seeds.
 //   jsc tools/tests/sim.js -- "$PWD" plans [seeds]        (Virginia seed 7 alone, then seeds 1..N in five colonies)
-const PLAN_NAMES = ["do-nothing", "builder", "four-cheap", "builder+four", "builder+three", "patriot", "merchant", "boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only", "hold only", "merchant+hold"];
-const SINGLES = ["boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only", "hold only"];
+const PLAN_NAMES = ["do-nothing", "builder", "four-cheap", "builder+four", "builder+three", "patriot", "merchant", "boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only", "hold only", "merchant+hold", "aid only", "venture only", "bounty only"];
+const SINGLES = ["boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only", "hold only", "aid only", "venture only"];
+// The seven human-like PLANS (chunk J, the plan section of docs/decisions/2026-12-28-next-phase-plan.md), judged in the second table:
+// each against twelve computers in six seats, by points, average rank, share in the top half and share of games won.
+const SEVEN = ["do-nothing", "builder", "merchant", "courtier", "patriot", "statesman", "grower", "frontiersman"];
 // Spend spare Coin on buildings, best payback first: Coin and goods per level against the cost, as a person would reckon it.
 // order (optional) limits the sectors and prefers the earlier ones.
-function buildBest(state, id, list, pol, reserve, order) {
+function buildBest(state, id, list, pol, reserve, order, boost) {
   const c = state.c[IDS.indexOf(id)];
   const L = S.legalOrders(state, id);
   const cand = L.invest.filter((e) => e.legal && (!order || order.indexOf(e.sector) >= 0)).map((e) => {
@@ -574,7 +577,7 @@ function buildBest(state, id, list, pol, reserve, order) {
     gain *= Math.pow(R.DIMINISHING, c.s[k]);
     gain -= sec.upkeep;
     const pref = order ? order.length - order.indexOf(e.sector) : 0;
-    return { e: e, k: k, v: gain / Math.max(1, e.cost) + pref * 0.01 };
+    return { e: e, k: k, v: (gain / Math.max(1, e.cost)) * ((boost && boost[e.sector]) || 1) + pref * 0.01 };
   }).sort((a, b) => b.v - a.v);
   for (let round = 0; round < 2; round++) {       // a second round lets the same sector go up again within the year
     for (let n = 0; n < cand.length; n++) {
@@ -599,6 +602,9 @@ function planOrdersFor(plan, state, id) {
   const holdWise = () => { ["timber", "rum", "imports"].forEach((g) => { pol["hold_" + g] = "keep"; }); const mk = S.marketReport(state); ["cash", "furs"].forEach((g, n) => { if (mk[n === 0 ? 1 : 3].level === "cheap" && c.fp >= 40) pol["hold_" + g] = "hold"; }); };
   const ALL4 = ["boycott", "invite", "mission", "muster"];
   const reserve = 4;
+  const act = (a) => { const x = L.acts.filter((q) => q.act === a)[0]; if (x && x.legal && !x.inPlace) add({ type: "act", act: a }); };
+  const ventures = (n) => (L.ventures || []).filter((v) => v.legal && v.answer.accept === true).slice(0, n).forEach((v) => add({ type: "venture", with: v.with }));
+  const BUILD_ALL = ["farms", "plantations", "fisheries", "lumber", "shipyards", "mills", "trading", "schools", "militia"];
   switch (plan) {
     case "do-nothing": break;
     case "builder": buildBest(state, id, list, pol, reserve); break;
@@ -616,19 +622,39 @@ function planOrdersFor(plan, state, id) {
     case "patriot":
       pol.stance = "defy"; if (boy) pol.boycott = "join";
       cheap(["invite", "mission"]);
-      add({ type: "petition" });
-      if (year >= 1766 && !c.sa[R.ACTS.findIndex((a) => a.id === "printer")]) add({ type: "act", act: "printer" });
+      act("resolves"); act("printer");
       add({ type: "aid", to: "common", amount: 10 });
       buildBest(state, id, list, pol, reserve + 4, ["schools", "militia", "farms", "lumber", "fisheries", "mills", "trading", "shipyards", "plantations"]);
       break;
+    case "courtier":
+      pol.stance = "comply"; pol.boycott = "no"; pol.trade = "legal"; add({ type: "petition" }); add({ type: "mission" }); act("grant");
+      buildBest(state, id, list, pol, reserve, ["lumber", "plantations", "shipyards", "trading", "fisheries", "mills", "farms"]);
+      break;
+    case "statesman":
+      if (boy) pol.boycott = "join"; ventures(2); dealsNow(); act("committee");
+      add({ type: "aid", to: "common", amount: 10 }); if (L.sympathy.length) add({ type: "aid", to: L.sympathy[0].to, amount: 5 });
+      add({ type: "recruit" }); add({ type: "mission" });
+      buildBest(state, id, list, pol, reserve + 2);
+      break;
+    case "grower":
+      pol.tax = "low"; pol.land = "cheap"; pol.tol = "open"; act("relief"); act("inoculate"); act("granary"); add({ type: "mission" });
+      buildBest(state, id, list, pol, reserve, ["farms", "schools", "fisheries", "plantations"]);
+      break;
+    case "frontiersman":
+      pol.west = "push"; pol.land = "cheap"; act("rangers"); act("envoys"); add({ type: "muster" }); add({ type: "mission" });
+      buildBest(state, id, list, pol, reserve, ["militia", "farms", "lumber", "plantations"]);
+      break;
+    case "aid only": add({ type: "aid", to: "common", amount: 10 }); break;
+    case "venture only": ventures(2); break;
+    case "bounty only": pol.stance = "comply"; add({ type: "petition" }); break;
     case "merchant+hold":
       cheap(["invite", "mission", "muster"]); holdWise();
       buildBest(state, id, list, pol, reserve, ["trading", "shipyards", "mills", "fisheries", "lumber", "plantations", "farms"]);
       dealsNow();
       break;
     case "merchant":
-      cheap(["invite", "mission", "muster"]);       // a merchant keeps trading, so no boycott
-      buildBest(state, id, list, pol, reserve, ["trading", "shipyards", "mills", "fisheries", "lumber", "plantations", "farms"]);
+      cheap(["invite", "mission"]);                 // a merchant keeps trading, so no boycott and no militia drill
+      buildBest(state, id, list, pol, reserve, ["trading", "shipyards", "mills", "fisheries", "lumber", "plantations", "farms"], { trading: 1.8, shipyards: 1.4, mills: 1.2 });      // a merchant weighs trading houses and ships higher than a plain payback sum does
       dealsNow();
       break;
   }
@@ -667,10 +693,41 @@ function plans(seedCount) {
   });
   print("builder - do-nothing: " + (base["builder"] - base["do-nothing"]).toFixed(1) + " (target 20 or more)");
   print("builder+four - four-cheap: " + (base["builder+four"] - base["four-cheap"]).toFixed(1) + " (target above 0)");
-  SINGLES.forEach((p) => print(p + " alone is worth: " + (base[p] - base["do-nothing"]).toFixed(1) + " points (target: none above 8)"));
+  SINGLES.forEach((p) => print(p + " alone is worth: " + (base[p] - base["do-nothing"]).toFixed(1) + " points (target: none above 8" + (p === "aid only" ? ", and above 0: the common cause must not be a trap" : "") + ")"));
 }
 
-if (MODE === "plans") plans(COUNT > 12 ? 4 : COUNT);
+// THE SEVEN PLANS TABLE: six seats, so no plan owes its result to one colony. Targets (chunk J): no plan wins more than about 35% of its games,
+// and Builder, Merchant, Courtier, Patriot and Statesman each finish in the top half (average rank 6.5 or better).
+function sevenPlans(seedCount) {
+  const seats = IDS.slice();        // all thirteen seats: a colony's own luck (Georgia wins every time, Massachusetts never does) must not decide a plan's result
+  print("");
+  print("THE PLANS (" + seedCount + " seeds x " + seats.length + " seats = " + seedCount * seats.length + " games each, one human-like seat against twelve computers)");
+  print("plan              points   avg rank   top half   wins     | wealth people service influence mission favor");
+  const out = {};
+  SEVEN.forEach((plan) => {
+    let n = 0, pts = 0, rk = 0, top = 0, win = 0, comp = 0; const bySeat = {}; const part = { wealth: 0, people: 0, service: 0, influence: 0, mission: 0, favor: 0 };
+    for (let sd = 1; sd <= seedCount; sd++) seats.forEach((seat) => {
+      let state = S.newGame(sd, { humans: [seat] });
+      for (let y = 0; y < 13; y++) { const o = {}; IDS.forEach((id) => { o[id] = id === seat ? planOrdersFor(plan, state, id) : S.computerOrders(state, id); }); state = S.resolveYear(state, o).state; }
+      const fs = S.finalScores(S.finalVote(state, null).state), row = fs.scores.filter((r) => r.id === seat)[0];
+      bySeat[seat] = (bySeat[seat] || 0) + row.rank / seedCount;
+      comp += fs.scores.filter((r) => r.id !== seat).reduce((a, r) => a + r.total, 0) / 12;
+      n++; pts += row.total; rk += row.rank; top += row.rank <= 6 ? 1 : 0; win += row.rank === 1 ? 1 : 0;
+      Object.keys(part).forEach((k) => { part[k] += row[k]; });
+    });
+    out[plan] = { pts: pts / n, rank: rk / n, top: 100 * top / n, win: 100 * win / n, comp: comp / n };
+    print((plan + "                 ").slice(0, 17) + " " + (pts / n).toFixed(1) + "    " + (rk / n).toFixed(1) + "       " + (100 * top / n).toFixed(0) + "%        " + (100 * win / n).toFixed(0) + "%      | " + Object.keys(part).map((k) => (part[k] / n).toFixed(1)).join("  ") + "  | computers " + (comp / n).toFixed(1));
+    if (process_flags.seats) print("      rank by seat: " + seats.map((x) => x.slice(0, 5) + " " + bySeat[x].toFixed(1)).join(", "));
+  });
+  const flags = [];
+  SEVEN.forEach((p) => { if (p !== "do-nothing" && out[p].win > 35) flags.push(p + " wins " + out[p].win.toFixed(0) + "% of its games (target: 35% or less)"); });
+  ["builder", "merchant", "courtier", "patriot", "statesman"].forEach((p) => { if (out[p].rank > 6.5) flags.push(p + " averages rank " + out[p].rank.toFixed(1) + " (target: 6.5 or better, the top half)"); });
+  if (out.merchant.pts <= out.builder.pts) flags.push("merchant does not beat builder (" + out.merchant.pts.toFixed(1) + " against " + out.builder.pts.toFixed(1) + ")");
+  print(flags.length ? "PLAN FLAGS:\n  " + flags.join("\n  ") : "PLAN FLAGS: none");
+}
+const process_flags = { seats: arguments[4] === "seats" };
+if (MODE === "plans") { plans(COUNT > 12 ? 4 : COUNT); sevenPlans(COUNT > 12 ? 4 : Math.max(COUNT, 3)); }
+else if (MODE === "plans7") sevenPlans(COUNT > 12 ? 4 : COUNT);
 else if (MODE === "measure") measure(COUNT); else quick();
 if (MODE === "seats") {   // debugging aid: seats <strategy> <games>: wins and average score by seat
   const name = arguments[2] || "random-legal", rnd = lcg(11), wins = {}, cnt = {}, sc = {};
@@ -687,4 +744,16 @@ if (MODE === "explain") { // debugging aid: the score parts for one plan: explai
   const fs = S.finalScores(S.finalVote(state, null).state);
   fs.scores.slice(0, 13).forEach((r) => print(r.rank + " " + r.id + " total " + r.total + " wealth " + r.wealth + " people " + r.people + " service " + r.service + " infl " + r.influence + " mission " + r.mission + " favor " + r.favor + " def " + r.defenseBonus));
   print(fs.endingName + " yes " + fs.yes);
+}
+if (MODE === "detail") { // debugging aid: detail <plan> "" <seat>: one game, year by year (levels, Favor, Coin, ventures), then the score parts
+  const plan = arguments[2] || "builder", seat = arguments[4] || "virginia", sd = Number(arguments[5]) || 7;
+  let state = S.newGame(sd, { humans: [seat] });
+  const si = IDS.indexOf(seat);
+  for (let y = 0; y < 13; y++) {
+    const c = state.c[si];
+    print(state.year + " coin " + c.coin.toFixed(0) + " fav " + c.fav.toFixed(0) + " sus " + c.sus.toFixed(0) + " pat " + c.pat.toFixed(0) + " def " + c.def.toFixed(0) + " levels " + c.s.join("") + " jv " + c.jv.length + " svc " + c.svc.toFixed(1) + " inf " + c.inf.toFixed(1) + " gw " + c.gw.toFixed(0) + (c.st ? " SUSPENDED" : ""));
+    const o = {}; IDS.forEach((id) => { o[id] = id === seat ? planOrdersFor(plan, state, id) : S.computerOrders(state, id); }); state = S.resolveYear(state, o).state;
+  }
+  const fs = S.finalScores(S.finalVote(state, null).state), r = fs.scores.filter((x) => x.id === seat)[0];
+  print(fs.endingName + " rank " + r.rank + " total " + r.total + " wealth " + r.wealth + " people " + r.people + " service " + r.service + " infl " + r.influence + " mission " + r.mission + " favor " + r.favor);
 }

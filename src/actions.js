@@ -91,7 +91,7 @@ var DolActions = (function () {
   };
 
   var OTHER = {
-    aidCommon:   { what: "Send Coin to the common cause of all the colonies.", pros: ["Earns Service (about 0.7 for every 10 Coin) and a little Goodwill."], cons: ["The Coin is gone for good: it lowers your Wealth score and earns no Coin back.", "It uses one of your orders."] },
+    aidCommon:   { what: "Send Coin to the common cause of all the colonies.", pros: ["Earns about {svc10} Service for every 10 Coin, plus Unity, a little Influence and Goodwill.", "Up to 20 Coin an order, it earns more points than the Wealth it costs."], cons: ["The Coin is gone for good: it lowers your Wealth and earns no Coin back.", "At a few hundred Coin it would stop paying: it is for moderate amounts."] },
     aidSympathy: { what: "Send Coin to a colony whose charter Britain took away.", pros: ["Helps a colony in trouble.", "Earns more Service than common aid (about 1 for every 10 Coin) and Goodwill."], cons: ["The Coin leaves your Treasury.", "It uses one of your orders."] },
     muster:      { what: "Call out the militia to drill.", pros: ["Defense rises.", "Earns Service."], cons: ["Costs Coin.", "Crown Suspicion rises a little."] },
     petition:    { what: "Send a respectful petition to the Crown.", pros: ["Crown Suspicion falls.", "Free: no Coin."], cons: ["It uses one of your orders.", "Britain may still not listen."] },
@@ -108,13 +108,15 @@ var DolActions = (function () {
     relief:    { what: "Give bread and firewood to families in need.", pros: ["Happier people, and fewer leave.", "People grow a little faster."], cons: ["Costs about {yearly} Coin every year."], touches: { mood: 1, people: 1, coin: -1 } },
     inoculate: { what: "Allow doctors to protect people against smallpox.", pros: ["Smallpox would hurt much less, now and later.", "People grow a little faster."], cons: ["Some people are afraid: Contentment dips this year.", "Costs Coin."], touches: { people: 1, mood: -1, coin: -1 } },
     quarantine:{ what: "Keep ships and travellers out of the port until the sickness passes.", pros: ["Smallpox eases by one stage."], cons: ["Trade income falls this year.", "Costs Coin."], touches: { people: 1, coin: -1 } },
-    resolves:  { what: "Have the Assembly pass bold resolves against the Acts of Parliament.", pros: ["Patriot feeling grows.", "Unity and a little Influence rise."], cons: ["Crown Suspicion rises.", "Costs a little Coin."], touches: { unity: 1, britain: -1, coin: -1 } },
+    resolves:  { what: "Have the Assembly pass bold resolves against the Acts of Parliament.", pros: ["Patriot feeling grows.", "Unity and a little Influence rise. {fade}"], cons: ["Crown Suspicion rises.", "Costs a little Coin.", "Each time you pass them they land softer: the crowds tire."], touches: { unity: 1, britain: -1, coin: -1 } },
     printer:   { what: "Name a public printer to print the laws and the news.", pros: ["Your news spreads: Patriot feeling and Influence rise every year.", "Opens grammar schools."], cons: ["The governor is annoyed: Crown Suspicion rises.", "Costs about {yearly} Coin every year."], touches: { unity: 1, britain: -1, coin: -1 } },
     rangers:   { what: "Hire a company of rangers to watch the frontier.", pros: ["Frontier Peace and Defense rise every year.", "Eases frontier raids."], cons: ["Costs about {yearly} Coin every year."], touches: { frontier: 1, people: 1, coin: -1 } },
     envoys:    { what: "Send envoys with gifts to the Native nations.", pros: ["Frontier Peace rises.", "A little Goodwill, Unity and Influence.", "Eases frontier raids."], cons: ["Costs Coin.", "Peace fades again unless you keep at it."], touches: { frontier: 1, unity: 1, coin: -1 } },
     pullback:  { what: "Call settlers back from the most exposed farms.", pros: ["Raids ease.", "Crown Suspicion falls."], cons: ["Some settlers leave the colony.", "People are unhappy."], touches: { frontier: 1, britain: 1, people: -1, mood: -1 } },
     buygrain:  { what: "Buy grain from the other colonies.", pros: ["Food arrives now.", "A poor harvest eases by one stage."], cons: ["Costs Coin."], touches: { goods: 1, mood: 1, coin: -1 } },
     granary:   { what: "Store grain in a public granary.", pros: ["A poor harvest hurts half as much, every year.", "Eases a poor harvest now."], cons: ["Costs Coin to build and about {yearly} a year to keep.", "Needs bigger farms."], touches: { goods: 1, mood: 1, coin: -1 } },
+    grant:     { what: "Write to the Crown for a grant of western land, in return for your loyal service.", pros: ["Rents of about {yearly} Coin a year, for the rest of the game.", "Opens the top buildings: royal estates on plantations and a Crown timber reserve."], cons: ["Spends the Crown's patience: your Crown Favor drops.", "Needs Crown Favor {favneed} first, and Britain may strike it down if you are under suspicion."], touches: { coin: 1, britain: -1, goods: 1 } },
+    committee: { what: "Form a Committee of Correspondence to swap news and plans with the other colonies.", pros: ["Influence and Patriot feeling every year, and more Influence for each other colony that joins.", "Every committee adds a little Unity. {tally}"], cons: ["Crown Suspicion rises.", "Costs about {yearly} Coin a year."], touches: { unity: 1, britain: -1, coin: -1 } },
     ration:    { what: "Share out the Food in small portions.", pros: ["Costs no Coin.", "The poor harvest eases by one stage.", "Your people eat 10% less this year."], cons: ["People are unhappy: Contentment falls."], touches: { goods: 1, mood: -1 } }
   };
 
@@ -132,7 +134,7 @@ var DolActions = (function () {
     farms: { goods: 1, mood: 1, coin: -1 }, plantations: { coin: 1, goods: 1, mood: -1 }, fisheries: { goods: 1, coin: 1 }, lumber: { goods: 1, coin: -1 },
     shipyards: { coin: 1, goods: -1 }, mills: { goods: 1, coin: 1 }, trading: { coin: 1, unity: 1 }, schools: { people: 1, unity: 1, coin: -1 }, militia: { frontier: 1, coin: -1 },
     aidCommon: { unity: 1, coin: -1 }, aidSympathy: { unity: 1, coin: -1 }, muster: { frontier: 1, coin: -1, britain: -1 }, petition: { britain: 1, unity: -1 },
-    mission: { unity: 1, coin: -1 }, invite: { unity: 1, coin: -1 }, leader: { unity: 1, coin: -1 }, deal: { goods: 1, unity: 1 }
+    mission: { unity: 1, coin: -1 }, invite: { unity: 1, coin: -1 }, leader: { unity: 1, coin: -1 }, deal: { goods: 1, unity: 1 }, venture: { unity: 1, coin: -1, goods: -1 }
   };
 
   // GOOD FOR (chunk H): which of the six ways to play (plan section 2) each choice serves. Plain keys, no pictures here: cards.js draws the icons.
@@ -151,7 +153,8 @@ var DolActions = (function () {
     aidCommon: ["statesman", "patriot"], aidSympathy: ["statesman"], muster: ["frontiersman", "patriot"], petition: ["courtier"], mission: ["statesman"],
     invite: ["statesman"], leader: ["statesman"], deal: ["merchant", "statesman"],
     paper: ["merchant"], loan: ["merchant", "grower"], relief: ["grower"], inoculate: ["grower"], quarantine: ["grower"], resolves: ["patriot"], printer: ["patriot", "statesman"],
-    rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"]
+    rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"],
+    grant: ["courtier"], committee: ["patriot", "statesman"], venture: ["statesman"]
   };
   HOLD_GOODS.forEach(function (h) {
     TOUCHES["hold_" + h[0] + ":sell"] = { coin: 1, goods: -1 }; TOUCHES["hold_" + h[0] + ":keep"] = { goods: 1, coin: -1 }; TOUCHES["hold_" + h[0] + ":hold"] = { goods: 1, coin: -1, frontier: -1 };
@@ -160,7 +163,8 @@ var DolActions = (function () {
   // What each "touch" means in words, for the "Not for Coin: ..." line.
   // Cards whose effect the general words get wrong say it in their own words (what the engine really changes).
   var OWN_TOUCH_WORDS = { resolves: "Patriot feeling, Unity and Influence", envoys: "Frontier Peace, with a little Goodwill and Influence",
-    mission: "Mission points at the end", aidCommon: "Service and a little Goodwill (the Coin itself is gone)", aidSympathy: "Service and Goodwill (the Coin helps another colony)" };
+    mission: "Mission points at the end", aidCommon: "Service, Unity and a little Goodwill (the Coin itself is gone)",
+    grant: "Coin now, yearly rents and the top buildings", committee: "Influence and Unity (more as other colonies join)", venture: "Goodwill, Influence and Unity, with a little Coin each year", aidSympathy: "Service and Goodwill (the Coin helps another colony)" };
   var TOUCH_WORDS = { goods: "your goods", people: "your people", mood: "Contentment", britain: "the Crown's goodwill", unity: "Goodwill and Service", frontier: "Frontier Peace and Defense" };
 
   // ---------------------------------------------------------------------------------------------------------
@@ -174,7 +178,7 @@ var DolActions = (function () {
   function rules() { return DolSim.rules; }
   function copy(x) { return JSON.parse(JSON.stringify(x)); }
   function goodNameOf(key) { return DolPlay.goodName(key); }
-  function fill(text) { return text.replace(/\{cash\}/g, goodNameOf("cash")); }
+  function fill(text) { return text.replace(/\{cash\}/g, goodNameOf("cash")).replace(/\{svc10\}/g, function () { return num(10 * rules().AID_SERVICE / labourNow()); }); }
   function fillAll(list) { return list.map(fill); }
   // Whole numbers when big, one decimal when small ("about 5", "about 1.5").
   function num(x) { var a = Math.abs(x); return a >= 10 ? String(Math.round(x)) : String(Math.round(x * 10) / 10); }
@@ -222,6 +226,7 @@ var DolActions = (function () {
     var stock = stockNow();
     Object.keys(c.goods || {}).forEach(function (k) { if (c.goods[k] > 0) chips.push({ icon: iconOfGood(k), text: num(c.goods[k]) + " " + goodNameOf(k) + (stock[k] !== undefined && stock[k] < c.goods[k] - 0.05 ? " (bought if short)" : "") }); });
     if (c.goodwill) chips.push({ icon: "unity", text: num(c.goodwill) + " Goodwill" });
+    if (c.favor) chips.push({ icon: "", text: num(c.favor) + " Crown Favor" });
     if (!chips.length) chips.push({ icon: "", text: "Free" });
     return chips;
   }
@@ -342,11 +347,17 @@ var DolActions = (function () {
       if (!t) return;
       if (a.kind === "response" && al.why.indexOf("there is no") === 0) return;      // trouble that is not happening gives nothing to answer
       var gain = a.gain ? num(a.gain * lab) : "", yearly = a.yearly && a.yearly.coin ? num(Math.abs(a.yearly.coin) * lab) : "";
-      var fillN = function (x) { return fill(x).replace("{gain}", gain).replace("{yearly}", yearly); };
+      var nowFx = a.now || {}, tallyC = L.committees || { count: 0, of: 13 }, rs = L.resolveStrength === undefined ? 1 : L.resolveStrength;
+      var fillN = function (x) {
+        return fill(x).replace("{gain}", gain).replace("{yearly}", yearly).replace("{gw}", nowFx.gw < 0 ? String(-nowFx.gw) : "0").replace("{fav}", nowFx.fav < 0 ? String(-nowFx.fav) : "0").replace("{favneed}", String(a.favor || 0))
+          .replace("{tally}", tallyC.count + " of " + tallyC.of + " colonies have one so far.").replace("{fade}", rs < 0.99 ? "You have passed resolves before: now " + Math.round(rs * 100) + "% strength." : "");
+      };
       var cons = t.cons.map(fillN);
       if (al.veto) cons.unshift(al.veto);
       var e = withLegal({ id: "act:" + a.id, level: "colony", kind: "act", label: a.name, what: fillN(t.what), cost: { coin: al.cost, goods: {}, total: al.cost }, upkeep: { coin: 0, goods: {} }, gainNow: a.gain ? Math.round(a.gain * lab) : 0,
         pros: t.pros.map(fillN), cons: cons, touches: copy(t.touches), order: { type: "act", act: a.id }, desk: a.desk, event: a.ev ? a.ev[0] : -1, veto: al.veto || "", standing: a.kind === "standing" });
+      if (nowFx.gw < 0) e.cost.goodwill = -nowFx.gw;
+      if (nowFx.fav < 0 && a.id === "grant") e.cost.favor = -nowFx.fav;
       if (al.inPlace) { e.legal = false; e.why = "Not now: it is already in place."; e.current = true; }
       out.push(e);
     });
@@ -407,6 +418,23 @@ var DolActions = (function () {
         else if (d.answer.accept === false) { e.cons = [d.answer.text].concat(e.cons); if (e.legal !== false) { e.legal = false; e.why = d.answer.text; } }
         else e.cons = [d.answer.text].concat(e.cons);
       }
+      out.push(e);
+    });
+    // Joint ventures with a neighbour (chunk J, the Statesman): one card per colony that shares a border with you.
+    var V = R.VENTURE, labV = labourNow();
+    (L.ventures || []).forEach(function (v) {
+      var who = DolPlay.colonyName(v.with), goodsO = {}; goodsO[keyOf(v.good)] = v.units;
+      var e = withLegal({ id: "venture:" + v.with, level: "colony", kind: "venture", label: "Joint venture with " + who + ": a road and bridge", what: "Build a road and bridge across the border with " + who + ". Each colony puts in " + v.units + " " + goodNameOf(keyOf(v.good)) + " and " + price(v.coin) + " Coin.",
+        cost: { coin: v.coin, goods: goodsO, total: v.cost }, upkeep: { coin: 0, goods: {} },
+        pros: ["Both colonies gain Goodwill, Influence and Unity now.", "About +" + num(V.yearlyCoin * labV) + " Coin a year for each, and a little Influence and Unity.", "Lasts for the rest of the game."],
+        cons: ["Costs " + price(v.coin) + " Coin and " + v.units + " " + goodNameOf(keyOf(v.good)) + " from each side (you buy the Timber if you are short).", "Only " + V.max + " joint ventures at a time.", "The other colony must take part."],
+        order: { type: "venture", with: v.with }, touches: copy(TOUCHES.venture) });
+      if (v.answer) {
+        e.answer = v.answer;
+        if (v.answer.accept === true) e.pros = [v.answer.text].concat(e.pros);
+        else { e.cons = [v.answer.text].concat(e.cons); if (v.answer.accept === false && e.legal !== false) { e.legal = false; e.why = "Not now: " + v.answer.text; } }
+      }
+      if (v.why && e.legal !== false) { e.legal = false; e.why = "Not now: " + v.why + "."; }
       out.push(e);
     });
     return out.map(function (e) { return decorate(e, null); });
@@ -494,8 +522,28 @@ var DolActions = (function () {
     return { ok: true, without: without, with: withIt, diff: d, lines: lines };
   }
 
+  // THE CROWN FAVOR CARD (chunk J): where Favor stands, what each step of it pays (real numbers from the rules), what it costs you, and the next step.
+  function favorCard() {
+    if (DolPlay.isOver()) return null;
+    var L = DolPlay.legal(), f = L.favorInfo, R = rules(), C = R.CROWN;
+    if (!f) return null;
+    var rows = f.tiers.map(function (t) {
+      var text = fill(t.text);
+      if (t.id === "bounty") text += " (" + C.bountyTimber + " Coin for each unit you cut)";
+      if (t.id === "cash" && t.applies) text += " (" + C.bountyCash + " Coin a unit)";
+      if (t.id === "cash" && !t.applies) text += ": not in your colony";
+      return { at: t.at, on: t.on, gap: t.gap, text: text, applies: t.applies };
+    });
+    var costs = ["Each Favor point cools Patriot feeling by " + num(R.PATRIOT_FAVOR) + " a year and Contentment by " + num(R.CONTENT_FAVOR) + ".",
+      "Obeying Britain keeps you out of the Congress.", "A boycott you skip that works costs you Goodwill."];
+    return { favor: f.favor, rows: rows, next: f.next ? "Next: Favor " + f.next.at + " (" + num(f.next.gap) + " more). " + fill(f.next.text) + "." : "You have every step. Keep your standing.", costs: costs,
+      how: "Favor rises when you obey (+" + num(R.STANCE_FAVOR[0]) + " a year), petition (+" + num(R.PETITION_FAVOR) + " each) and pay your duties, and fades by " + Math.round((1 - R.FAVOR_KEEP) * 100) + "% a year.",
+      score: "Favor counts " + num(R.LEGACY.favorAlways) + " point each in your score, in every ending." };
+  }
+  function committeeTally() { var L = DolPlay.legal(); return L.committees || null; }
+
   // How many entries there are of each kind: handy for a test and for a quick look.
   function reasonsTable() { return { laws: LAWS, sectors: SECTOR_TEXT, other: OTHER, touches: TOUCHES }; }
 
-  return { list: list, preview: preview, reasons: reasonsTable, events: events, plans: PLANS, meterRows: METER_ROWS };
+  return { list: list, preview: preview, reasons: reasonsTable, events: events, plans: PLANS, meterRows: METER_ROWS, favorCard: favorCard, committeeTally: committeeTally };
 })();

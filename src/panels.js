@@ -76,7 +76,7 @@
   const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier",
     hold_provisions: "trade", hold_cash: "trade", hold_timber: "trade", hold_furs: "trade", hold_rum: "trade", hold_imports: "trade" };
   const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
-  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia" };
+  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters" };
   const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
   // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
   const OLD_NAMES = { policies: "assembly", assembly: "assembly", orders: "trade", ledger: "trade", britain: "letters", letters: "letters" };
@@ -135,6 +135,7 @@
     if (o.type === "muster") return "Muster the militia";
     if (o.type === "petition") return "Petition the King";
     if (o.type === "deal") return "Trade " + o.give.amount + " " + (GOOD_LABELS[o.give.good] || o.give.good) + " to " + colonyName(o.with) + " for " + o.get.amount + " " + (GOOD_LABELS[o.get.good] || o.get.good);
+    if (o.type === "venture") return "Joint venture with " + colonyName(o.with);
     if (o.type === "mission") return "Work on your mission";
     if (o.type === "act") { const a = (typeof DolSim !== "undefined" ? DolSim.acts : []).filter(function (x) { return x.id === o.act; })[0]; return a ? a.name : "A new law"; }
     return o.type;
@@ -145,6 +146,7 @@
     if (o.type === "aid") return { type: "aid", to: o.to, amount: o.amount };
     if (o.type === "deal") return { type: "deal", with: o.with, give: { good: o.give.good, amount: o.give.amount }, get: { good: o.get.good, amount: o.get.amount } };
     if (o.type === "act") return { type: "act", act: o.act };
+    if (o.type === "venture") return { type: "venture", with: o.with };
     return { type: o.type };
   }
 
@@ -341,6 +343,42 @@
     const bar = el("span", "mbar"); const fill = el("i"); fill.style.width = Math.max(2, Math.min(100, 100 * value / max)) + "%"; bar.appendChild(fill); box.appendChild(bar);
     box.appendChild(el("small", null, hint)); return box;
   }
+  // CROWN FAVOR (chunk J, the Courtier): where Favor stands, each step of it and what it pays, what it costs, and the next step. All numbers come from the rules.
+  function favorPanel() {
+    const box = el("div", "favorcard"); box.setAttribute("data-tut", "favor-card");
+    let f = null; try { f = typeof DolActions !== "undefined" && DolActions.favorCard ? DolActions.favorCard() : null; } catch (x) { f = null; }
+    if (!f) return box;
+    const head = el("div", "fhead"); head.appendChild(el("small", "flabel", "Crown Favor")); head.appendChild(el("b", "fnum", Math.round(f.favor) + " of 100"));
+    box.appendChild(head);
+    const bar = el("span", "fbar"); const fill = el("i"); fill.style.width = Math.max(2, Math.min(100, f.favor)) + "%"; bar.appendChild(fill);
+    f.rows.forEach(function (r) { const tick = el("u"); tick.style.left = Math.min(98, r.at) + "%"; tick.title = "Favor " + r.at; bar.appendChild(tick); });
+    box.appendChild(bar);
+    const list = el("ul", "ftiers");
+    f.rows.forEach(function (r) {
+      const li = el("li", r.on && r.applies !== false ? "on" : r.applies === false ? "na" : "off");
+      li.appendChild(el("b", null, "Favor " + r.at + (r.on && r.applies !== false ? " \u2713" : r.applies === false ? "" : " (" + num(r.gap) + " more)")));
+      li.appendChild(el("span", null, r.text));
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    box.appendChild(el("p", "fnext", f.next));
+    const costs = el("div", "fcost"); costs.appendChild(el("small", null, "What it costs you"));
+    f.costs.forEach(function (c) { costs.appendChild(el("p", null, c)); });
+    box.appendChild(costs);
+    box.appendChild(el("p", "fhow", f.how + " " + f.score));
+    return box;
+  }
+  // Committees of Correspondence tally (from 1772): thirteen small flags, one for each colony that has formed one.
+  function committeeTallyBox(legal) {
+    const t = legal.committees; if (!t || (DolPlay.year() < 1772 && !t.count)) return null;
+    const box = el("div", "cctally"); box.setAttribute("data-tut", "committee-tally");
+    box.appendChild(el("small", "flabel", "Committees of Correspondence"));
+    box.appendChild(el("b", "fnum", t.count + " of " + t.of + " colonies"));
+    const flags = el("span", "cflags"); for (let k = 0; k < t.of; k++) flags.appendChild(el("i", k < t.count ? "on" : ""));
+    box.appendChild(flags);
+    box.appendChild(el("p", "fhow", t.mine ? "Yours is in place. Each committee adds Unity, and every one makes the others worth more Influence." : DolPlay.year() < 1772 ? "" : "Each colony that forms one adds Unity and makes every committee worth more Influence. Form yours on this desk."));
+    return box;
+  }
   // A trouble that is happening: what it does this year, what happens if you ignore it, and the answers (the same cards as any order).
   function eventCard(t, colonyEntries) {
     const box = el("div", "evcard"); box.setAttribute("data-tut", "event-" + t.id);
@@ -360,6 +398,7 @@
     trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
     if (D.key === "treasury") body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more while they are high.", m.prices > 100.5, 150));
     if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40, 100));
+    if (D.key === "assembly") { body.appendChild(favorPanel()); const tl = committeeTallyBox(legal); if (tl) body.appendChild(tl); }
     body.appendChild(pickBox(D, ents, draft, legal, m));
     renderChosen(body, legal, chk, used, draft);
     if (D.key === "treasury" && typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
@@ -373,10 +412,18 @@
       lawKeys.forEach(function (key) { renderLaw(body, key, legal, laws.filter(function (e) { return e.policy.key === key; })); });
     }
     // then Orders (the colony-wide ones that are not invitations)
-    const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.id.indexOf("recruit") !== 0 && e.kind !== "build" && !answering[e.id]; });
+    const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.kind !== "venture" && e.id.indexOf("recruit") !== 0 && e.kind !== "build" && !answering[e.id]; });
     if (orders.length) {
       const box = el("div", "ogroup"); box.setAttribute("data-tut", "orders-" + D.key); box.appendChild(el("h4", "dgroup", "Orders"));
       orders.forEach(function (e) { box.appendChild(actButton(e, {})); });
+      body.appendChild(box);
+    }
+    // Joint ventures (the Statesman): one card for each neighbour that shares a border with you, with its answer shown before you commit.
+    const ventures = ents.colony.filter(function (e) { return e.kind === "venture"; });
+    if (ventures.length) {
+      const box = el("div", "ogroup"); box.setAttribute("data-tut", "ventures"); box.appendChild(el("h4", "dgroup", "Joint ventures with your neighbours"));
+      box.appendChild(el("p", "dhelp", "A road and bridge across the border. Each colony puts in Coin and Timber; both gain. A computer neighbour takes part if it can pay its share and keep 10 Coin spare. Two at a time."));
+      ventures.forEach(function (e) { box.appendChild(actButton(e, {})); });
       body.appendChild(box);
     }
     // Build in a town (each town with its name and a link to go there)
@@ -398,7 +445,7 @@
       invites.forEach(function (e) { box.appendChild(actButton(e, { person: e.order && e.order.person })); });
       body.appendChild(box);
     }
-    if (!laws.length && !orders.length && !ents.towns.length && !invites.length) body.appendChild(el("p", "dhelp", "Nothing to do here yet. New things open as the years go by."));
+    if (!laws.length && !orders.length && !ventures.length && !ents.towns.length && !invites.length) body.appendChild(el("p", "dhelp", "Nothing to do here yet. New things open as the years go by."));
     // Coming soon: the locked buildings that belong on this desk
     if (typeof DolCards !== "undefined" && DolCards.comingSoonList) {
       const soon = DolCards.comingSoonList(null).filter(function (it) { return (BUILD_DESK[it.sector] || "trade") === D.key; });
@@ -698,8 +745,8 @@
   // open the seven desks, and the big End the year button. The Council row (round portraits of
   // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
   // data-tut="..." marks the pieces the advisor can point at.
-  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission" };
-  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission" };
+  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
@@ -842,7 +889,7 @@
     if (o.person) return personName(o.person);
     if (o.type === "invest") return "Whole colony";
     if (o.type === "aid") return o.to === "common" ? "Common cause" : colonyName(o.to);
-    if (o.type === "deal") return colonyName(o.with);
+    if (o.type === "deal" || o.type === "venture") return colonyName(o.with);
     return "";
   }
   function iconEl(kind, px) { return typeof DolMarkers !== "undefined" ? DolMarkers.icon(kind, px) : el("span", "dolicon"); }
