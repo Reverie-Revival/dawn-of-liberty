@@ -364,7 +364,7 @@ var DolActions = (function () {
     "scout": ["Scout the frontier", "Ride the back country and report what is there.", "Frontier Peace +6, no Coin.", "Nothing else gets done with that slot.", { frontier: 1 }, "frontiersman"],
     "mason-resolves": ["Write the resolves", "Pass resolves against the Acts, in careful words.", "As Pass resolves, with half the Crown Suspicion.", "Counts as this year's resolves.", { unity: 1, coin: -1, britain: -1 }, "patriot"],
     "speak": ["Speak for resolves", "Pass resolves with a speech nobody forgets.", "As Pass resolves, with half as much again Patriot feeling.", "Counts as this year's resolves.", { unity: 1, coin: -1, britain: -1 }, "patriot"],
-    "rally": ["Rally the boycott", "Stir the crowds to keep the boycott.", "Patriot feeling +2 and Service +1.", "Only in a boycott year you have joined.", { unity: 1 }, "patriot"],
+    "rally": ["Rally the boycott", "Stir the crowds to keep the boycott.", "Patriot feeling +2 and Service +0.5.", "Only in a boycott year you have joined.", { unity: 1 }, "patriot"],
     "raise-aid": ["Raise aid", "Send 10 Coin to the common cause, with a letter that moves people.", "Earns half as much again Service as plain aid, plus Unity's thanks in Influence.", "The 10 Coin is gone for good.", { coin: -1 }, "statesman patriot"],
     "write": ["Write to the colonies", "Letters to friends in the other colonies.", "Goodwill +1 and Unity +0.5, no Coin.", "A small gain.", { unity: 1 }, "statesman"],
     "pamphlet": ["Write a pamphlet", "Put the colony's case into print.", "Patriot feeling +2 and a little Influence.", "Crown Suspicion +1.", { britain: -1 }, "patriot statesman"],
@@ -386,7 +386,8 @@ var DolActions = (function () {
     if (DolPlay.council().indexOf(personId) < 0) return [];
     return DolPlay.legal().jobs.filter(function (o) { return o.person === personId; }).map(function (o) {
       var e = jobEntry(o);
-      if (!o.legal) { e.legal = false; e.why = "Not now: " + o.why + "."; }
+      var mine = DolPlay.draft().list.some(function (d) { return d.type === "job" && d.job === o.job; });
+      if (!o.legal) { e.legal = false; e.why = mine ? "Ordered for this year. Take it back in the tray." : "Not now: " + String(o.why).replace(/\.$/, "") + "."; }
       e = decorate(e, null);
       var j = rules().JOBS.filter(function (x) { return x.id === o.job; })[0];
       e.goodFor = JOB_TEXT[o.job][5].split(" ");

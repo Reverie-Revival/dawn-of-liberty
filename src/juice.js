@@ -24,7 +24,7 @@ var DolJuice = (function () {
   function tallyWords(t) {
     var joined = t.others + (t.mine ? 1 : 0), head = "Boycott: " + joined + " of " + t.of + " joining, " + t.needed + " needed.";
     var tail = t.others >= t.needed ? "It works with or without you." : t.others + 1 >= t.needed ? (t.mine ? "Your flag makes it work." : "If you join, it works.")
-      : "It fails this year, even with you.";
+      : "Too few this year, but joining can bring in more next time.";
     return { joined: joined, head: head, tail: tail };
   }
   // One town per trouble. events: [{ id, name, stage, desk }]; towns: [{ id, people, lon }]. Raids wear on the westernmost town, anything

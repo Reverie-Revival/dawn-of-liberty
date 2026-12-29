@@ -1068,7 +1068,7 @@
     const s = el("div", "tslot full" + (o.type === "mission" ? " mission" : ""));
     s.appendChild(iconEl(orderIconKind(o), 30));
     const t = el("div", "tinfo");
-    t.appendChild(el("b", null, o.type === "invest" ? (SECTOR_SHORT[o.sector] || o.sector) : (ORDER_SHORT[o.type] || o.type)));
+    t.appendChild(el("b", null, o.type === "invest" ? (SECTOR_SHORT[o.sector] || o.sector) : o.type === "job" && typeof DolActions !== "undefined" ? DolActions.jobName(o.job) : (ORDER_SHORT[o.type] || o.type)));
     t.appendChild(el("span", "tw", orderWhere(o)));
     t.appendChild(el("em", null, cost > 0 ? price(cost) + " Coin" : "Free"));
     s.appendChild(t);

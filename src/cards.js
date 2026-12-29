@@ -222,6 +222,9 @@ var DolCards = (function () {
       const rec = safe(function () { return D.legal().recruit; }, null), cost = rec && typeof rec.cost === "number" ? Math.round(rec.cost) : null;
       card.actions.push({ label: "Invite to your Council" + (cost != null ? ", " + cost + " Coin" : ""), legal: !rec || rec.legal !== false, why: rec && rec.why, order: { type: "recruit", person: p.id },
         after: "Invitation added to your orders. They join your Council when the year ends." });
+      // say what they would do for you before you pay (Fun Tester P-Q)
+      const jobs = (typeof DolRules !== "undefined" && DolRules.JOBS || []).filter(function (j) { return j.person === p.id; });
+      if (jobs.length && typeof DolActions !== "undefined" && DolActions.jobName) card.actions.push({ note: "On your Council they can: " + jobs.map(function (j) { return DolActions.jobName(j.id); }).join(", or ") + "." });
     } else if (p.from > safe(function () { return D.year(); }, 0) && D) card.actions.push({ note: p.name + " only becomes active in " + p.from + "." });
     else card.actions.push({ note: "You can't invite " + p.name + " right now." });
     const ctx = { person: p.id };
@@ -369,7 +372,7 @@ var DolCards = (function () {
       "When 1776 comes, all thirteen colonies will be ranked. Let " + col.name + " stand first."
     ].forEach(function (t) { card.extras.push(el("p", "dc-note-words", t)); });
     card.extras.push(el("p", "dc-note-sign", a ? "Your friend, " + a.name : "The Assembly of " + col.name));
-    card.extras.push(el("p", "dc-note-ps", "P.S. There is a secret mission, for your eyes only. You will find it in your Overview, under your Council."));
+    card.extras.push(el("p", "dc-note-ps", "P.S. There is a secret mission, for your eyes only. You will find it in your Overview: press your rank."));
     card.extras.push(button("Begin", "dc-btn dc-begin", close));
     return card;
   }

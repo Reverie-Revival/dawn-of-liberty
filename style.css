@@ -640,7 +640,7 @@ body.matopen .tchip, body.desk-open .tchip, body:has(.adv-bubble:not([hidden])) 
 .flycoin { position: fixed; z-index: 30; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 7px; pointer-events: none; background: radial-gradient(circle at 35% 35%, #fff1c4, #e0bd65 55%, #9c7424); border: 1px solid #6d5018; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
 .flycoin.go { transition: transform 0.4s cubic-bezier(0.45, -0.25, 0.6, 1); }
 .tslot.thunk { animation: thunk 0.5s ease-out; }
-@keyframes thunk { 0% { transform: translateY(-22px) scale(1.12); } 55% { transform: translateY(2px) scale(0.96); } 75% { transform: translateY(-4px); } 100% { transform: none; } }
+@keyframes thunk { 0% { transform: translateY(-7px) scale(1.12); } 55% { transform: translateY(2px) scale(0.96); } 75% { transform: translateY(-4px); } 100% { transform: none; } }
 .rankflip { display: inline-grid; overflow: hidden; vertical-align: bottom; } .rankflip > span { grid-area: 1 / 1; }
 .rfold { animation: rankout 0.9s ease-in-out forwards; } .rfnew { animation: rankin 0.9s ease-in-out both; }
 .rankflip.up .rfnew { color: #9bd98a; } .rankflip.down .rfnew { color: #f2a08f; }
@@ -655,3 +655,6 @@ body.matopen .tchip, body.desk-open .tchip, body:has(.adv-bubble:not([hidden])) 
 @keyframes troublepulse { 0% { box-shadow: 0 0 0 0 rgba(217,80,58,0.85); } 70% { box-shadow: 0 0 0 9px rgba(217,80,58,0); } 100% { box-shadow: 0 0 0 0 rgba(217,80,58,0); } }
 @media (max-width: 900px) { .tstep:not(.now) span { display: none; } .tstep:not(.now) { padding-right: 4px; } .tboycott .twords { max-width: 60vw; } }
 @media (prefers-reduced-motion: reduce) { .flycoin { display: none; } .tslot.thunk, .rfold, .rfnew, .lotpin.ordered::before, .tbadge .bchip.tick.new, .tbadge .btrouble { animation: none !important; } .rfold { display: none; } }
+
+/* The tray must not cover the zoom buttons on a narrow screen (Fun Tester P-Q). */
+body:not(.desk-open) .tray { max-width: calc(100vw - 124px); }
