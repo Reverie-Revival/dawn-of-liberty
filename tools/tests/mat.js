@@ -123,4 +123,32 @@ const PREFS = { stance: "petition", boycott: "follow", followN: 3, joinPat: 30, 
   check(s.c.every((c) => c.pol[R.POLICY_KEYS.indexOf("focus")] === 0), "computers never set a focus");
 }
 
+// 6. The building goal must be worth chasing (Fun Tester K2): a builder that puts the goal's building first ends within 1 point of one that ignores it.
+{
+  const T = readFile(ROOT + "/tools/tests/sim.js");      // the plan robots' own builder (buys the best payback first)
+  globalThis.IDS = S.ids;
+  const buildBest = (0, eval)(T.slice(T.indexOf("function buildBest("), T.indexOf("function planOrdersFor(")) + "; buildBest");
+  const play = (chase) => {
+    let pts = 0, n = 0;
+    for (let sd = 1; sd <= 3; sd++) S.ids.forEach((seat) => {
+      let s = S.newGame(sd, { humans: [seat] });
+      for (let y = 0; y < 13; y++) {
+        const orders = {}; S.ids.forEach((x) => { if (x !== seat) orders[x] = S.computerOrders(s, x); });
+        const list = [];
+        const g = chase && M.goals(s, seat, orders).filter((q) => q.id.indexOf("build:") === 0)[0];
+        const first = g && { type: "invest", sector: g.id.slice(6) };
+        if (first && S.validateOrders(s, seat, { pol: {}, list: [first] }).ok) list.push(first);
+        buildBest(s, seat, list, {}, 4);
+        orders[seat] = { pol: {}, list };
+        s = S.resolveYear(s, orders).state;
+      }
+      pts += S.finalScores(S.finalVote(s, null).state).scores.filter((r) => r.id === seat)[0].total; n++;
+    });
+    return pts / n;
+  };
+  const plain = play(false), chasing = play(true);
+  print("  builder " + plain.toFixed(1) + ", building-goal chaser " + chasing.toFixed(1));
+  check(chasing >= plain - 1, "chasing the building goal should not lose more than 1 point (" + chasing.toFixed(1) + " against " + plain.toFixed(1) + ")");
+}
+
 print(problems ? "Dawn of Liberty mat: " + problems + " problem(s)" : "Dawn of Liberty mat: ok");

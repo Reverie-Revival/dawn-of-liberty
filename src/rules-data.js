@@ -163,15 +163,15 @@ var DolRules = (function () {
   // SET YOUR FOCUS (chunk K2, the player mat): one plan a player may lean on. Optional, free, changeable any year; computers never set it (they stay on
   // "none", so nothing about the computer colonies changes). Each has ONE small bonus and ONE drawback in units the game already has. Yearly unless said:
   // sales = share added to Coin from goods sold; growth = share added to yearly people growth; conTarget = the Contentment the colony drifts toward;
-  // fav/pat/svc/inf/def/sus/nt = that meter per year; coin = Coin per year, times colony size. Kept small on purpose: a lean, not a new way to win.
+  // fav/pat/svc/inf/def/sus/nt = that meter per year; west = share added to Coin from land sold west of the Line; coin = Coin per year, times colony size. Kept small on purpose: a lean, not a new way to win.
   R.FOCUS = [
     { id: "none", name: "No focus", bonus: "", drawback: "", fx: {} },
-    { id: "merchant", name: "Merchant", bonus: "Goods sell for 3% more Coin", drawback: "Contentment settles 3 lower: merchants come first", fx: { sales: 0.03, conTarget: -3 } },
-    { id: "grower", name: "Grower", bonus: "People grow 0.5% faster a year", drawback: "Goods sell for 3% less Coin: your own people eat first", fx: { growth: 0.005, sales: -0.03 } },
+    { id: "merchant", name: "Merchant", bonus: "Goods sell for 4% more Coin", drawback: "Contentment settles 3 lower: merchants come first", fx: { sales: 0.04, conTarget: -3 } },
+    { id: "grower", name: "Grower", bonus: "People grow 0.7% faster a year", drawback: "Goods sell for 3% less Coin: your own people eat first", fx: { growth: 0.007, sales: -0.03 } },
     { id: "courtier", name: "Courtier", bonus: "Crown Favor gains a little every year", drawback: "Patriot feeling falls, and gifts to the governor cost a few Coin", fx: { fav: 0.5, pat: -1.5, coin: -2 } },
-    { id: "patriot", name: "Patriot", bonus: "Patriot feeling and a little Service every year", drawback: "Crown Suspicion rises 2 a year", fx: { pat: 1, svc: 0.15, sus: 2 } },
-    { id: "statesman", name: "Statesman", bonus: "A little Influence every year", drawback: "Entertaining visitors costs a few Coin a year", fx: { inf: 0.5, coin: -3 } },
-    { id: "frontiersman", name: "Frontiersman", bonus: "Native trust and Defense rise every year", drawback: "Crown Favor slips a little every year", fx: { nt: 2, def: 1, inf: 0.1, fav: -0.5 } }
+    { id: "patriot", name: "Patriot", bonus: "Patriot feeling and a little Service every year", drawback: "Crown Suspicion rises 2 a year", fx: { pat: 1, svc: 0.08, sus: 2 } },
+    { id: "statesman", name: "Statesman", bonus: "A little Influence every year", drawback: "Entertaining visitors costs a few Coin a year", fx: { inf: 0.4, coin: -3 } },
+    { id: "frontiersman", name: "Frontiersman", bonus: "Native trust and a little Defense rise every year, and land sold west of the Line pays more", drawback: "Crown Favor slips a little every year", fx: { nt: 2, def: 0.5, west: 0.25, fav: -0.25 } }
   ];
   R.POLICY_NAMES.focus = R.FOCUS.map(function (f) { return f.id; });
 

@@ -54,7 +54,13 @@ var DolPlans = (function () {
     return R.PLAN_TRACKS.map(function (t) {
       var steps = t.steps.map(function (st) {
         var m = measure(state, i, st);
-        return { name: st.name, gives: st.gives, desk: st.desk, from: st.from && state.year < st.from ? st.from : 0, done: m.done, frac: m.frac, words: progressWords(st, m) };
+        // a boycott can only be joined in the years one is called: say when the next one is instead of sending the player there
+        var closed = "";
+        if (st.kind === "boycotts" && !m.done && R.BOYCOTT_YEARS.indexOf(state.year) < 0) {
+          var later = R.BOYCOTT_YEARS.filter(function (y) { return y > state.year; })[0];
+          closed = later ? "Next one: " + later : "No more boycotts";
+        }
+        return { name: st.name, gives: st.gives, desk: st.desk, from: st.from && state.year < st.from ? st.from : 0, closed: closed, done: m.done, frac: m.frac, words: progressWords(st, m) };
       });
       var sum = 0, done = 0, next = null;
       steps.forEach(function (x) { sum += x.frac; if (x.done) done++; else if (!next) next = x; });
@@ -104,8 +110,14 @@ var DolPlans = (function () {
     var turn = function (list) { if (!list.length) return list; var n = rot % list.length; return list.slice(n).concat(list.slice(0, n)); };
     var add = function (o) { o.goal.cat = cat; o.goal.from = value(state, i, o.goal.key); out.push(o); };
     if (cat === "works") {
-      var legal = L.invest.filter(function (x) { return x.legal; }).sort(function (a, b) { return a.cost - b.cost; });
-      turn(legal.slice(0, 5)).forEach(function (x) {
+      // a goal should be a GOOD building: rank by yearly return for the cost (not cheapness), and rotate through the best three
+      var payback = function (x) {
+        var k = sector(x.sector), sec = R.SECTORS[k], gain = sec.coin;
+        R.GOODS.forEach(function (g, n) { gain += sec.out[n] * g.basePrice; });
+        return (gain * Math.pow(R.DIMINISHING, c.s[k]) - sec.upkeep) / Math.max(1, x.cost);
+      };
+      var legal = L.invest.filter(function (x) { return x.legal; }).sort(function (a, b) { return payback(b) - payback(a); });
+      turn(legal.slice(0, 3)).concat(legal.slice(3)).forEach(function (x) {
         add({ goal: { id: "build:" + x.sector, plan: BUILD_PLAN[x.sector], key: "lvl:" + x.sector, target: c.s[sector(x.sector)] + 1, desk: BUILD_DESK[x.sector] || "trade",
           text: "Build or improve " + BUILD_WORDS[x.sector], how: "Build it in one of your towns." }, orders: { list: [{ type: "invest", sector: x.sector }] } });
       });

@@ -7,8 +7,8 @@ Code: `src/mat.js` + `mat.css` (screen), `src/plans.js` (track and goal rules), 
 (`R.FOCUS`, `R.PLAN_TRACKS`, `R.GOALS`). Test: `tools/tests/mat.js`. Screenshot link: `&screen=mat&plan=patriot&focus_plan=patriot`.
 
 ## Choices made
-- **Tracks** are five steps each, all things the rules already do, read from the state. The marker is the average of the
-  five bars; "0 of 5" counts finished steps only. A step can slip back (Contentment, Favor): the track shows today.
+- **Tracks** are five steps each, all things the rules already do, read from the state. Drawn as five segments, one per step, each
+  filled by that step's own bar (a striped part shows this year's orders); "0 of 5" counts finished steps only. A step can slip back (Contentment, Favor): the track shows today.
 - **Goals** are fixed at the start of the year. Each is offered only when a set of orders played through the real engine
   meets it together with the other two, so all three can be done in the same year. Judged after the year; a star each;
   **no points**. A later order of your own can still spoil one (the card then shows an empty star).
@@ -36,3 +36,14 @@ from 23% to 71% of games won, which is why the numbers are this small.
 ## Open
 - Goals lean easy in some years (growth). Fun Tester should say whether stars feel earned.
 - The mat is not yet the Overview (chunk M), and the rank badge still opens Objectives.
+
+## Fun Tester fixes (2026-12-29, report fun-tester-2026-12-29-K2.md)
+- Building goal: ranks by yearly return for the cost and rotates through the best three (was the five cheapest). Test in
+  `mat.js`: builder 180.2, building-goal chaser 179.7 (was 170.3).
+- Focus numbers now (these replace the table above): Merchant sales +4%, Grower growth +0.7%, Patriot Service +0.08,
+  Statesman Influence +0.4, Frontiersman Defense +0.5, Favor -0.25, no Influence, and +25% Coin from land west of the Line.
+  6 seeds x 13 seats, points (no focus / own focus): Merchant 184.6 / 186.2, Grower 189.7 / 191.4, Courtier 192.4 / 195.4,
+  Patriot 179.3 / 179.2, Statesman 187.2 / 187.0, Frontiersman 184.3 / 185.5.
+- Still unsolved: Merchant focus is now the broadly useful one (+1.3 to +3.6 points on every plan, most on Patriot);
+  Patriot's own focus adds no points (wins 23% to 28%) and Statesman's none; Courtier focus lowers most other plans.
+- Mat: a closed boycott says "Next one: 1767" with no button; a line under the slot boxes says what opens the next slot.

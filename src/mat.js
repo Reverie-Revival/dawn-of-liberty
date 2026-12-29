@@ -100,12 +100,17 @@
     if (foc && foc.current === t.id) line1.appendChild(el("span", "mt-flag", "Your focus"));
     line1.appendChild(el("em", null, t.done + " of " + t.of));
     head.appendChild(line1);
-    var rail = el("span", "mt-rail"), fill = el("i", "mt-fill"); fill.style.width = (100 * t.at) + "%"; rail.appendChild(fill);
-    for (var k = 1; k <= t.of; k++) { var pip = el("i", "mt-pip" + (k <= t.done ? " on" : "")); pip.style.left = (100 * k / t.of) + "%"; rail.appendChild(pip); }
-    if (t.after > t.at + 0.004) { var ghost = el("i", "mt-marker ghost"); ghost.style.left = (100 * t.after) + "%"; ghost.title = "After this year, with your orders"; rail.appendChild(ghost); }
-    var mk = el("i", "mt-marker"); mk.style.left = (100 * t.at) + "%"; rail.appendChild(mk);
+    var rail = el("span", "mt-rail");      // one segment per step, each filled by that step's own bar, so "0 of 5" agrees with what is drawn
+    t.steps.forEach(function (s) {
+      var seg = el("i", "mt-seg" + (s.done ? " done" : ""));
+      if (!s.done && s.after > s.frac + 0.004) { var ghost = el("i", "mt-fill ghost"); ghost.style.width = (100 * s.after) + "%"; seg.appendChild(ghost); seg.title = s.name + ": the faint part is after this year, with your orders"; }
+      else seg.title = s.name + ": " + s.words;
+      var fill = el("i", "mt-fill"); fill.style.width = (100 * s.frac) + "%"; seg.appendChild(fill);
+      if (s.done) seg.appendChild(el("b", null, "\u2713"));
+      rail.appendChild(seg);
+    });
     head.appendChild(rail);
-    head.appendChild(el("span", "mt-next", t.next ? "Next: " + t.next.name + ". " + t.next.gives + "." : "Every step is done."));
+    head.appendChild(el("span", "mt-next", t.next ? "Next: " + t.next.name + ". " + t.next.gives + "." + (t.next.closed ? " " + t.next.closed + "." : "") : "Every step is done."));
     row.appendChild(head);
     var medals = el("div", "mt-medals"); medals.dataset.roads = t.roads.join(" "); row.appendChild(medals);      // power medals will sit here (Powers design); empty until then
     if (isOpen) row.appendChild(trackDetail(t, foc));
@@ -120,8 +125,8 @@
       li.appendChild(el("span", "mt-tick", s.done ? "✓" : ""));
       var w = el("div"); w.appendChild(el("b", null, s.name)); w.appendChild(el("small", null, s.gives + (s.from ? ". Opens in " + s.from : "") + "."));
       li.appendChild(w);
-      li.appendChild(el("em", null, s.done ? "" : s.words));
-      if (!s.done && !s.from) li.appendChild(button(DESK_NAMES[s.desk], "mt-go", function () { goDesk(s.desk); }));
+      li.appendChild(el("em", null, s.done ? "" : s.closed || s.words));
+      if (!s.done && !s.from && !s.closed) li.appendChild(button(DESK_NAMES[s.desk], "mt-go", function () { goDesk(s.desk); }));
       ol.appendChild(li);
     });
     box.appendChild(ol);
@@ -169,8 +174,21 @@
       slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.grown ? "Open slot " + info.slot + " for " + Math.round(info.cost) + " Coin in the tray" : "Slot " + info.slot + " needs " + NUM.format(info.people) + " people"; sl.appendChild(s); });
       sl.appendChild(el("small", null, Math.max(0, slots.slots - slots.normal) + " free. Buildings and laws need no slot."));
       box.appendChild(sl);
+      if (slots.locked[0]) box.appendChild(nextSlotLine(slots.locked[0]));
     }
     return box;
+  }
+
+  // What opens the next shut slot, in words (an iPad has no hover tips), as a button when it can be bought now.
+  function nextSlotLine(info) {
+    var name = "Slot " + info.slot + ": open it for " + Math.round(info.cost) + " Coin";
+    if (!info.grown) return el("p", "mt-slotline", "Slot " + info.slot + " opens at " + NUM.format(info.people) + " people (then " + Math.round(info.cost) + " Coin).");
+    if (!safe(function () { return DolPlay.canAdd({ type: "slot" }).ok; }, false)) return el("p", "mt-slotline", name + ". You need more Coin.");
+    return button(name, "mt-go mt-slotbuy", function () {
+      var r = safe(function () { return DolPlay.addOrder({ type: "slot" }); }, { ok: false });
+      if (r && r.ok !== false) say("order:add", { order: r.order });
+      render();
+    });
   }
 
   function render() {

@@ -143,7 +143,7 @@ var DolSim = (function () {
     return state;
   }
   // Frontier land only sells well once it is surveyed and a treaty says where the boundary runs.
-  function westCoin(c) { return R.WEST_COIN * (c.sa[ACT_IDX.survey] ? R.SURVEY.westCoin : 1) * (c.sa[ACT_IDX.treaty] ? R.TREATY_WEST_COIN : 1); }
+  function westCoin(c) { return R.WEST_COIN * (1 + (focusFx(c).west || 0)) * (c.sa[ACT_IDX.survey] ? R.SURVEY.westCoin : 1) * (c.sa[ACT_IDX.treaty] ? R.TREATY_WEST_COIN : 1); }
   // OPPOSITES (Fun Tester, chunks I to K): a colony cannot collect the good side of two choices that pull against each other. Both are named on the cards.
   function westPushed(c) { return c.pol[P_WEST] === 1; }
   function westNewcomers(c) { return westPushed(c) && c.pol[P_LAND] !== 2; }      // strict land sales and pushing west: the newcomers stay away

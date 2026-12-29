@@ -913,8 +913,8 @@ var DolPlay = (function () {
     var now = DolPlans.tracks(copy(G.state), G.eid);
     if (!isOver() && sim().validateOrders(G.state, G.eid, engineOrders(G.draft)).ok) {
       var end = DolPlans.tracks(endStateNow(), G.eid);
-      now.forEach(function (t, k) { t.after = end[k].at; t.focus = end[k].focus; });
-    } else now.forEach(function (t) { t.after = t.at; });
+      now.forEach(function (t, k) { t.after = end[k].at; t.focus = end[k].focus; t.steps.forEach(function (s, j) { s.after = end[k].steps[j].frac; }); });
+    } else now.forEach(function (t) { t.after = t.at; t.steps.forEach(function (s) { s.after = s.frac; }); });
     return now;
   }
   // Which plan the draft leans on (the standing law unless the draft changes it), and the whole list of focus choices with their words.
