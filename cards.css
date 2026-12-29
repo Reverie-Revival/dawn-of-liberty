@@ -163,3 +163,18 @@
 .dc-store td:not(:first-child), .dc-store th:not(:first-child) { text-align: left; white-space: normal; }
 .dc-store td:last-child { font-size: 12px; font-weight: 400; color: #4a3a1a; }
 .dc-store td:nth-child(2) { width: 38%; }
+
+/* The Overview (chunk M): tabs, rank, score bars, goals. */
+.ov-tabs { display: flex; margin: 4px 0 10px; }
+.dolcard .ov-tab { flex: 1; min-height: 44px; padding: 4px 3px; font: 700 13px/1.15 Georgia, serif; color: #3a2610; background: rgba(255,255,255,0.4); border: 1px solid #8a6a2e; border-radius: 0; margin-left: -1px; cursor: pointer; touch-action: manipulation; }
+.dolcard .ov-tab:first-child { border-radius: 6px 0 0 6px; margin-left: 0; } .dolcard .ov-tab:last-child { border-radius: 0 6px 6px 0; }
+.dolcard .ov-tab.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; }
+.ov-rank { text-align: center; margin: 6px 0; } .ov-rank b { display: block; font-size: 32px; color: #3a2610; }
+.ov-change { font-size: 14px; color: #6a4f24; } .ov-change.up { color: #2e6b2a; font-weight: 700; } .ov-change.down { color: #9a2f22; font-weight: 700; }
+.ov-parts, .ov-goals, .ov-goods { list-style: none; margin: 4px 0; padding: 0; }
+.ov-parts li { margin: 7px 0; } .ov-phead { display: flex; justify-content: space-between; font-size: 15px; }
+.ov-bar { display: block; height: 9px; background: rgba(138,106,46,0.2); border-radius: 5px; overflow: hidden; } .ov-bar i { display: block; height: 100%; background: linear-gradient(#e0bd65, #b98f34); }
+.ov-parts small { display: block; font-size: 12.5px; color: #6a4f24; }
+.ov-goals li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px dotted #cdb97a; font-size: 14.5px; }
+.ov-star { color: #8a6a2e; font-size: 18px; line-height: 1; } .ov-goals li.on .ov-star { color: #b8860b; }
+.ov-goods li { margin: 6px 0; font-size: 14px; }

@@ -52,8 +52,8 @@ var DolAdvisorScript = (function () {
     { id: "treasury", year: 1763, tour: true, target: { tut: "treasury", or: { tut: "coin" } }, wait: "next", showMe: { openCard: "treasury" },
       say: "This is your Treasury. Coin comes in from taxes and sales, and goes out for upkeep and orders. Press Show me to see this year line by line." },
 
-    { id: "standings", year: 1763, tour: true, target: { tut: "standings" }, wait: "next", showMe: { openCard: "objectives" },
-      say: "This badge is your rank among the thirteen colonies if the game ended today. Press it any time to open your Objectives and see everyone's score." },
+    { id: "standings", year: 1763, tour: true, target: { tut: "standings" }, wait: "next", showMe: { openCard: "overview" },
+      say: "This badge opens your Overview: your rank once the first year is played, your secret Mission, and how to play. Press it any time." },
 
     { id: "mat", year: 1763, tour: true, target: { tut: "mat", or: { tut: "mat-button" } }, wait: "next", showMe: { openMat: true },
       say: "This is your Player mat. It holds three small goals for the year, each worth a star, and six ways to play, each a track you fill by what you do. When you wonder what to do next, open it: it tells you." },

@@ -15,6 +15,7 @@
 # 12. Tests order slots (tools/tests/slots.js).
 # 13. Tests the player mat: six plan tracks, this year's goals and stars, set-your-focus (tools/tests/mat.js).
 # 14. Tests the mailbox: letters one at a time, the advisor waits his turn (tools/tests/letters.js).
+# 15. Tests the Overview score page (tools/tests/overview.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -100,6 +101,11 @@ echo "14. Mailbox: letters read one at a time, the advisor waits his turn (tools
 result=$("$JSC" tools/tests/letters.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "letters test failed"
+
+echo "15. Overview: no place before a year is played, parts add up, unmet colonies unnamed (tools/tests/overview.js)"
+result=$("$JSC" tools/tests/overview.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "overview test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

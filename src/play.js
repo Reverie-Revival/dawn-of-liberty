@@ -629,7 +629,7 @@ var DolPlay = (function () {
     var rows = fs.scores.map(function (r) {
       var row = { rank: r.rank, id: mapId(r.id), name: r.name, total: r.total, wealth: r.wealth, people: r.people, service: r.service,
         influence: r.influence, mission: r.mission, you: r.id === G.eid };
-      if (row.you) mine = { wealth: r.wealth, people: r.people, service: r.service, influence: r.influence, mission: r.mission, total: r.total, rank: r.rank };
+      if (row.you) mine = { wealth: r.wealth, people: r.people, service: r.service, influence: r.influence, mission: r.mission, favor: r.favor, defense: r.defenseBonus, total: r.total, rank: r.rank };
       if (r.rank === 1) leader = { id: row.id, name: row.name };
       return row;
     });
@@ -638,9 +638,24 @@ var DolPlay = (function () {
     if (above) gapUp = { name: above.name, rank: above.rank, points: above.total - mine.total };
     var cMe = G.state.c[sim().ids.indexOf(G.eid)];
     var value = { gapUp: gapUp, buildingWorth: rules().BUILDING_VALUE * cMe.inv, ending: fs.ending, endingName: fs.endingName, mult: copy(E.mult), rank: mine.rank, of: rows.length, leader: leader, rows: rows,
-      mine: { wealth: mine.wealth, people: mine.people, service: mine.service, influence: mine.influence, mission: mine.mission, total: mine.total } };
+      mine: { wealth: mine.wealth, people: mine.people, service: mine.service, influence: mine.influence, mission: mine.mission, favor: mine.favor, defense: mine.defense, total: mine.total } };
     stCache = { key: key, value: value };
     return copy(value);
+  }
+
+  // THE OVERVIEW's score page (chunk M). met(colonyMapId) says whether the fog of war has let you meet a colony; with no test, all are met.
+  // ranked is false until a year has been played: before that the order comes only from where each colony starts, so no place is shown.
+  // change = places gained last year (null after the first year, as there is no earlier place to compare with). An unmet colony's name is null.
+  // parts add up to total: each is the points as they count today, so the screen never has to name a multiplier.
+  function scoreboard(met) {
+    var st = standings(), ranked = !!G.last || G.state.year > 1763, seen = function (id) { return id === G.player || !met || !!met(id); };
+    var change = ranked && G.last && G.last.year > 1763 && typeof G.last.rankBefore === "number" ? G.last.rankBefore - st.rank : null;
+    var parts = ["wealth", "people", "service", "influence", "mission"].map(function (k) { return { id: k, points: st.mine[k] * st.mult[k] }; });
+    parts.push({ id: "other", points: st.mine.favor + st.mine.defense });
+    var above = ranked ? st.rows.filter(function (r) { return r.rank === st.rank - 1; })[0] : null;
+    return { ranked: ranked, rank: ranked ? st.rank : null, of: st.of, change: change, total: st.mine.total, parts: parts,
+      ahead: above ? { name: seen(above.id) ? above.name : null, rank: above.rank, points: above.total - st.mine.total } : null,
+      rows: ranked ? st.rows.map(function (r) { return { rank: r.rank, name: seen(r.id) ? r.name : null, total: r.total, you: r.you }; }) : [] };
   }
 
   // Your secret Mission: its text and how many steps are done of how many are needed.
@@ -1099,6 +1114,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
+    market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission
   };
 })();

@@ -852,7 +852,7 @@
     document.body.appendChild(council);
     // The Standings badge sits right under the Council: your place among the thirteen if the game ended today.
     badge = el("button", "standbadge"); badge.type = "button"; badge.id = "standbadge"; badge.hidden = true; badge.setAttribute("data-tut", "standings");
-    badge.addEventListener("click", function () { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "objectives", id: "objectives" }); });
+    badge.addEventListener("click", function () { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "overview", id: "overview" }); });
     document.body.appendChild(badge);
     buildResBar();
   }
@@ -888,7 +888,7 @@
     } else if (id === "people") {
       out.push(["People", NUM_FMT.format(Math.round(e.people.now)) + " live in your colony" + (e.people.end != null ? "; about " + NUM_FMT.format(Math.round(e.people.end)) + " next year." : ".")]);
       if (e.people.last != null) out.push(["", "Last year: " + sg(e.people.last) + "."]);
-      out.push(["em", "Open your Objectives."]);
+      out.push(["em", "Open your Overview."]);
     } else {
       const g = e.goods.filter(function (x) { return x.id === id; })[0];
       if (!g) return out;
@@ -914,7 +914,7 @@
   }
   function openRes(id) {
     if (typeof DolCards === "undefined" || !DolCards.open) return;
-    DolCards.open(id === "coin" ? { kind: "treasury", id: "treasury" } : id === "people" ? { kind: "objectives", id: "objectives" } : { kind: "storehouse", id: "storehouse" });
+    DolCards.open(id === "coin" ? { kind: "treasury", id: "treasury" } : id === "people" ? { kind: "overview", id: "overview" } : { kind: "storehouse", id: "storehouse" });
   }
   function refreshBar() {
     if (!bar) return;
@@ -963,13 +963,18 @@
     badge.hidden = !st;
     if (!st) return;
     badge.textContent = "";
-    badge.appendChild(el("b", null, ordinal(st.rank) + " of " + st.of));
-    // Progress you can see before the rank moves: points now, and how many you gained last year (building counts at once, through Wealth).
-    let lr = null; try { lr = DolPlay.lastResult(); } catch (e) { lr = null; }
+    // Before a year is played the order only reflects where each colony starts, so no place is shown (chunk M).
+    let sb = null, lr = null; try { sb = DolPlay.scoreboard(); lr = DolPlay.lastResult(); } catch (e) { sb = null; }
+    const ranked = !sb || sb.ranked;
+    const top = el("b", ranked ? null : "sbnone", ranked ? ordinal(st.rank) + " of " + st.of : "Not ranked yet");
+    if (ranked && sb && sb.change) top.appendChild(el("i", sb.change > 0 ? "sbup" : "sbdown", (sb.change > 0 ? "\u25b2" : "\u25bc") + Math.abs(sb.change)));
+    badge.appendChild(top);
+    // Progress you can see before the rank moves: points gained last year (building counts at once, through Wealth).
     const gain = lr && lr.points ? lr.points.after - lr.points.before : null;
-    badge.appendChild(el("small", "sbmore", (gain != null ? (gain >= 0 ? "+" : "\u2212") + num(Math.abs(Math.round(gain * 10) / 10)) + " this year" : "Overview") + " \u25B8"));
-    badge.title = pointsWords(st, gain) + " Click to open your Overview, with all thirteen colonies.";
-    badge.setAttribute("aria-label", "Standings: " + ordinal(st.rank) + " of " + st.of + ". Click to open your Overview.");
+    badge.appendChild(el("small", "sbmore", (gain != null ? (gain >= 0 ? "+" : "\u2212") + num(Math.abs(Math.round(gain * 10) / 10)) + " \u00b7 " : "") + "Overview \u25b8"));
+    const place = ranked ? ordinal(st.rank) + " of " + st.of : "Not ranked yet: end your first year";
+    badge.title = (ranked ? pointsWords(st, gain) : place + ".") + " Click to open your Overview.";
+    badge.setAttribute("aria-label", place + ". Click to open your Overview.");
   }
   // What an order costs, read from the engine's list of legal orders.
   function costOf(o, legal) {

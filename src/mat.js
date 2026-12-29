@@ -201,7 +201,12 @@
     var board = el("div", "mat" + (fresh ? " in" : "")); fresh = false; board.setAttribute("role", "dialog"); board.setAttribute("aria-modal", "true"); board.setAttribute("aria-label", "Your player mat"); board.setAttribute("data-tut", "mat");
     var head = el("header", "mt-top");
     var title = el("div", "mt-title"); title.appendChild(el("small", null, "Year " + g.year)); title.appendChild(el("h2", null, safe(function () { return DolPlay.colonyName(DolPlay.player()); }, "Your colony") + ": your mat")); head.appendChild(title);
-    if (st) { var rank = el("div", "mt-rank"); rank.appendChild(el("b", null, ordinal(st.rank))); rank.appendChild(el("small", null, "of " + st.of)); head.appendChild(rank); }
+    if (st) {      // the rank links to the Overview (chunk M); no place is shown before a year has been played
+      var sb = safe(function () { return DolPlay.scoreboard(); }, null), ranked = !sb || sb.ranked;
+      var rank = button("", "mt-rank", function () { close(); if (typeof DolCards !== "undefined") DolCards.open({ kind: "overview", id: "overview" }); });
+      rank.appendChild(el("b", null, ranked ? ordinal(st.rank) : "\u2013")); rank.appendChild(el("small", null, ranked ? "of " + st.of + " \u25b8" : "not ranked \u25b8"));
+      rank.setAttribute("aria-label", "Open your Overview"); head.appendChild(rank);
+    }
     var x = button("×", "mt-close", close); x.setAttribute("aria-label", "Close your mat"); head.appendChild(x);
     board.appendChild(head);
     var step = nextStep(g, slots, foc), ns = el("div", "mt-nextstep"); ns.setAttribute("data-tut", "mat-next"); ns.appendChild(el("span", null, step.text));
