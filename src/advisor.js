@@ -138,7 +138,7 @@ var DolAdvisor = (function () {
   // ---- Which step is next? --------------------------------------------------------------------------------------
   // A step waits for its year. If the player has moved past a step's year (a loaded game, or they raced ahead), skip it.
   function settle() {
-    while (idx < steps.length && steps[idx].year < year && !steps[idx].tour) idx++;   // tour steps are for any year (a replay)
+    while (idx < steps.length && steps[idx].year < year && !steps[idx].tour && steps[idx].id !== "tour-offer") idx++;   // tour steps are for any year (a replay)
     if (idx >= steps.length) finished = true;
   }
 

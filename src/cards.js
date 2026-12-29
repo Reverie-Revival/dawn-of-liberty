@@ -852,8 +852,6 @@ var DolCards = (function () {
       add(el("p", "dc-where", "Stars won so far: " + g.stars + ". Stars add no points."));
     } else add(el("p", "dc-where", "No more goals: the years are over."));
     if (typeof DolMat !== "undefined") add(button("Open your player mat: goals and six plans", "dc-btn ov-mat", function () { close(); DolMat.open(); }));
-    add(el("h4", "dc-sec", "Side objectives"));
-    add(el("p", "dc-where", "Coming soon: small public goals any colony can race for."));
   }
   function howTab(add) {
     const how = el("ol", "dc-how"); HOW_TO_PLAY.forEach(function (t) { how.appendChild(el("li", null, t)); }); add(how);

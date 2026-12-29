@@ -400,6 +400,7 @@
     const list = [{ id: "news:" + year, kind: "news", spec: { kind: "news", id: year } }];
     if (have("DolActions") && DolActions.events && DolActions.events().length) list.push({ id: "trouble:" + year, kind: "trouble" });
     state.newsOpen = true;
+    closePanel();   // nothing sits over the new envelopes
     DolLetters.deliver(list);
     bus("news:open", { year: year });
   }
@@ -507,7 +508,7 @@
     Object.keys(people).forEach(function (id) { state.pops[id] = people[id]; });
     syncBuilt();
     map.view.version++;
-    if (state.selected && !(state.selected.type === "town" && have("DolCards"))) openPanel(state.selected);
+    if (state.selected && !ui.panel.hidden && !(state.selected.type === "town" && have("DolCards"))) openPanel(state.selected);   // only redraw a panel that is already open
     map.requestDraw();
     refreshAll();
   }
@@ -551,7 +552,7 @@
   }
   function refreshAfterFog() { // a selection that is now hidden closes; others refresh
     if (!state.selected) return;
-    if (state.selected.type === "town" && !T13.townInfo(state.selected.id, visibilityOf(T13.townById[state.selected.id].colony))) selectNothing(); else openPanel(state.selected);
+    if (state.selected.type === "town" && !T13.townInfo(state.selected.id, visibilityOf(T13.townById[state.selected.id].colony))) selectNothing(); else if (!ui.panel.hidden) openPanel(state.selected);
   }
 
   // ---- 7. Draw: what the screen shows -------------------------------------------------------------------------------------------
