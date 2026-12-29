@@ -654,7 +654,7 @@
     // Pop-ups (offset sizes, so a slide-in animation does not matter): a wide one is a bottom sheet and lifts the bottom edge;
     // a narrow one is a side panel and takes that side.
     ["decide", "panel"].map(function (id) { return document.getElementById(id); }).concat(Array.prototype.slice.call(document.querySelectorAll(".dolcard"))).forEach(function (e) {
-      if (!shown(e)) return;
+      if (!shown(e) || e.classList.contains("wide")) return;   // an expanded desk covers the map on purpose: do not squeeze the colony into the sliver beside it
       const w = e.offsetWidth, x = e.offsetLeft;
       if (w >= W * BAND_SHEET_SHARE) band.b = Math.max(band.b, H - e.offsetTop + g);
       else if (x + w / 2 < W / 2) band.l = Math.max(band.l, x + w + g);
@@ -757,7 +757,7 @@
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
     DolBus.on("card:open", function () { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); });
-    ["card:open", "screen:open", "screen:close"].forEach(function (n) { DolBus.on(n, function () { checkBand(); setTimeout(checkBand, 60); }); });
+    ["card:open", "screen:open", "screen:close", "screen:size"].forEach(function (n) { DolBus.on(n, function () { checkBand(); setTimeout(checkBand, 60); }); });
     DolBus.on("card:close", function () {
       refreshAll();
     });
@@ -790,6 +790,7 @@
       if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
       if (q.get("screen") === "mat") { if (have("DolMat")) { const pl = q.get("plan"); setTimeout(function () { DolMat.open(pl); }, 300); } }
       else if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
+      if (q.get("expand") === "1") setTimeout(function () { const b = document.querySelector(".dexpand"); if (b) b.click(); }, 500);   // test option: the desk expanded
       // &focus_plan=patriot sets the player's focus in the draft (for screenshots).
       if (q.get("focus_plan") && DolPlay.setPolicy) DolPlay.setPolicy("focus", q.get("focus_plan"));
       // Test option: &scrollto=goods-strip scrolls the open desk so the element with that data-tut name is at the top (for screenshots).

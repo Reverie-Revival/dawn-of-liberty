@@ -499,8 +499,10 @@ var DolCards = (function () {
   const PLAN_SHORT = { merchant: "Merchant", grower: "Grower", courtier: "Courtier", patriot: "Patriot", statesman: "Statesman", frontiersman: "Frontiersman" };
   const PLAN_TIP = { merchant: "The Merchant plan: get rich by trade.", grower: "The Grower plan: fill the land with happy people.", courtier: "The Courtier plan: work with the Crown.",
     patriot: "The Patriot plan: lead the cause.", statesman: "The Statesman plan: make friends among the colonies.", frontiersman: "The Frontiersman plan: expand west." };
+  const CHIP_TIP = { get: "You get", cost: "It costs", worse: "It makes worse" };
   function chipNode(c, cls) {
     const s = el("span", "slotchip " + cls);
+    if (CHIP_TIP[cls]) { s.dataset.tip = CHIP_TIP[cls]; s.dataset.tipText = c.text; }
     if (c.icon && typeof DolMarkers !== "undefined" && DolMarkers.icon) s.appendChild(DolMarkers.icon(c.icon, 16));
     s.appendChild(el("span", null, c.text));
     return s;
@@ -520,7 +522,7 @@ var DolCards = (function () {
     const pl = el("span", "slotchips");
     const lean = safe(function () { return plays().focus().current; }, "none");      // the plan set on the player mat is marked on every card
     e.goodFor.forEach(function (k) {
-      const c = el("span", "slotchip plan" + (k === lean ? " focus" : "")); c.title = (PLAN_TIP[k] || k) + (k === lean ? " This is your focus." : "");
+      const c = el("span", "slotchip plan" + (k === lean ? " focus" : "")); c.dataset.tip = PLAN_SHORT[k] || k; c.dataset.tipText = (PLAN_TIP[k] || k) + (k === lean ? " This is your focus." : "");
       if (typeof DolMarkers !== "undefined" && DolMarkers.icon) c.appendChild(DolMarkers.icon(PLAN_ICON[k] || "mission", 16));
       c.appendChild(el("span", null, PLAN_SHORT[k] || k)); pl.appendChild(c);
     });
@@ -643,7 +645,7 @@ var DolCards = (function () {
   function paintTouch(node, dir) {
     node.className = "tch " + (dir > 0 ? "up" : dir < 0 ? "down" : "flat");
     const mark = node.querySelector(".tmark"); if (mark) mark.textContent = dir > 0 ? "\u25B2" : dir < 0 ? "\u25BC" : "=";
-    node.title = TOUCH_NAME[node.dataset.touch] + ": " + (dir > 0 ? "better" : dir < 0 ? "worse" : "about the same");
+    node.dataset.tip = TOUCH_NAME[node.dataset.touch]; node.dataset.tipText = dir > 0 ? "This makes it better." : dir < 0 ? "This makes it worse." : "About the same.";
   }
   function touchesNode(act) {
     const t = act && act.touches; if (!t) return null;

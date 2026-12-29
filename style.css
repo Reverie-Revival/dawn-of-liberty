@@ -574,3 +574,49 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 #decide .aidcard .aidpick button.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
 #decide summary { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gold); }
 #decide .favorcard details.fcost summary { color: #ffb4a0; font-size: 11px; }
+
+/* ---- Chunk N: the full-height desk panel, Expand, one card per building, tooltips -------------------------------------------- */
+.restag.tiptag { z-index: 20; }
+[data-tip] { cursor: help; }
+button[data-tip] { cursor: pointer; }
+#decide .dhead { padding-top: 10px; gap: 8px; }
+#decide .dtitle b { font-size: 24px; }
+#decide .dexpand { min-height: 40px; padding: 4px 10px; font-size: 13px; }
+#decide .djump { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 16px 0; }
+#decide .djump .jbtn { min-height: 32px; padding: 2px 10px; font-size: 13px; border-radius: 16px; }
+#decide .dbody { padding-top: 6px; }
+#decide .dfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 7px 16px 9px; }
+#decide .dfoot .dnotice { flex: 1 0 100%; margin: 0; }
+#decide .dfoot .dslots { margin: 0; }
+#decide .dfoot button.done { width: auto; flex: 1; min-height: 40px; }
+#decide .bcard { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid rgba(201,162,75,0.25); }
+#decide .townpick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 4px; }
+#decide .townpick b { flex: 1 0 100%; color: #fff1c4; font-size: 14.5px; }
+#decide .tchip { min-height: 32px; padding: 3px 9px; font-size: 12.5px; border-radius: 16px; }
+#decide .tchip.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
+#decide .tchip.off { opacity: 0.55; }
+#decide .tchip.tlink { margin: 0 0 0 auto; font-style: italic; }
+#decide:not(.wide) .actwrap .dc-slots ~ .tches, #decide:not(.wide) .randolph .dc-slots ~ .tches { display: none; }   /* the four rows already say it; Expand shows both */
+@media (pointer: coarse) { #decide .tchip, #decide .djump .jbtn { min-height: 40px; } }
+
+/* Wide screens: the desk runs from the resource bar to the bottom; the Council, badge and tray move over to stay in view. */
+@media (min-width: 901px) {
+  #decide { top: calc(var(--topbar-h) + var(--res-h) + 6px); bottom: 8px; }
+  body.desk-open .council, body.desk-open .standbadge { left: calc(var(--decide-w) + 22px); }
+  body.desk-open .tray { left: calc(50% + (var(--decide-w) + 12px) / 2); max-width: calc(100vw - var(--decide-w) - 32px); }
+  body.desk-open .tray .tbtn.tdesk .tlab { display: none; }
+}
+/* Expanded: wider, with the cards side by side. The tray waits underneath (the panel has its own End the year button). */
+#decide.wide { width: min(1040px, calc(100vw - 24px)); z-index: 8; }
+#decide.wide .dbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 18px; align-content: start; align-items: start; }
+#decide.wide .dbody > * { grid-column: 1 / -1; }
+#decide.wide .dbody > .policy { grid-column: auto; }
+#decide.wide .ogroup { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 8px 14px; align-items: start; }
+#decide.wide .ogroup > h4, #decide.wide .ogroup > p { grid-column: 1 / -1; }
+body.desk-wide .tray { visibility: hidden; }
+@media (max-width: 900px) { #decide.wide { left: 0; right: 0; width: auto; height: calc(100% - var(--topbar-h) - 4px); } }
+/* The advisor's round button moves out of the desk's way. */
+@media (min-width: 901px) { body.desk-open .adv-btn { left: calc(var(--decide-w) + 20px); bottom: 210px; } body.desk-wide .adv-btn { left: auto; right: 14px; } }
+@media (max-width: 900px) { body.desk-open .adv-btn { bottom: calc(min(68vh, 640px) + 8px); } body.desk-wide .adv-btn { display: none; } }
+/* In the side panel Randolph's pick is just the headline and its button, so Laws and the rest are in reach. Expand shows the four rows. */
+#decide:not(.wide) .randolph .dc-slots { display: none; }

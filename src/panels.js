@@ -123,6 +123,9 @@
     ui.panel = document.getElementById("decide"); ui.chip = document.getElementById("decideChip");
     ui.modal = document.getElementById("modal"); ui.card = document.getElementById("modalCard");
     buildTray();
+    bindTips();
+    // One pop-up at a time: when a card opens, an expanded desk goes back to its side so it never covers the card.
+    if (typeof DolBus !== "undefined") DolBus.on("card:open", function () { if (wide) setWide(false); });
   }
 
   // One set of names: the same word the top bar uses (Food, Tobacco, Timber), never the engine's.
@@ -173,6 +176,8 @@
     const title = el("div", "dtitle"); title.appendChild(el("small", null, "Year")); title.appendChild(el("b", null, String(DolPlay.year())));
     head.appendChild(title);
     const sub = el("div", "dsub"); sub.appendChild(iconEl(D.icon, 26)); sub.appendChild(el("span", null, D.title)); head.appendChild(sub);
+    const exp = keyed(button(wide ? "Shrink" : "Expand", "dexpand", function () { setWide(!wide); }), "expand");
+    exp.setAttribute("aria-pressed", wide ? "true" : "false"); head.appendChild(exp);
     head.appendChild(button("×", "dclose", hide)).setAttribute("aria-label", "Close decisions");
     p.appendChild(head);
     // money strip: Coin now, what the draft costs, People
@@ -194,6 +199,7 @@
     p.appendChild(tabs);
     const body = el("div", "dbody");
     renderDesk(body, D, legal, m, chk, used);
+    const nav = jumpBar(body); if (nav.children.length > 1) p.appendChild(nav);
     p.appendChild(body);
     // footer: messages and the big DONE button
     const foot = el("div", "dfoot");
@@ -226,22 +232,36 @@
     const f = DolCards.foldout(list, ctx || {}, { noTut: true }); if (f) wrap.appendChild(f);
     return wrap;
   }
-  // One shared tag for plain-words tips on the desk (the same look as the resource bar's tag): hover on a mouse, first tap on a touch screen.
+  // TOOLTIPS (chunk N). One shared tag, one set of listeners for the whole page. A node with data-tip (title) and data-tip-text shows it
+  // on mouse hover, keyboard focus, or a finger tap. An iPad has no hover, so a tap on anything with an ordinary `title` in a desk, card or
+  // tray shows that too. Buttons are left alone: a tap on a button does what the button says.
+  const TAP_PLACES = "#decide, .dolcard, #modalCard, #tray, .mt-box";
+  const ACTS = "button, a, summary, input, select, [role=button]";
   let tipTag = null, tipOwner = null;
   function tipShow(node, label, text) {
-    if (!tipTag) { tipTag = el("div", "restag"); tipTag.setAttribute("role", "tooltip"); document.body.appendChild(tipTag); document.addEventListener("pointerdown", function (ev) { if (tipOwner && !(ev.target.closest && ev.target.closest("[data-tip]"))) tipHide(); }); }
-    tipTag.textContent = ""; tipTag.appendChild(el("b", null, label)); tipTag.appendChild(el("span", null, text)); tipTag.hidden = false; tipOwner = node;
-    const r = node.getBoundingClientRect(), w = tipTag.offsetWidth;
-    tipTag.style.top = Math.round(r.bottom + 6) + "px";
+    if (!tipTag) { tipTag = el("div", "restag tiptag"); tipTag.setAttribute("role", "tooltip"); document.body.appendChild(tipTag); }
+    tipTag.textContent = ""; tipTag.appendChild(el("b", null, label)); if (text) tipTag.appendChild(el("span", null, text)); tipTag.hidden = false; tipOwner = node;
+    const r = node.getBoundingClientRect(), w = tipTag.offsetWidth, h = tipTag.offsetHeight;
+    tipTag.style.top = Math.round(r.bottom + 6 + h > window.innerHeight ? r.top - h - 6 : r.bottom + 6) + "px";
     tipTag.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(r.left))) + "px";
   }
   function tipHide() { if (tipTag) tipTag.hidden = true; tipOwner = null; }
+  function tipNode(node) { tipShow(node, node.dataset.tip || node.getAttribute("title"), node.dataset.tip ? node.dataset.tipText || "" : ""); }
+  function bindTips() {
+    const near = function (ev, sel) { return ev.target && ev.target.closest ? ev.target.closest(sel) : null; };
+    document.addEventListener("pointerover", function (ev) { if (ev.pointerType === "touch") return; const n = near(ev, "[data-tip]"); if (n) tipNode(n); else if (tipOwner) tipHide(); });
+    document.addEventListener("focusin", function (ev) { const n = near(ev, "[data-tip]"); if (n && n.matches(":focus-visible")) tipNode(n); });
+    document.addEventListener("focusout", tipHide);
+    document.addEventListener("scroll", tipHide, true);
+    document.addEventListener("pointerup", function (ev) {   // a scroll cancels the pointer, so this only fires for a real tap
+      if (ev.pointerType === "mouse") return;
+      let n = near(ev, "[data-tip], [title]");
+      if (n && (near(ev, ACTS) || (!n.dataset.tip && !n.closest(TAP_PLACES)))) n = null;
+      if (!n || n === tipOwner) tipHide(); else tipNode(n);
+    });
+  }
   function addTip(node, label, text) {
-    node.setAttribute("data-tip", label); node.tabIndex = 0; node.setAttribute("aria-label", label + ": " + text);
-    node.addEventListener("mouseenter", function (ev) { if (ev.pointerType !== "touch") tipShow(node, label, text); });
-    node.addEventListener("mouseleave", tipHide); node.addEventListener("blur", tipHide);
-    node.addEventListener("focus", function () { tipShow(node, label, text); });
-    node.addEventListener("pointerdown", function (ev) { if (ev.pointerType === "touch") { if (tipOwner === node) tipHide(); else tipShow(node, label, text); } });
+    node.dataset.tip = label; node.dataset.tipText = text; node.tabIndex = 0; node.setAttribute("aria-label", label + ": " + text);
     return node;
   }
   function stat(label, value, cls, tip) { const s = el("div", "stat" + (cls ? " " + cls : "")); if (tip) addTip(s, label, tip); s.appendChild(el("small", null, label)); s.appendChild(el("b", null, value)); return s; }
@@ -327,7 +347,7 @@
     const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) box.appendChild(tn);
     const go = keyed(button(done ? "Done" : (e.policy ? "Set this law" : "Add this order" + (coinCost(e) > 0 ? " (" + price(coinCost(e)) + " Coin)" : "")), "rgo", function () { doEntry(e); }), "pick:" + e.id);
     if (done) go.disabled = true;
-    box.appendChild(go);
+    box.insertBefore(go, sn || tn || null);   // the button sits above the detail chips, so it is on screen without scrolling
     return box;
   }
   // Do what an entry says: set the law or add the order. Tells the bus (policy:set / order:add) once it worked.
@@ -344,7 +364,7 @@
   function meterLine(name, value, hint, warn, max) {
     const box = el("div", "meterline" + (warn ? " warn" : "")); box.appendChild(el("b", null, name + ": " + Math.round(value)));
     const bar = el("span", "mbar"); const fill = el("i"); fill.style.width = Math.max(2, Math.min(100, 100 * value / max)) + "%"; bar.appendChild(fill); box.appendChild(bar);
-    box.appendChild(el("small", null, hint)); return box;
+    box.appendChild(el("small", null, hint)); addTip(box, name, hint); return box;
   }
   // CROWN FAVOR (chunk J, the Courtier): where Favor stands, each step of it and what it pays, what it costs, and the next step. All numbers come from the rules.
   function favorPanel() {
@@ -395,7 +415,7 @@
     g.parts.forEach(function (p) { if (p.id !== "base" && Math.abs(p.pct) >= 0.005) row(p.label.charAt(0).toUpperCase() + p.label.slice(1), p.pct); });
     box.appendChild(ul);
     const eng = el("div", "gengine");
-    const mini = function (name, val, text, mark, max) { const s = el("span"); s.appendChild(el("b", null, name + ": " + text)); const b = el("span", "gmini"); const f = el("i"); f.style.width = Math.max(2, Math.min(100, 100 * val / max)) + "%"; b.appendChild(f); if (mark != null) { const u = el("u"); u.style.left = Math.min(98, 100 * mark / max) + "%"; b.appendChild(u); } s.appendChild(b); return s; };
+    const mini = function (name, val, text, mark, max) { const s = el("span"); s.appendChild(el("b", null, name + ": " + text)); const b = el("span", "gmini"); const f = el("i"); f.style.width = Math.max(2, Math.min(100, 100 * val / max)) + "%"; b.appendChild(f); if (mark != null) { const u = el("u"); u.style.left = Math.min(98, 100 * mark / max) + "%"; b.appendChild(u); } s.appendChild(b); return addTip(s, name, name === "Food" ? "How much of what your people eat your own farms grow. Plenty of food helps them grow." : "How happy your people are. Above the mark they grow faster."); };
     eng.appendChild(mini("Contentment", g.contentment, Math.round(g.contentment) + " (bonus above " + g.happyAt + ")", g.happyAt, 100));
     eng.appendChild(mini("Food", Math.min(g.foodRatio, 2), "farms make " + Math.round(g.foodRatio * 100) + "% of what people eat", 1.2, 2));
     box.appendChild(eng);
@@ -423,6 +443,7 @@
     const box = el("div", "fchain"); box.setAttribute("data-tut", "frontier-chain");
     const head = el("div", "fhead"); head.appendChild(el("small", "glabel", "Native trust and the furs trade")); head.appendChild(el("b", "gnum", Math.round(f.trust) + " of 100")); box.appendChild(head);
     const bar = el("span", "ftrust"); const fill = el("i"); fill.style.width = Math.max(2, f.trust) + "%"; bar.appendChild(fill); box.appendChild(bar);
+    addTip(bar, "Native trust", "Higher trust means more furs to trade and fewer raids.");
     box.appendChild(el("p", "fnote", f.exposure > 0 ? "At trust " + f.atTrust + ": about " + f.fursAt.toFixed(1) + " Furs (" + f.coinAt.toFixed(1) + " Coin) a year. Trust also lowers the raid risk."
       : "This colony has no open frontier, so there is no furs trade here, but trust still lowers the raid risk."));
     const ol = el("ol"); let nextMarked = false;
@@ -465,10 +486,57 @@
     t.responses.forEach(function (id) { const e = colonyEntries.filter(function (x) { return x.id === id; })[0]; if (e) box.appendChild(actButton(e, {})); });
     return box;
   }
+  // Turn "towns, each with its buildings" into "buildings, each with its towns" (no DOM here, so the tests can check it).
+  function groupBuilds(towns) {
+    const out = [], by = {};
+    towns.forEach(function (t) {
+      t.entries.forEach(function (e) {
+        const sector = e.order && e.order.sector ? e.order.sector : e.id;
+        if (!by[sector]) { by[sector] = { sector: sector, picks: [] }; out.push(by[sector]); }
+        by[sector].picks.push({ town: { id: t.id, name: t.name }, entry: e });
+      });
+    });
+    return out;
+  }
+  // The town shown on a building's card: the one the player chose, else the first where it can be built, else the first.
+  function pickTown(group, chosen) {
+    return group.picks.filter(function (p) { return p.town.id === chosen; })[0] || group.picks.filter(function (p) { return p.entry.legal !== false; })[0] || group.picks[0];
+  }
+  const townChoice = {};   // building -> town id, while the page is open
+  function buildCard(g, draft, legal) {
+    const card = el("div", "bcard"), now = pickTown(g, townChoice[g.sector]);
+    const row = el("div", "townpick"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", "Town for " + (SECTOR_LABELS[g.sector] || g.sector));
+    row.appendChild(el("b", null, SECTOR_LABELS[g.sector] || g.sector));
+    g.picks.forEach(function (p) {
+      const on = p === now, added = inDraft(p.entry, draft, legal);
+      const b = keyed(button(p.town.name + (added ? " \u2713" : ""), "tchip" + (on ? " on" : "") + (p.entry.legal === false ? " off" : ""), function () { townChoice[g.sector] = p.town.id; rerender(); }), "bt:" + g.sector + ":" + p.town.id);
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on ? "true" : "false"); row.appendChild(b);
+    });
+    const go = button("Go there", "tchip tlink", function () { goToTown(now.town.id); }); go.setAttribute("aria-label", "Go to " + now.town.name); row.appendChild(go);
+    card.appendChild(row);
+    card.appendChild(actButton(now.entry, { town: now.town.id }));
+    return card;
+  }
+  // ---- The full-height panel: Expand, and the jump buttons to each part of a desk -------------------------------------
+  const JUMPS = { "Laws": "Laws", "Orders": "Orders", "Joint ventures with your neighbours": "Ventures", "Build in a town": "Build", "People": "People", "The market": "Market", "Your goods: sell or hold": "Goods", "Coming soon": "Soon" };
+  let wide = false;
+  function markOpen() {
+    const open = !!ui.panel && !ui.panel.hidden;
+    if (ui.panel) ui.panel.classList.toggle("wide", wide);
+    if (document.body.classList) { document.body.classList.toggle("desk-open", open); document.body.classList.toggle("desk-wide", open && wide); }
+  }
+  function setWide(on) { wide = !!on; rerender(); markOpen(); say("screen:size", { wide: wide }); }
+  function jumpBar(body) {
+    const nav = el("div", "djump");
+    Array.prototype.forEach.call(body.querySelectorAll(".dgroup"), function (h) {
+      const word = JUMPS[h.textContent]; if (!word) return;
+      nav.appendChild(keyed(button(word, "jbtn", function () { body.scrollTop += h.getBoundingClientRect().top - body.getBoundingClientRect().top - 4; }), "jump:" + word));
+    });
+    return nav;
+  }
   function renderDesk(body, D, legal, m, chk, used) {
     const draft = DolPlay.draft(), ents = deskEntries(D.key);
     body.appendChild(el("p", "dhelp", D.blurb));
-    if (D.key === "letters") renderBritain(body, m);
     const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
     const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
     trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
@@ -502,17 +570,12 @@
       if (common.length) box.appendChild(aidCard(common));
       body.appendChild(box);
     }
-    // Build in a town (each town with its name and a link to go there)
+    // Build in a town: one card for each building, with the towns to choose from above it
     if (ents.towns.length) {
       body.appendChild(el("h4", "dgroup", "Build in a town"));
-      ents.towns.forEach(function (t) {
-        const box = el("div", "ogroup townbox");
-        const row = el("div", "townhead"); row.appendChild(el("b", null, t.name));
-        row.appendChild(button("Go to town", "small tlink", function () { goToTown(t.id); })).setAttribute("aria-label", "Go to " + t.name);
-        box.appendChild(row);
-        t.entries.forEach(function (e) { box.appendChild(actButton(e, { town: t.id })); });
-        body.appendChild(box);
-      });
+      const box = el("div", "ogroup builds"); box.setAttribute("data-tut", "builds-" + D.key);
+      groupBuilds(ents.towns).forEach(function (g) { box.appendChild(buildCard(g, draft, legal)); });
+      body.appendChild(box);
     }
     // then People: invitations to your Council
     const invites = ents.colony.filter(function (e) { return e.kind === "invite"; });
@@ -1144,12 +1207,13 @@
     const prev = openId && !ui.panel.hidden ? openId : null;
     if (prev && prev !== desk) emitScreen("close", prev);
     if (prev !== desk) delete pickCache[desk];      // Randolph's pick is worked out afresh each time a desk opens
-    ui.panel.hidden = false; renderPanel(); refreshTray();
+    ui.panel.hidden = false; renderPanel(); markOpen(); refreshTray();
     if (prev !== desk) { openId = desk; emitScreen("open", desk); }
   }
   function hide() {
     tipHide();
     if (ui.panel) ui.panel.hidden = true;
+    wide = false; markOpen();
     if (openId) { const k = openId; openId = null; emitScreen("close", k); }
     refreshTray();
   }
@@ -1164,5 +1228,6 @@
 
   globalThis.DolPanels = { init: init, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
     refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,
+    _groupBuilds: groupBuilds, _pickTown: pickTown,
     openScreenId: function () { if (!(ui.panel && !ui.panel.hidden && openId)) return null; const d = DESK_BY_KEY[openId]; return d.legacy || "desk-" + openId; } };
 })();

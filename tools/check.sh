@@ -16,6 +16,7 @@
 # 13. Tests the player mat: six plan tracks, this year's goals and stars, set-your-focus (tools/tests/mat.js).
 # 14. Tests the mailbox: letters one at a time, the advisor waits his turn (tools/tests/letters.js).
 # 15. Tests the Overview score page (tools/tests/overview.js).
+# 16. Tests the desk panel's one-card-per-building grouping (tools/tests/desk.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -106,6 +107,11 @@ echo "15. Overview: no place before a year is played, parts add up, unmet coloni
 result=$("$JSC" tools/tests/overview.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "overview test failed"
+
+echo "16. Desk panel: one card per building, town picker default (tools/tests/desk.js)"
+result=$("$JSC" tools/tests/desk.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "desk test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi
