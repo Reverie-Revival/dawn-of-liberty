@@ -146,3 +146,20 @@
 .dc-soonbox { margin: 12px 0; padding: 8px 10px; border: 1px dashed #b89a52; border-radius: 6px; background: rgba(255,255,255,0.3); }
 .dc-soonrow { margin: 6px 0; } .dc-soonname { font-weight: 700; color: #5a4a2a; }
 .dc-tiers { margin: 4px 0 8px; padding-left: 20px; font-size: 14px; color: #4a3a1a; } .dc-tiers li.built b { color: #3d6b2a; }
+
+/* The four slots (chunk H): You get / It costs / It makes worse / Good for, as small chips. Green = good for you, red = a price. */
+.dc-slots { display: flex; flex-direction: column; gap: 3px; margin: 5px 0 3px; padding: 6px 8px; border: 1px solid #b89a52; border-radius: 7px; background: rgba(255,255,255,0.42); }
+.slotrow { display: flex; align-items: flex-start; gap: 6px; }
+.slotlab { flex: 0 0 82px; padding-top: 3px; font-size: 10.5px; font-variant: small-caps; letter-spacing: 0.06em; color: #8a6a2e; }
+.slotchips { display: flex; flex-wrap: wrap; gap: 3px 4px; }
+.slotchip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px 1px 2px; border-radius: 12px; border: 1.5px solid #8a8f96; background: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.25; }
+.slotchip:not(:has(.dolicon)) { padding-left: 7px; }
+.slotchip .dolicon { width: 16px; height: 16px; display: block; flex: none; }
+.slotchip.get { border-color: #5fae5a; background: rgba(95,174,90,0.22); color: #24501e; }
+.slotchip.cost, .slotchip.worse { border-color: #c8473d; background: rgba(200,71,61,0.14); color: #7a241c; }
+.slotchip.plan { border-color: #b89a52; background: rgba(230,195,106,0.4); color: #4a3a1a; }
+.slotpay { margin: 2px 0 0; font-size: 12.5px; font-weight: 700; color: #3a2610; }
+.dc-earn td:nth-child(n+3), .dc-earn th:nth-child(n+3) { text-align: right; white-space: nowrap; }
+.dc-store td:not(:first-child), .dc-store th:not(:first-child) { text-align: left; white-space: normal; }
+.dc-store td:last-child { font-size: 12px; font-weight: 400; color: #4a3a1a; }
+.dc-store td:nth-child(2) { width: 38%; }

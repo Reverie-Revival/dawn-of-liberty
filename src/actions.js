@@ -123,10 +123,34 @@ var DolActions = (function () {
     mission: { unity: 1, coin: -1 }, invite: { unity: 1, coin: -1 }, leader: { unity: 1, coin: -1 }, deal: { goods: 1, unity: 1 }
   };
 
+  // GOOD FOR (chunk H): which of the six ways to play (plan section 2) each choice serves. Plain keys, no pictures here: cards.js draws the icons.
+  //   merchant, grower, courtier, patriot, statesman, frontiersman. Every entry has at least one, so no card is left without a "Good for".
+  var PLANS = { merchant: "The Merchant", grower: "The Grower", courtier: "The Courtier", patriot: "The Patriot", statesman: "The Statesman", frontiersman: "The Frontiersman" };
+  var GOOD_FOR = {
+    farms: ["grower"], plantations: ["merchant"], fisheries: ["grower", "merchant"], lumber: ["merchant", "frontiersman"], shipyards: ["merchant"],
+    mills: ["merchant", "statesman"], trading: ["merchant", "statesman"], schools: ["grower", "patriot"], militia: ["frontiersman", "patriot"],
+    "tax:low": ["grower"], "tax:normal": ["courtier"], "tax:high": ["merchant"],
+    "land:cheap": ["grower", "frontiersman"], "land:normal": ["merchant"], "land:strict": ["merchant"],
+    "tol:open": ["grower"], "tol:main": ["courtier"],
+    "stance:comply": ["courtier"], "stance:petition": ["courtier", "statesman"], "stance:defy": ["patriot"],
+    "west:honour": ["courtier"], "west:push": ["frontiersman"],
+    "trade:legal": ["courtier"], "trade:smuggleLittle": ["merchant", "patriot"], "trade:smuggleLot": ["merchant", "patriot"],
+    "boycott:no": ["merchant", "courtier"], "boycott:join": ["patriot", "statesman"],
+    aidCommon: ["statesman", "patriot"], aidSympathy: ["statesman"], muster: ["frontiersman", "patriot"], petition: ["courtier"], mission: ["statesman"],
+    invite: ["statesman"], leader: ["statesman"], deal: ["merchant", "statesman"],
+    paper: ["merchant"], loan: ["merchant", "grower"], relief: ["grower"], inoculate: ["grower"], quarantine: ["grower"], resolves: ["patriot"], printer: ["patriot", "statesman"],
+    rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"]
+  };
+  // What each "touch" means in words, for the "Not for Coin: ..." line.
+  var TOUCH_WORDS = { goods: "your goods", people: "your people", mood: "Contentment", britain: "the Crown's goodwill", unity: "Goodwill and Service", frontier: "Frontier Peace and Defense" };
+
   // ---------------------------------------------------------------------------------------------------------
   // SMALL HELPERS
   // ---------------------------------------------------------------------------------------------------------
   var GOOD_ORDER = ["food", "cash", "timber", "furs", "rum", "imports"];   // the six plain keys, in the engine's order
+  // The meters a card can move besides Coin, goods, People, Contentment and the Crown: shown in "next year if you do this" (chunk H).
+  var METER_ROWS = [{ key: "defense", label: "Defense" }, { key: "patriot", label: "Patriot feeling" }, { key: "influence", label: "Influence" }, { key: "service", label: "Service" },
+    { key: "goodwill", label: "Goodwill" }, { key: "frontier", label: "Frontier Peace" }];
   var CHANGE_SHOWN = 0.05;      // a change smaller than this is not worth a line in "next year if you do this"
   function rules() { return DolSim.rules; }
   function copy(x) { return JSON.parse(JSON.stringify(x)); }
@@ -152,6 +176,98 @@ var DolActions = (function () {
     var c = DolPlay.canAdd(entry.order);
     entry.legal = c.ok; entry.why = c.why;
     return entry;
+  }
+
+
+  // ---------------------------------------------------------------------------------------------------------
+  // THE FOUR SLOTS (chunk H): every entry says  You get / It costs / It makes worse / Good for,  plus one "payback" line.
+  //   gets, costs, worse: arrays of plain lines (a card with no real text still gets one honest line).
+  //   chips: { gets, costs, worse } = the same things as [{ icon, text }] for the small game-like chips (icon = a DolMarkers kind or "").
+  //   goodFor: plan keys (see PLANS).   payback: one line, "Pays for itself in about 7 years" or "Not for Coin: ...".
+  // ---------------------------------------------------------------------------------------------------------
+  function join(list) { return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]; }
+  function iconOfGood(key) { return key === "cash" ? "tobacco" : key; }
+  function slotKey(e) {
+    if (e.policy) return e.policy.key + ":" + e.policy.value;
+    if (e.kind === "build") return e.order.sector;
+    if (e.kind === "act") return e.id.replace("act:", "");
+    if (e.kind === "aid") return e.id.indexOf("aid:common") === 0 ? "aidCommon" : "aidSympathy";
+    if (e.kind === "invite") return e.id.indexOf("recruit") === 0 ? "leader" : "invite";
+    return e.kind;
+  }
+  function costChips(e) {
+    var chips = [], c = e.cost || {};
+    if (c.total > 0 || c.coin > 0) chips.push({ icon: "coin", text: num(c.total > 0 ? c.total : c.coin) + " Coin" });
+    var stock = stockNow();
+    Object.keys(c.goods || {}).forEach(function (k) { if (c.goods[k] > 0) chips.push({ icon: iconOfGood(k), text: num(c.goods[k]) + " " + goodNameOf(k) + (stock[k] !== undefined && stock[k] < c.goods[k] - 0.05 ? " (bought if short)" : "") }); });
+    if (c.goodwill) chips.push({ icon: "unity", text: num(c.goodwill) + " Goodwill" });
+    if (!chips.length) chips.push({ icon: "", text: "Free" });
+    return chips;
+  }
+  function chipLine(chips) { return join(chips.map(function (c) { return c.text; })); }
+  function plainChips(list) { return list.map(function (t) { return { icon: "", text: t }; }); }
+  function notForCoin(e) {
+    var t = e.touches || {}, words = Object.keys(TOUCH_WORDS).filter(function (k) { return t[k] > 0; }).map(function (k) { return TOUCH_WORDS[k]; });
+    return "Not for Coin: " + (words.length ? "it works for " + join(words) + "." : "it is a choice about the road your colony takes.");
+  }
+  function slotsFor(e, y) {
+    var gets, getChips = [], worse, worseChips = [], costs = costChips(e), pay;
+    if (e.kind === "build" && y) {
+      var bits = [];
+      Object.keys(y.made).forEach(function (k) { bits.push("+" + num(y.made[k]) + " " + goodNameOf(k)); getChips.push({ icon: iconOfGood(k), text: "+" + num(y.made[k]) + " " + goodNameOf(k) }); });
+      if (y.coin > 0.04) { bits.push("+" + num(y.coin) + " Coin"); getChips.push({ icon: "coin", text: "+" + num(y.coin) + " Coin" }); }
+      gets = [];
+      if (bits.length) gets.push("About " + join(bits) + " a year");
+      var fx = y.effects;
+      if (fx.defense > 0) { gets.push("Defense +" + num(fx.defense) + " a year"); getChips.push({ icon: "frontier", text: "Defense +" + num(fx.defense) }); }
+      if (fx.patriot > 0) { gets.push("Patriot feeling +" + num(fx.patriot) + " a year"); getChips.push({ icon: "unity", text: "Patriot feeling +" + num(fx.patriot) }); }
+      if (fx.growthPct > 0) { gets.push("People grow " + num(fx.growthPct) + "% faster"); getChips.push({ icon: "people", text: "People +" + num(fx.growthPct) + "% a year" }); }
+      if (fx.influence > 0) { gets.push("Influence +" + num(fx.influence) + " in your score"); getChips.push({ icon: "unity", text: "Influence +" + num(fx.influence) }); }
+      worse = []; worseChips = [];
+      worseChips.push({ icon: "coin", text: "Upkeep " + num(y.upkeep) + " Coin a year" }); worse.push("Upkeep: " + num(y.upkeep) + " Coin a year");
+      Object.keys(y.used).forEach(function (k) { worse.push("Burns " + num(y.used[k]) + " " + goodNameOf(k) + " a year"); worseChips.push({ icon: iconOfGood(k), text: "Burns " + num(y.used[k]) + " " + goodNameOf(k) + " a year" }); });
+      return { gets: gets, costs: [chipLine(costs) + " to build"], worse: worse, chips: { gets: getChips, costs: costs, worse: worseChips } };
+    }
+    return null;
+  }
+  // The payback line of a building: from the engine's sectorYield (same formula as the real year, today's prices).
+  function buildPayback(e, y) {
+    var yearly = y.perYear, cost = e.cost.total, fx = y.effects;
+    if (yearly > 0.05 && cost > 0) {
+      var years = cost / yearly, left = DolPlay.yearsLeft();
+      var worth = " (worth about +" + num(yearly) + " Coin a year in all)";
+      if (years <= left) return "Pays for itself in about " + num(Math.max(1, Math.round(years))) + " year" + (Math.round(years) <= 1 ? "" : "s") + worth;
+      return "Slow: pays for itself in about " + num(Math.round(years)) + " years, after the game ends in 1775" + worth;
+    }
+    var words = [];
+    if (fx.growthPct > 0) words.push("grows your people"); if (fx.patriot > 0) words.push("spreads Patriot feeling"); if (fx.defense > 0) words.push("raises Defense");
+    if (words.length) return "Not for Coin: " + join(words) + ".";
+    return "Not for Coin: it earns about " + num(yearly) + " Coin a year after upkeep.";
+  }
+  // Fill every slot on an entry. Buildings use their sector's real yield; everything else is built from the written pros and cons.
+  function decorate(e, y) {
+    var key = slotKey(e), sl = y ? slotsFor(e, y) : null;
+    if (sl) {
+      var tx = SECTOR_TEXT[e.order.sector];
+      fillAll(tx.cons).slice(0, 2).forEach(function (t) { sl.worse.push(t.replace(/\.$/, "")); sl.chips.worse.push({ icon: "", text: t.replace(/\.$/, "") }); });
+      if (e.welcome === false) { sl.worse.push("Many people here dislike new plantations: mood falls"); sl.chips.worse.push({ icon: "mood", text: "Mood falls here" }); }
+      e.gets = sl.gets.length ? sl.gets : e.pros.slice(0, 2); e.costs = sl.costs; e.worse = sl.worse; e.chips = sl.chips;
+      if (!sl.chips.gets.length) e.chips.gets = plainChips(e.gets);
+      e.payback = buildPayback(e, y);
+      e.yieldNow = { perYear: y.perYear, coin: y.coin, made: y.made, used: y.used, upkeep: y.upkeep, payback: y.payback };
+    } else {
+      var costs = costChips(e), gainWord = e.gainNow > 0 ? ["About +" + e.gainNow + " Coin right now"] : [];
+      e.gets = gainWord.concat(e.pros); e.worse = e.cons.slice();
+      e.costs = [e.cost && e.cost.total > 0 ? "Costs " + chipLine(costs) : (e.cost && e.cost.goods && Object.keys(e.cost.goods).length ? "Costs " + chipLine(costs) : "Free: costs no Coin")];
+      e.chips = { gets: plainChips(e.gets), costs: costs, worse: plainChips(e.worse) };
+      if (e.gainNow > 0) e.payback = "Pays at once: about +" + e.gainNow + " Coin now.";
+      else if (e.touches && e.touches.coin > 0 && !(e.cost && e.cost.total > 0)) e.payback = "Pays in Coin: more every year, but see what it makes worse.";
+      else e.payback = notForCoin(e);
+    }
+    if (!e.gets.length) e.gets = ["A step along your own road."];
+    if (!e.worse.length) e.worse = ["Nothing is lost, but it uses an order."];
+    e.goodFor = (GOOD_FOR[key] || ["statesman"]).slice();
+    return e;
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -250,7 +366,7 @@ var DolActions = (function () {
       out.push(orderEntry("deal:" + d.with, "colony", "deal", "Trade with " + DolPlay.colonyName(d.with) + ": " + give + " for " + get, OTHER.deal.what,
         { type: "deal", with: d.with, give: d.give, get: d.get }, { coin: 0, goods: goodsObj(R.GOODS.map(function (gd) { return gd.id === d.give.good ? d.give.amount : 0; })), total: 0 }, OTHER.deal));
     });
-    return out;
+    return out.map(function (e) { return decorate(e, null); });
   }
   function keyOf(engineGoodId) { return { provisions: "food", cash: "cash", timber: "timber", furs: "furs", rum: "rum", imports: "imports" }[engineGoodId]; }
 
@@ -278,7 +394,8 @@ var DolActions = (function () {
       var what = tx.what.replace("{cash}", goodNameOf("cash")) + (makeBits.length ? " Makes " + makeBits.join(" and ") + " a year." : "");
       var e = withLegal({ id: "build:" + townId + ":" + ta.sector, level: "town", kind: "build", label: tierDef ? "Build " + tierDef.build + " in " + ta.townName : ta.label, what: fill(what + (tierDef ? " " + tierDef.what : "")),
         cost: { coin: inv.coin, goods: buildGoods, total: inv.cost }, upkeep: upkeep, pros: pros, cons: cons, touches: copy(TOUCHES[ta.sector] || {}), order: copy(ta.order), fits: ta.fits, tier: ta.tier, needs: copy(ta.needs), welcome: ta.welcome });
-      out.push(e);
+      var yl = null; try { yl = DolPlay.sectorYield(ta.sector, ta.level); } catch (x) { yl = null; }
+      out.push(decorate(e, yl));
     });
     return out;
   }
@@ -290,7 +407,7 @@ var DolActions = (function () {
     if (DolPlay.isOver()) return [];
     if (level === "colony") return colonyEntries();
     if (level === "town") return opts.town ? townEntries(opts.town) : [];
-    if (level === "person") return opts.person && DolPlay.invitable().indexOf(opts.person) >= 0 ? [inviteEntry(opts.person)] : [];
+    if (level === "person") return opts.person && DolPlay.invitable().indexOf(opts.person) >= 0 ? [decorate(inviteEntry(opts.person), null)] : [];
     return [];
   }
 
@@ -307,6 +424,7 @@ var DolActions = (function () {
     var d = { coinEnd: withIt.coin.end - without.coin.end, people: withIt.people.end - without.people.end, mood: withIt.mood.end - without.mood.end,
       rank: without.rank.end - withIt.rank.end,      // positive = a better place in the table
       suspicion: withIt.britain.suspicion.end - without.britain.suspicion.end, favor: withIt.britain.favor.end - without.britain.favor.end, goods: {}, towns: [] };
+    METER_ROWS.forEach(function (m) { d[m.key] = withIt[m.key] && without[m.key] ? withIt[m.key].end - without[m.key].end : 0; });
     var lines = [];
     function line(text, good) { lines.push({ text: text, good: good }); }
     if (Math.abs(d.coinEnd) >= CHANGE_SHOWN) line("Coin at the year's end: " + num(without.coin.end) + " to " + num(withIt.coin.end) + " (" + (d.coinEnd > 0 ? "+" : "") + num(d.coinEnd) + ")", d.coinEnd > 0);
@@ -321,6 +439,8 @@ var DolActions = (function () {
     if (Math.abs(d.mood) >= CHANGE_SHOWN) line("Contentment: " + (d.mood > 0 ? "+" : "") + num(d.mood), d.mood > 0);
     if (Math.abs(d.suspicion) >= CHANGE_SHOWN) line("Crown Suspicion: " + (d.suspicion > 0 ? "+" : "") + num(d.suspicion), d.suspicion < 0);
     if (Math.abs(d.favor) >= CHANGE_SHOWN) line("Crown Favor: " + (d.favor > 0 ? "+" : "") + num(d.favor), d.favor > 0);
+    METER_ROWS.forEach(function (m) { if (Math.abs(d[m.key]) >= CHANGE_SHOWN) line(m.label + ": " + (d[m.key] > 0 ? "+" : "") + num(d[m.key]), d[m.key] > 0); });
+    if (entry.yieldNow && Math.abs(entry.yieldNow.perYear) >= CHANGE_SHOWN) line("Each year after, about " + (entry.yieldNow.perYear > 0 ? "+" : "") + num(entry.yieldNow.perYear) + " Coin", entry.yieldNow.perYear > 0);
     if (d.rank !== 0) line("Your place in the table: " + ordinal(without.rank.end) + " to " + ordinal(withIt.rank.end), d.rank > 0);
     without.towns.forEach(function (t, i) {
       var w = withIt.towns[i];
@@ -332,5 +452,5 @@ var DolActions = (function () {
   // How many entries there are of each kind: handy for a test and for a quick look.
   function reasonsTable() { return { laws: LAWS, sectors: SECTOR_TEXT, other: OTHER, touches: TOUCHES }; }
 
-  return { list: list, preview: preview, reasons: reasonsTable, events: events };
+  return { list: list, preview: preview, reasons: reasonsTable, events: events, plans: PLANS, meterRows: METER_ROWS };
 })();

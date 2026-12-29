@@ -357,6 +357,31 @@ var DolSim = (function () {
     var coin = sec.cost * mult * size * R.COST_SCALE * relief;   // a big colony pays more, because its sectors also produce more
     return { coin: r2(coin), goods: goods, total: r2(coin + missingCoin), nominal: r2(sec.cost * mult * size * R.COST_SCALE) };
   }
+  // SECTOR YIELD (chunk H, report only, changes no rule): what ONE more level of a kind of building is worth each year, in Coin,
+  // using the same production formula as resolveYear (output = per-level amount x curve step x labour x Contentment factor) and
+  // today's market prices (what the goods would sell for, less the Crown's usual share of enumerated goods). `level` is the level
+  // the colony has NOW, so the answer is for building level+1 (the same meaning as `level` in legalOrders().invest).
+  // Returns { sector, level, coin, made: {goodId: units}, used: {goodId: units}, upkeep, goodsWorth, perYear, cost, payback, effects }.
+  //   perYear = Coin + the market worth of the goods made - the worth of goods burned - upkeep (what it adds each year after).
+  //   payback = years to earn back the full price (null when it earns nothing in Coin: schools, militia).
+  //   effects = what it does besides Coin each year: defense, patriot (feeling), growthPct (extra people growth, % a year), influence (one-off, in the score).
+  function sectorYield(state, colonyId, sectorId, level) {
+    var i = IDX[colonyId], k = SECTOR_IDX[sectorId], c = state.c[i];
+    if (level === undefined) level = c.s[k];
+    var sec = R.SECTORS[k], step = CURVE[level + 1] - CURVE[level], lab = labour(c), conF = 0.6 + 0.4 * c.con / 100, g;
+    var made = {}, used = {}, worth = 0, coin = sec.coin * step * lab * conF;
+    for (g = 0; g < GN; g++) {
+      var share = R.GOODS[g].enumerated || (g === RUM && state.br.su) ? 1 - R.DUTY_BASE : 1;
+      if (sec.out[g] > 0) { var m = sec.out[g] * step * lab * conF; made[R.GOODS[g].id] = r2(m); worth += m * priceNow(state, g) * share; }
+      if (sec.needs[g] > 0) { var u = sec.needs[g] * step; used[R.GOODS[g].id] = r2(u); worth -= u * priceNow(state, g); }
+    }
+    var upkeep = sec.upkeep * c.pl / R.PRICE_LEVEL_REST, perYear = coin + worth - upkeep, cost = investCost(state, c, k, level).total;
+    var effects = { defense: 0, patriot: 0, growthPct: 0, influence: 0 };
+    if (sectorId === "militia") effects.defense = r2(R.MILITIA_DEFENSE * step);
+    if (sectorId === "schools") { effects.patriot = r2(R.SCHOOL_PATRIOT * step); effects.growthPct = r2(R.SCHOOL_GROWTH * step * 100); effects.influence = r2(R.LEGACY.schoolInfluence * step); }
+    return { sector: sectorId, level: level, coin: r2(coin), made: made, used: used, upkeep: r2(upkeep), goodsWorth: r2(worth), perYear: r2(perYear), cost: cost,
+      payback: perYear > 0.05 ? r2(cost / perYear) : null, effects: effects };
+  }
   // EXPECTED SURPLUS (chunk F): what a colony will make this year beyond what it must eat or burn, counted prudently (a share is
   // held back for the Crown's duties, customs and bad luck). Trade deals may promise goods from this, because goods that are
   // sold every autumn leave the storehouse nearly empty, so a deal made from stock alone was almost never possible. A deal is
@@ -877,8 +902,10 @@ var DolSim = (function () {
           var use = need * ratio; var fromStock = Math.min(c.g[g], use); c.g[g] -= fromStock; prod[g] -= (use - fromStock);
           rp.used[g] += use; burnFromProd[g] += use - fromStock;
         }
-        for (g = 0; g < GN; g++) if (sec.out[g] > 0) prod[g] += sec.out[g] * cur * lab * conF * ratio;
+        var bs = rp.sec[k]; bs.level = lvl;      // report only: what this kind of building made this year (the Treasury's "What your buildings earn")
+        for (g = 0; g < GN; g++) { if (sec.out[g] > 0) { prod[g] += sec.out[g] * cur * lab * conF * ratio; bs.made[g] = sec.out[g] * cur * lab * conF * ratio; } if (sec.needs[g] > 0) bs.used[g] = sec.needs[g] * cur * ratio; }
         var sc = sec.coin * cur * lab * conF * ratio;
+        bs.coin = sc;
         rp.buildings += sc;
         if (k === F_TRADE) tradeCoin += sc; else coinIn += sc;
       }
@@ -890,6 +917,7 @@ var DolSim = (function () {
       if (evs[0]) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 - fxE.smallpox.pop * evs[0] * inocF / 100));
       if (evs[2]) { c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 - fxE.raids.pop * evs[2] / 100)); var rl = fxE.raids.coin * evs[2] * lab; coinIn -= rl; rp.acts -= rl; }
       if (evs[0] || evs[1] || evs[2]) c.con = clamp(c.con - fxE.smallpox.con * evs[0] * inocF - fxE.harvest.con * evs[1] * granF - fxE.raids.con * evs[2], 0, 100);
+      rp.sec[F_TRADE].coin = tradeCoin;      // report only: the trading houses' Coin after a boycott or smallpox cut it
       coinIn += tradeCoin;
       // news card
       if (card.region === "all" || (ci >= R.NEWS_REGIONS[card.region][0] && ci < R.NEWS_REGIONS[card.region][1])) {
@@ -939,6 +967,7 @@ var DolSim = (function () {
       if (c.st) { var extra = Math.max(0, coinIn) * R.SUSPENDED_TAX; burden += extra; rp.suspended = extra; note(ev, ci, "Charter Suspended: Britain takes " + r2(extra) + " extra Coin."); }
       coinIn -= burden;
       upkeep *= c.pl / R.PRICE_LEVEL_REST;
+      for (k = 0; k < SN; k++) rp.sec[k].upkeep = R.SECTORS[k].upkeep * c.s[k] * c.pl / R.PRICE_LEVEL_REST;
       coinIn -= upkeep; rp.upkeep = upkeep;
       // eat
       var foodNeed = c.pop * R.FOOD_NEED * (c.rn ? 0.9 : 1), eat = Math.min(foodNeed, c.g[PROV] + prod[PROV]);
@@ -1166,7 +1195,7 @@ var DolSim = (function () {
   function newReport() {
     var z = function () { return [0, 0, 0, 0, 0, 0]; };
     return { taxes: 0, land: 0, frontier: 0, buildings: 0, news: 0, tea: 0, smuggled: 0, sold: 0, foodBought: 0, importsBought: 0, upkeep: 0, stamp: 0, suspended: 0,
-      dutyGoods: 0, acts: 0, orders: 0, interest: 0, relief: 0, aidIn: 0, boycottLoss: 0, coinStart: 0, made: z(), used: z(), bought: z(), soldUnits: z(), dutyUnits: z(), ordered: z(), traded: z(), lost: z() };
+      dutyGoods: 0, acts: 0, orders: 0, interest: 0, relief: 0, aidIn: 0, boycottLoss: 0, coinStart: 0, sec: R.SECTORS.map(function () { return { level: 0, coin: 0, upkeep: 0, made: z(), used: z() }; }), made: z(), used: z(), bought: z(), soldUnits: z(), dutyUnits: z(), ordered: z(), traded: z(), lost: z() };
   }
   // Turns the raw numbers into ledger lines (rounded to 2 places, like the state) plus per-good made/used. Lines that
   // are not Coin (the goods Britain takes) say coin:false and are not in the total. "other" is whatever small Coin
@@ -1200,7 +1229,16 @@ var DolSim = (function () {
     // "ordered" is the part of it your orders took out of the stock (buildings, deals), which the resource bar subtracts as you plan.
     R.GOODS.forEach(function (gd, g) {
       goods[gd.id] = { made: r2(r.made[g]), used: r2(r.used[g] + r.bought[g]), ordered: r2(r.ordered[g]), traded: r2(r.traded[g]), lost: r2(r.lost[g]), sold: r2(r.soldUnits[g]), bought: r2(r.bought[g]), taken: r2(r.dutyUnits[g]) }; });
-    return { coinStart: r2(coinStart), coinEnd: r2(coinEnd), lines: lines, goods: goods };
+    // bySector (report only): for each kind of building you have, what it made this year. Coin and goods are plain numbers;
+    // goods are keyed by the engine's good id (provisions, cash, timber, furs, rum, imports). upkeep is the Coin it cost to run.
+    var bySector = [];
+    R.SECTORS.forEach(function (sd, k) {
+      var b = r.sec[k]; if (!b.level) return;
+      var made = {}, used = {};
+      R.GOODS.forEach(function (gd, g) { if (b.made[g] > 0) made[gd.id] = r2(b.made[g]); if (b.used[g] > 0) used[gd.id] = r2(b.used[g]); });
+      bySector.push({ sector: sd.id, level: b.level, coin: r2(b.coin), upkeep: r2(b.upkeep), made: made, used: used });
+    });
+    return { coinStart: r2(coinStart), coinEnd: r2(coinEnd), lines: lines, goods: goods, bySector: bySector };
   }
 
   function giveRepealCredit(s, ev, boycottYear) {
@@ -1263,6 +1301,6 @@ var DolSim = (function () {
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
     validateOrders: validateOrders, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
-    slotsFor: slotsFor, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
+    slotsFor: slotsFor, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
   };
 })();

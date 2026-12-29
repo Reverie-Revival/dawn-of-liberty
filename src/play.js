@@ -628,7 +628,7 @@ var DolPlay = (function () {
     stepTowns(builtNow);
     // Keep the engine's own ledger for the year just played (the Treasury card's "last year" column).
     G.lastRep = r.report && r.report[G.eid] ? { year: played, coinStart: r.report[G.eid].coinStart, coinEnd: r.report[G.eid].coinEnd,
-      lines: r.report[G.eid].lines, goods: r.report[G.eid].goods } : null;
+      lines: r.report[G.eid].lines, goods: r.report[G.eid].goods, bySector: r.report[G.eid].bySector } : null;
     pc = null; compOrders = null;
     var after = { coin: G.state.c[ids.indexOf(G.eid)].coin, people: colonyPeople(G.state, G.eid) };
     var towns = townsOfColony(G.eid).map(function (t) { return { id: t.id, name: t.name, before: townsBefore[t.id], after: G.towns[t.id] }; });
@@ -681,8 +681,45 @@ var DolPlay = (function () {
     var c = G.state.c[sim().ids.indexOf(G.eid)], rep = G.lastRep ? G.lastRep.goods : null;
     return rules().GOODS.map(function (gd, g) {
       var key = GOOD_KEYS[gd.id], r = rep && rep[gd.id] ? rep[gd.id] : { made: 0, used: 0, sold: 0, bought: 0, taken: 0 };
-      return { key: key, id: gd.id, name: goodName(key), stock: c.g[g], madeLastYear: r.made, usedLastYear: r.used, soldLastYear: r.sold, boughtLastYear: r.bought };
+      return { key: key, id: gd.id, name: goodName(key), possible: canHave(key), stock: c.g[g], madeLastYear: r.made, usedLastYear: r.used, soldLastYear: r.sold, boughtLastYear: r.bought };
     });
+  }
+  // WHAT THE BUILDINGS EARN (chunk H). The engine's report says, for each kind of building, the Coin and goods it made and its upkeep.
+  // Here each row gets plain good keys, a name that follows the tier ("Fishing boats"), what the goods are worth at today's market
+  // prices (sold, less what a sector burns), and the net after upkeep.
+  function earningRows(bySector, state) {
+    var R = rules(), S = sim(), GOOD_IDX_OF = {}; R.GOODS.forEach(function (gd, g) { GOOD_IDX_OF[gd.id] = g; });
+    return (bySector || []).map(function (b) {
+      var k = R.SECTORS.map(function (x) { return x.id; }).indexOf(b.sector), ti = S.tierAt(k, b.level), tier = ti >= 0 ? R.TIERS[b.sector][ti] : null;
+      var made = [], used = [], worth = 0;
+      Object.keys(b.made).forEach(function (gid) { var key = GOOD_KEYS[gid]; made.push({ key: key, name: goodName(key), units: b.made[gid] }); worth += b.made[gid] * S.goodPrice(state, gid) * (R.GOODS[GOOD_IDX_OF[gid]].enumerated ? 1 - R.DUTY_BASE : 1); });
+      Object.keys(b.used).forEach(function (gid) { var key = GOOD_KEYS[gid]; used.push({ key: key, name: goodName(key), units: b.used[gid] }); worth -= b.used[gid] * S.goodPrice(state, gid); });
+      return { sector: b.sector, level: b.level, name: tier ? tier.name : R.SECTORS[k].name, coin: b.coin, made: made, used: used, upkeep: b.upkeep, goodsWorth: Math.round(worth * 100) / 100,
+        net: Math.round((b.coin + worth - b.upkeep) * 100) / 100 };
+    });
+  }
+  // One row per kind of building you have, from last year's real report (or this year's plan when there is no last year yet; `plan` = true then).
+  function earnings() {
+    need();
+    var rep = G.lastRep && G.lastRep.bySector ? G.lastRep.bySector : null;
+    if (rep) return { year: G.lastRep.year, plan: false, rows: earningRows(rep, G.state) };
+    var p = isOver() ? null : preview();
+    return p && p.ok ? { year: G.state.year, plan: true, rows: p.bySector || [] } : { year: G.state.year, plan: true, rows: [] };
+  }
+  // What ONE more level of a kind of building is worth each year (the engine's sectorYield, with plain good keys). level defaults to your level now.
+  function sectorYield(sector, level) {
+    need();
+    var y = sim().sectorYield(G.state, G.eid, sector, level), plain = function (o) { var r = {}; Object.keys(o).forEach(function (gid) { r[GOOD_KEYS[gid]] = o[gid]; }); return r; };
+    y.made = plain(y.made); y.used = plain(y.used);
+    return y;
+  }
+  // Can this colony ever have this good (its land makes it, or a building does)? The Furs icon is hidden for a colony that never can.
+  function canHave(key) {
+    need();
+    var gi = rules().GOODS.map(function (gd) { return GOOD_KEYS[gd.id]; }).indexOf(key);
+    if (gi < 0) return true;
+    var ci = sim().ids.indexOf(G.eid), c = G.state.c[ci];
+    return rules().COLONIES[ci].land[gi] > 0 || rules().SECTORS.some(function (sd) { return sd.out[gi] > 0; }) || c.g[gi] > 0.01 || (G.lastRep && G.lastRep.goods && G.lastRep.goods[rules().GOODS[gi].id].made > 0.01);
   }
   // Last year's real ledger for your colony ({ year, coinStart, coinEnd, lines: [{ key, label, amount, coin }], goods }), or null in the first year.
   function lastLedger() { need(); return G.lastRep ? copy(G.lastRep) : null; }
@@ -767,6 +804,10 @@ var DolPlay = (function () {
     out.people = { now: colonyPeople(G.state, G.eid), end: colonyPeople(r.state, G.eid) };
     out.mood = { now: c0.con, end: c1.con };
     out.britain = { suspicion: { now: c0.sus, end: c1.sus }, favor: { now: c0.fav, end: c1.fav } };
+    // every other benefit a card can promise (chunk H): Defense, Patriot feeling, Influence, Service, Goodwill, Frontier Peace
+    out.defense = { now: c0.def, end: c1.def }; out.patriot = { now: c0.pat, end: c1.pat }; out.influence = { now: c0.inf, end: c1.inf };
+    out.service = { now: c0.svc, end: c1.svc }; out.goodwill = { now: c0.gw, end: c1.gw }; out.frontier = { now: c0.fp, end: c1.fp };
+    out.bySector = rep.bySector ? earningRows(rep.bySector, r.state) : [];
     out.goods = {};
     rules().GOODS.forEach(function (gd, g) {
       var key = GOOD_KEYS[gd.id], x = rep.goods[gd.id];
@@ -894,7 +935,7 @@ var DolPlay = (function () {
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
-    preview: preview, previewWith: previewWith, lastLedger: lastLedger, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
+    preview: preview, previewWith: previewWith, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
   };
 })();

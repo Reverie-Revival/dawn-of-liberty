@@ -304,6 +304,7 @@
     box.appendChild(el("b", "rname", e.label));
     const why = (pk.lines || []).slice(0, 2).map(function (l) { return l.text; }).join(" · ");
     if (why) box.appendChild(el("p", "rwhy", "Next year: " + why + "."));
+    const sn = typeof DolCards !== "undefined" && DolCards.slotsNode ? DolCards.slotsNode(e) : null; if (sn) box.appendChild(sn);
     const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) box.appendChild(tn);
     const go = keyed(button(done ? "Done" : (e.policy ? "Set this law" : "Add this order" + (coinCost(e) > 0 ? " (" + num(coinCost(e)) + " Coin)" : "")), "rgo", function () { doEntry(e); }), "pick:" + e.id);
     if (done) go.disabled = true;
@@ -457,7 +458,9 @@
     b.addEventListener("click", function () { doEntry(e); });
     keyed(b, "act:" + e.id);
     wrap.appendChild(b);
-    if (e.legal !== false && e.what) wrap.appendChild(el("span", "ocost", e.what + (DolCards.costText ? " Costs: " + DolCards.costText(e) + "." : "")));
+    if (e.legal !== false && e.what) wrap.appendChild(el("span", "ocost", e.what));
+    const sn = typeof DolCards !== "undefined" && DolCards.slotsNode ? DolCards.slotsNode(e) : null; if (sn) wrap.appendChild(sn);
+    if (!sn && e.legal !== false && typeof DolCards !== "undefined" && DolCards.costText) wrap.appendChild(el("span", "ocost", "Costs: " + DolCards.costText(e) + "."));
     const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) wrap.appendChild(tn);
     if (typeof DolCards !== "undefined" && DolCards.foldout) { const f = DolCards.foldout([e], ctx || {}, { noTut: true, touches: tn }); if (f) wrap.appendChild(f); }
     return wrap;
@@ -663,10 +666,11 @@
     } else {
       const g = e.goods.filter(function (x) { return x.id === id; })[0];
       if (!g) return out;
-      out.push([g.name, g.now == null ? "No figures yet." : "In store: " + fm(g.shown) + "."]);
+      out.push([g.name, g.purpose || g.tip]);
+      out.push(["", g.now == null ? "No figures yet." : g.name + " " + fm(g.shown) + (g.flow ? " (" + g.flow + ")" : "") + "."]);
       if (g.made != null) out.push(["", "Next year: made " + fm(g.made) + ", used " + fm(g.used) + (g.sold > 0.04 ? ", sold " + fm(g.sold) : g.bought > 0.04 ? ", bought " + fm(g.bought) : "") + "."]);
       if (g.last != null) out.push(["", "Last year it " + (g.last >= 0 ? "rose" : "fell") + " by " + fm(Math.abs(g.last)) + "."]);
-      out.push(["em", g.tip]);
+      out.push(["em", "Open the Storehouse for every good."]);
     }
     return out;
   }
@@ -693,7 +697,7 @@
     if (!e) { barTag.hidden = true; return; }
     bar.textContent = "";
     const items = [{ id: "coin", name: "Coin", icon: "coin", value: fm(e.coin.left), last: e.coin.last, low: e.coin.left < 0 }];
-    e.goods.forEach(function (g) { if (g.shown != null) items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), last: g.last, low: g.shown < 0 }); });
+    e.goods.forEach(function (g) { if (g.shown != null && !g.never) items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), last: g.last, low: g.shown < 0 }); });
     items.push({ id: "people", name: "People", icon: "people", value: NUM_FMT.format(Math.round(e.people.now)), last: e.people.last });
     items.forEach(function (it) {
       const b = el("button", "resitem" + (it.low ? " low" : "") + (pinned === it.id ? " pinned" : "")); b.type = "button"; b.dataset.res = it.id;

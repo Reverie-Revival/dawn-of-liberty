@@ -391,12 +391,12 @@ var DolCards = (function () {
   // the screens still open and say "not available yet" instead of breaking.
   // `keys` lists the names the engine side may use for a good; the first one found in the preview wins.
   const GOOD_DEFS = [
-    { id: "food",    name: "Food",             keys: ["food", "provisions"],                    icon: "food",    tip: "Your people eat it. A shortfall is bought with Coin; a surplus is sold." },
-    { id: "tobacco", name: "Tobacco",          keys: ["tobacco", "cash", "cashcrops", "cash_crops"], icon: "tobacco", tip: "Your cash crop, sold overseas for Coin." },
-    { id: "timber",  name: "Timber",           keys: ["timber", "naval"],                       icon: "timber",  tip: "Needed to build ships and mills, and to run a shipyard." },
-    { id: "furs",    name: "Furs",             keys: ["furs"],                                  icon: "furs",    tip: "Traded from the frontier; sells well in Britain." },
-    { id: "rum",     name: "Rum",              keys: ["rum", "molasses"],                       icon: "rum",     tip: "Made in mills and distilleries; a popular trade good." },
-    { id: "imports", name: "Imported Goods",   keys: ["imports", "imported", "importedgoods"],  icon: "imports", tip: "Cloth, tools and glass from Britain; schools and trading houses need them." }
+    { id: "food",    name: "Food",             keys: ["food", "provisions"],                    icon: "food",    tip: "Your people eat it. What is left is sold for Coin. If you run short, Coin buys more and towns grumble." },
+    { id: "tobacco", name: "Tobacco",          keys: ["tobacco", "cash", "cashcrops", "cash_crops"], icon: "tobacco", tip: "Your colony's cash crop: shipped and sold each year for Coin (Britain takes about a tenth)." },
+    { id: "timber",  name: "Timber",           keys: ["timber", "naval"],                       icon: "timber",  tip: "Builds fisheries and shipyards, and shipyards burn it every year. Six are kept; the rest is sold." },
+    { id: "furs",    name: "Furs",             keys: ["furs"],                                  icon: "furs",    tip: "Comes from the land only, and is sold; no building makes it." },
+    { id: "rum",     name: "Rum",              keys: ["rum", "molasses"],                       icon: "rum",     tip: "Made by mills. A new mill needs Rum to build, so keep some. The rest is sold." },
+    { id: "imports", name: "Imported Goods",   keys: ["imports", "imported", "importedgoods"],  icon: "imports", tip: "Cloth, tools and glass from Britain. Your people use some each year; trading houses bring some, the rest is bought. Schools, militia and trading houses need them to build. In a boycott you cannot buy them." }
   ];
   // One table of names for the whole game lives in DolPlay.goodName (the cash crop differs by colony), so every screen agrees.
   // The card's own "tobacco" is the engine's "cash" good. Fallback: the card's own plain name.
@@ -432,9 +432,10 @@ var DolCards = (function () {
       const now = g && g.now != null ? n0(g.now) : s ? n0(typeof s === "number" ? s : s.stock != null ? s.stock : s.now != null ? s.now : s.amount) : null;
       // Goods an order of yours will use up (when the preview reports them) come off the stock shown, so it goes down as you add orders.
       const ordered = g ? n0(g.ordered != null ? g.ordered : g.spent) : 0;
-      return { id: def.id, name: g && g.name ? g.name : goodName(def), icon: def.icon, tip: def.tip, have: !!(g || s), now: now, shown: now == null ? null : now - ordered, ordered: ordered,
+      return { id: def.id, name: g && g.name ? g.name : goodName(def), icon: def.icon, tip: def.tip, purpose: def.tip, never: !!(s && s.possible === false), have: !!(g || s), now: now, shown: now == null ? null : now - ordered, ordered: ordered,
         end: g && g.end != null ? n0(g.end) : null, made: g ? n0(g.made) : null, used: g ? n0(g.used) : null, sold: g ? n0(g.sold) : null, bought: g ? n0(g.bought) : null, last: null };
     });
+    rows.forEach(function (r) { r.purpose = purposeOf(r); r.flow = flowWords(r); });
     const snap = { coin: m.coin, people: m.people }; rows.forEach(function (r) { snap[r.id] = r.now; });
     remember(year, snap);
     const prev = recalled(year - 1);
@@ -445,9 +446,64 @@ var DolCards = (function () {
       coin: { now: m.coin, left: m.coin - cost, end: p && p.coin && p.coin.end != null ? n0(p.coin.end) : null, last: coinLast },
       people: { now: m.people, end: p && p.people && p.people.end != null ? n0(p.people.end) : null, last: peopleLast } };
   }
+  // One purpose line per good (the six goods table of the Opus review): what it is for, with this colony's real numbers when we have them.
+  function purposeOf(r) {
+    const used = r.used != null && r.used >= 0.5 ? " (about " + fmt(r.used) + " a year)" : "";
+    if (r.id === "food") return "Your people eat it" + used + ", more as they grow. What is left is sold for Coin. If you run short, Coin buys more and towns grumble.";
+    if (r.id === "tobacco") return r.name + " is your cash crop: " + (r.made != null && r.made >= 0.5 ? "about " + fmt(r.made) + " a year, " : "") + "all of it shipped and sold each year (Britain takes about a tenth). That is why the store shows 0.";
+    if (r.id === "imports") return "Cloth, tools and glass from Britain. Your people use some" + used + "; trading houses bring some, the rest is bought. Schools, militia and trading houses need them to build. In a boycott you cannot buy them.";
+    return r.tip;
+  }
+  // "+21 a year, all sold" / "+7 a year, 5 eaten, rest sold": the yearly flow shown next to the stock.
+  function flowWords(r) {
+    if (r.made == null) return "";
+    const bits = [];
+    if (r.made > 0.04) bits.push("+" + fmt(r.made) + " a year");
+    const eaten = r.used || 0, sold = r.sold || 0;
+    if (sold > 0.04 && eaten < 0.04 && r.made > 0.04 && sold >= r.made * 0.85) bits.push("all sold");
+    else { if (eaten > 0.04) bits.push(fmt(eaten) + (r.id === "food" ? " eaten" : " used")); if (sold > 0.04) bits.push(fmt(sold) + " sold"); }
+    if (r.bought > 0.04) bits.push(fmt(r.bought) + " bought");
+    return bits.join(", ");
+  }
   function makesText(e) {
     const top = e ? e.goods.filter(function (g) { return g.made > 0.4; }).sort(function (a, b) { return b.made - a.made; }).slice(0, 3).map(function (g) { return g.name; }) : [];
     return top.length ? joinWords(top) : "food, timber and the goods of its ports";
+  }
+
+  // ---- The four slots: You get / It costs / It makes worse / Good for (chunk H) -------------------------------------------------------
+  // Chips: a small pill with a DolMarkers icon and a few words. Green = you get, red = it costs or makes worse. `Good for` shows the plan icons.
+  // The data comes from the action catalogue (entry.chips, entry.goodFor, entry.payback); nothing here works out a number.
+  const PLAN_ICON = { merchant: "trading", grower: "farms", courtier: "britain", patriot: "mission", statesman: "unity", frontiersman: "frontier" };
+  const PLAN_SHORT = { merchant: "Merchant", grower: "Grower", courtier: "Courtier", patriot: "Patriot", statesman: "Statesman", frontiersman: "Frontiersman" };
+  const PLAN_TIP = { merchant: "The Merchant plan: get rich by trade.", grower: "The Grower plan: fill the land with happy people.", courtier: "The Courtier plan: work with the Crown.",
+    patriot: "The Patriot plan: lead the cause.", statesman: "The Statesman plan: make friends among the colonies.", frontiersman: "The Frontiersman plan: expand west." };
+  function chipNode(c, cls) {
+    const s = el("span", "slotchip " + cls);
+    if (c.icon && typeof DolMarkers !== "undefined" && DolMarkers.icon) s.appendChild(DolMarkers.icon(c.icon, 16));
+    s.appendChild(el("span", null, c.text));
+    return s;
+  }
+  function slotRow(label, cls, chips) {
+    const row = el("div", "slotrow " + cls); row.appendChild(el("b", "slotlab", label));
+    const box = el("span", "slotchips"); chips.forEach(function (c) { box.appendChild(chipNode(c, cls)); }); row.appendChild(box);
+    return row;
+  }
+  function slotsNode(e) {
+    if (!e || !e.chips || !e.goodFor) return null;
+    const box = el("div", "dc-slots"); box.dataset.slots = "1";
+    box.appendChild(slotRow("You get", "get", e.chips.gets));
+    box.appendChild(slotRow("It costs", "cost", e.chips.costs));
+    box.appendChild(slotRow("It makes worse", "worse", e.chips.worse));
+    const row = el("div", "slotrow plans"); row.appendChild(el("b", "slotlab", "Good for"));
+    const pl = el("span", "slotchips");
+    e.goodFor.forEach(function (k) {
+      const c = el("span", "slotchip plan"); c.title = PLAN_TIP[k] || k;
+      if (typeof DolMarkers !== "undefined" && DolMarkers.icon) c.appendChild(DolMarkers.icon(PLAN_ICON[k] || "mission", 16));
+      c.appendChild(el("span", null, PLAN_SHORT[k] || k)); pl.appendChild(c);
+    });
+    row.appendChild(pl); box.appendChild(row);
+    if (e.payback) box.appendChild(el("p", "slotpay", e.payback));
+    return box;
   }
 
   // ---- The fold-out: "Pros · Cons · Next year" ----------------------------------------------------------------------
@@ -531,6 +587,11 @@ var DolCards = (function () {
       const bt = b.towns.filter(function (t) { return t.id === ctx.town; })[0], wt = w.towns.filter(function (t) { return t.id === ctx.town; })[0];
       if (bt && wt) add("People in " + townLabel(ctx.town), n0(bt.end), n0(wt.end));
     } else add("People in your colony", pick(b, ["people", "end"]), pick(w, ["people", "end"]));
+    (A.meterRows || []).forEach(function (m) {      // Defense, Patriot feeling, Influence, Service, Goodwill, Frontier Peace: only the ones this card moves
+      const bm = pick(b, [m.key, "end"]), wm = pick(w, [m.key, "end"]);
+      if (bm != null && wm != null && Math.abs(wm - bm) >= 0.05) add(m.label, bm, wm);
+    });
+    if (act && act.yieldNow && Math.abs(act.yieldNow.perYear) >= 0.05) rows.splice(1, 0, { label: "Each year after (Coin, about)", delta: act.yieldNow.perYear, better: act.yieldNow.perYear > 0, same: false });
     add("Your rank", pick(b, ["rank", "end"]), pick(w, ["rank", "end"]), true);
     return rows;
   }
@@ -650,6 +711,20 @@ var DolCards = (function () {
       box.appendChild(tbl);
     }
     if (e.cost > 0) box.appendChild(el("p", "dc-note", "Your orders so far cost " + fmt(e.cost) + " Coin; after them you hold " + fmt(e.coin.left) + "."));
+    // WHAT YOUR BUILDINGS EARN: one row per kind, from the engine's by-building report, so a new fishery's benefit is visible.
+    const earn = has(D, "earnings") ? safe(function () { return D.earnings(); }, null) : null;
+    if (earn && earn.rows.length) {
+      box.appendChild(el("p", "dc-label", "What your buildings earn"));
+      let total = 0;
+      const rowsE = earn.rows.map(function (r) {
+        total += r.net;
+        const makes = (r.coin > 0.04 ? ["+" + fmt(r.coin) + " Coin"] : []).concat(r.made.map(function (g) { return "+" + fmt(g.units) + " " + g.name; }), r.used.map(function (g) { return "\u2212" + fmt(g.units) + " " + g.name + " burned"; }));
+        return { cls: r.net < 0 ? "out" : "in", cells: [r.name + " (level " + r.level + ")", makes.join(", ") || "no goods", "\u2212" + fmt(r.upkeep), sgn(r.net)] };
+      });
+      rowsE.push({ cls: "total", cells: ["All buildings", "", "", sgn(total)] });
+      const tb = plainTable("dc-table dc-earn", ["Building", "Makes a year", "Upkeep", "Net a year"], rowsE); tb.dataset.tut = "earnings"; box.appendChild(tb);
+      box.appendChild(el("p", "dc-note", "Net = Coin made + goods at today's market prices - goods burned - upkeep. " + (earn.plan ? "This is this year's plan; last year's real figures appear after you end the year." : "These are last year's real figures.")));
+    }
     // the tax law, live: change it here and the plan above changes at once
     const pol = has(D, "legal") ? safe(function () { return D.legal().policies.tax; }, null) : null, draft = has(D, "draft") ? safe(function () { return D.draft(); }, null) : null;
     if (pol) {
@@ -676,12 +751,12 @@ var DolCards = (function () {
     const e = economy();
     const card = { picture: storePicture(), name: "The Storehouse", role: "Everything your colony grows and makes", story: ["Goods are what your colony makes and uses besides Coin. Your people eat Food; ships and mills need Timber. A shortfall is bought with Coin and a surplus is sold at market, so this shows what is likely to happen next year."], dyk: "", actions: [], extras: [], checked: true };
     if (!e || !e.p) { card.story.push("The yearly forecast is not available yet, so only what is in store is shown."); }
-    const tbl = plainTable("dc-table dc-store", ["Good", "In store", "Made", "Used", "Sold / bought"], e ? e.goods.map(function (g) {
-      const net = g.sold != null ? (g.sold > 0.04 ? "sold " + fmt(g.sold) : g.bought > 0.04 ? "bought " + fmt(g.bought) : "none") : "";
-      return { cells: [g.name, g.shown == null ? "" : fmt(g.shown), g.made == null ? "" : fmt(g.made), g.used == null ? "" : fmt(g.used), net] };
-    }) : []);
+    const shown = e ? e.goods.filter(function (g) { return !g.never; }) : [];
+    const tbl = plainTable("dc-table dc-store", ["Good", "In store (and its yearly flow)", "What it is for"], shown.map(function (g) {
+      return { cells: [g.name, g.shown == null ? "" : fmt(g.shown) + (g.flow ? " (" + g.flow + ")" : ""), g.purpose] };
+    }));
     tbl.dataset.tut = "storehouse"; card.extras.push(tbl);
-    card.extras.push(el("p", "dc-note", "Made, Used and Sold or bought are for next year if you change nothing more. Choosing to hold goods back instead of selling them comes in a later version."));
+    card.extras.push(el("p", "dc-note", "The flow in brackets is for next year if you change nothing more: what is made, eaten or used, sold and bought. Choosing to hold goods back instead of selling them comes in a later version."));
     return card;
   }
 
@@ -854,7 +929,8 @@ var DolCards = (function () {
     tierExtras(a, wrap);
     const why = !a.legal ? (a.why ? (/^Not now/.test(a.why) ? a.why : "Not now: " + a.why + ".") : "Not possible right now.") : (a.what || a.hint || "");
     if (why) wrap.appendChild(el("small", null, why));
-    if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
+    if (a.act && a.act.chips) { const sn = slotsNode(a.act); if (sn) wrap.appendChild(sn); }
+    else if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
     if (a.act) { const tn = touchesNode(a.act); if (tn) wrap.appendChild(tn); const f = foldout(a.act, a.ctx, { touches: tn }); if (f) wrap.appendChild(f); }
     return wrap;
   }
@@ -887,6 +963,6 @@ var DolCards = (function () {
   }
   function isOpen() { return !!current; }
   // economy() and foldout() are shared with panels.js (resource bar, Assembly, Ledger) so the numbers are worked out in one place.
-  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, foldout: foldout, touchesNode: touchesNode, recolourTouches: recolourTouches, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
+  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, slotsNode: slotsNode, purposeOf: purposeOf, flowWords: flowWords, foldout: foldout, touchesNode: touchesNode, recolourTouches: recolourTouches, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
     beginDraw: function () { actCache = {}; proconMarked = false; } };
 })();

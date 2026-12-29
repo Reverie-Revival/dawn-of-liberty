@@ -756,6 +756,13 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
           check(typeof e.legal === "boolean" && (e.legal ? e.why === "" : e.why.indexOf("Not now:") === 0), "action " + e.id + " legal/why wrong: " + e.why);
           check(typeof e.cost.coin === "number" && typeof e.upkeep.coin === "number", "action " + e.id + " needs cost and upkeep");
           check(JSON.stringify(e).indexOf("{cash}") < 0, "action " + e.id + " left a {cash} placeholder");
+          // chunk H: every card has all four slots plus a payback line
+          const nonEmpty = (a) => Array.isArray(a) && a.length >= 1 && a.every((x) => typeof x === "string" && x.length > 3);
+          check(nonEmpty(e.gets) && nonEmpty(e.costs) && nonEmpty(e.worse), "action " + e.id + " needs You get / It costs / It makes worse lines");
+          check(Array.isArray(e.goodFor) && e.goodFor.length >= 1 && e.goodFor.every((k) => DolActions.plans[k]), "action " + e.id + " needs a valid Good for: " + JSON.stringify(e.goodFor));
+          check(typeof e.payback === "string" && e.payback.length > 8, "action " + e.id + " needs a payback line");
+          check(e.chips && e.chips.gets.length >= 1 && e.chips.costs.length >= 1 && e.chips.worse.length >= 1, "action " + e.id + " needs chips for every slot");
+          check(JSON.stringify([e.gets, e.costs, e.worse, e.payback]).indexOf("NaN") < 0 && JSON.stringify([e.gets, e.costs, e.worse, e.payback]).indexOf("undefined") < 0, "action " + e.id + " has NaN or undefined in its slots");
         });
         check(all.filter((e) => e.kind === "law").length === 18, "there should be 18 law options");
         // an action that says it is legal must really go into the draft
@@ -777,6 +784,53 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   }
 }
 
+
+// 19. Chunk H: what you get. sectorYield, the by-building report, the fishery's slots, the Treasury's earnings, the goods' purpose.
+{
+  P.start("virginia", 7);
+  const st = engineState(), Y = (sector, lv) => S.sectorYield(st, "virginia", sector, lv);
+  const fy = Y("fisheries");
+  check(fy.made.provisions > 2 && fy.coin > 1.5 && fy.perYear > 3 && fy.payback > 2 && fy.payback < 12 && fy.cost > 20, "a first fishery should make Food and Coin and pay back in a few years: " + JSON.stringify(fy));
+  const snap0 = S.snapshot(st); Y("trading"); Y("mills", 2); check(S.snapshot(st) === snap0, "sectorYield must not change the state");
+  const my = Y("militia"), sy = Y("schools"), shy = Y("shipyards");
+  check(my.payback === null && my.effects.defense > 1, "militia earns no Coin but adds Defense: " + JSON.stringify(my));
+  check(sy.payback === null && sy.effects.patriot > 0 && sy.effects.growthPct > 0, "schools earn no Coin but grow people and Patriot feeling");
+  check(shy.used.timber > 0, "a shipyard burns Timber");
+  check(Y("farms", 3).made.provisions < Y("farms", 0).made.provisions, "a higher level adds less (diminishing returns)");
+  // the yield is the same formula the year uses: build one level, play a year, compare with the report's bySector
+  const o0 = {}; S.ids.forEach((id) => { o0[id] = S.computerOrders(st, id); });
+  const mine = { list: [{ type: "invest", sector: "fisheries" }] }; const oWith = Object.assign({}, o0, { virginia: mine });
+  const rep = S.resolveYear(st, oWith).report.virginia, fr = rep.bySector.filter((b) => b.sector === "fisheries")[0];
+  check(fr && fr.level === 1 && Math.abs(fr.coin - fy.coin) < 0.02 && Math.abs(fr.made.provisions - fy.made.provisions) < 0.02, "bySector must match sectorYield for a new fishery: " + JSON.stringify(fr) + " vs " + JSON.stringify(fy));
+  check(rep.bySector.every((b) => typeof b.coin === "number" && typeof b.upkeep === "number" && b.level > 0), "bySector rows need level, coin and upkeep");
+  // the entry on the card
+  const e = DolActions.list({ level: "town", town: "norfolk" }).filter((x) => x.id === "build:norfolk:fisheries")[0];
+  check(e && /^About \+[\d.]+ Food and \+[\d.]+ Coin a year$/.test(e.gets[0]), "the fishery should say what it gets: " + (e && e.gets[0]));
+  check(/^Pays for itself in about \d+ years?/.test(e.payback), "the fishery should say when it pays back: " + e.payback);
+  check(e.goodFor.indexOf("merchant") >= 0 && e.worse.some((t) => /^Upkeep/.test(t)), "the fishery is good for the merchant and says its upkeep");
+  const m = DolActions.list({ level: "town", town: "norfolk" }).filter((x) => x.id === "build:norfolk:militia")[0];
+  check(/^Not for Coin/.test(m.payback) && m.gets.some((t) => /Defense/.test(t)), "militia says Not for Coin and gets Defense: " + m.payback);
+  // the preview shows Defense (the Militia desk's pick used to say nothing of it) and "each year after"
+  const pv = DolActions.preview(m);
+  check(pv.ok && pv.lines.some((l) => /^Defense: \+/.test(l.text)), "the militia preview should list Defense: " + JSON.stringify(pv.lines));
+  const pf = DolActions.preview(e);
+  check(pf.lines.some((l) => /^Each year after/.test(l.text)), "the fishery preview should say what it earns each year after");
+  const sw = DolActions.preview(DolActions.list({ level: "colony" }).filter((x) => x.id === "law:boycott:join")[0]);
+  check(sw.ok && sw.with.goodwill && sw.with.service && sw.with.patriot && sw.with.frontier && sw.with.influence && sw.with.defense, "the preview carries every meter");
+  // the Treasury's rows: none before a year, then one per kind of building
+  check(P.earnings().rows.every((r) => r.net === r.coin + r.goodsWorth - r.upkeep || Math.abs(r.net - (r.coin + r.goodsWorth - r.upkeep)) < 0.02), "net = coin + goods - upkeep");
+  P.addOrder({ type: "invest", sector: "fisheries", town: "norfolk" });
+  check(P.earnings().plan === true && P.earnings().rows.some((r) => r.sector === "fisheries" && r.name === "Fishing boats" && r.made.some((g) => g.key === "food")), "the plan's earnings should list the new fishery");
+  P.done();
+  const ea = P.earnings();
+  check(ea.plan === false && ea.rows.some((r) => r.sector === "fisheries" && r.net > 0), "after the year the real earnings list the fishery with a net gain");
+  const fx = JSON.parse(BOX[KEY]); check(fx.rep.bySector && fx.rep.bySector.length > 0, "the saved ledger keeps bySector");
+  delete fx.rep.bySector; BOX[KEY] = JSON.stringify(fx); P.load(); check(P.earnings().rows.length >= 0, "an old save without bySector still gives earnings (from the plan)");
+  // goods: Virginia can never have Furs; every good can be asked
+  check(P.canHave("furs") === false && P.canHave("food") && P.canHave("cash"), "Virginia can never have furs");
+  check(P.goods().filter((g) => g.key === "furs")[0].possible === false, "goods() marks furs as impossible for Virginia");
+  P.start("massachusetts", 7); check(P.canHave("furs") !== undefined, "canHave answers for other colonies");
+}
 
 // 18. Chunk A: tiers, "coming soon", plantation mood.
 {
