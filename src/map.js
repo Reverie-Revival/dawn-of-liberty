@@ -289,7 +289,8 @@
     // Keep the whole picture inside the world box. The furthest you can zoom out is the starting "The Colonies" view.
     function clampCam(c) {
       c.z = clamp(c.z, zFit, MAX_ZOOM);
-      const a = anchor(), vl = a.x / c.z, vr = (width - a.x) / c.z, vt = a.y / c.z, vb = (height - a.y) / c.z;
+      const a = anchor(), bd = view.bandClamp ? insets : { l: 0, r: 0, t: 0, b: 0 };   // while playing, only the free band (not what the bars and pop-ups cover) must stay inside the world box, so a colony at the map's edge (Georgia) can still be centred
+      const vl = (a.x - bd.l) / c.z, vr = (width - bd.r - a.x) / c.z, vt = (a.y - bd.t) / c.z, vb = (height - bd.b - a.y) / c.z;
       const fit = function (pos, before, after, lo, hi) { // centre if the box is smaller than the view, otherwise stay inside it
         const room = hi - lo - before - after;
         return room <= 0 ? lo + before + room / 2 : clamp(pos, lo + before, hi - after);
@@ -325,8 +326,10 @@
       return best;
     }
 
-    function flyTo(target, ms, instant) {
+    let flown = null;   // the last place the camera was sent: { colony, x, y, z } (colony is set for "zoom to colony"), so the game can tell the player has not moved it since
+    function flyTo(target, ms, instant, colony) {
       target = clampCam({ x: target.x, y: target.y, z: target.z });
+      flown = { colony: colony || null, x: target.x, y: target.y, z: target.z };
       glide = null; pendingZoom = null;
       if (instant || !ms) { cam.x = target.x; cam.y = target.y; cam.z = target.z; anim = null; requestDraw(); return; }
       anim = { t0: performance.now(), dur: ms, from: { x: cam.x, y: cam.y, lz: Math.log(cam.z) }, to: { x: target.x, y: target.y, lz: Math.log(target.z) } };
@@ -982,8 +985,9 @@
       if (al <= 0.02) return;
       c.save(); c.globalAlpha = al;
       const compact = height < 520 || width < 700;
-      // cartouche
+      // The "Thirteen Colonies" cartouche belongs to the title screen only: in play it sat on top of the colony's land.
       const cw = compact ? 230 : 300, ch = compact ? 46 : 70, cx = 16, cy = insets.t + 12;
+      if (view.titleMode) {
       c.save();
       c.shadowColor = "rgba(0,0,0,0.3)"; c.shadowBlur = 9; c.shadowOffsetY = 3;
       c.fillStyle = "#f2e6c2";
@@ -995,6 +999,7 @@
       drawLabel(c, "The Thirteen Colonies", cx + cw / 2, cy + (compact ? 24 : 30), { size: compact ? 14 : 18, spacing: 1.6, halo: false, fill: "#2d2418" });
       if (!compact) drawLabel(c, "1763", cx + cw / 2, cy + 55, { size: 15, spacing: 8, halo: false, fill: "#7d5a24", weight: "600" });
       else drawLabel(c, "1763", cx + cw / 2, cy + 39, { size: 10, spacing: 5, halo: false, fill: "#7d5a24" });
+      }
       // compass rose and scale bar (bottom-left)
       if (!compact) { drawCompass(c, width - 84, height - 218, 46); } // bottom right, over the Atlantic, so it never hides West Florida
       drawScale(c, compact ? 20 : 24, height - (compact ? 56 : 62));
@@ -1171,13 +1176,15 @@
       limits: function () { const a = proj.inv(limits.x0, limits.y0), b = proj.inv(limits.x1, limits.y1); return { lon0: a[0], lon1: b[0], lat0: b[1], lat1: a[1] }; }, // the box the camera must stay inside
       colonyTarget: colonyTarget, townTarget: townTarget,
       flyTo: flyTo,
-      goColony: function (id, instant) { flyTo(colonyTarget(id), ANIM_MS.short, instant); },
+      goColony: function (id, instant) { flyTo(colonyTarget(id), ANIM_MS.short, instant, id); },
+      // The colony the camera was last sent to and has not been moved from (still flying there, or sitting on it), else null.
+      colonyFlown: function () { return flown && flown.colony && (anim || (Math.abs(cam.x - flown.x) < 2 && Math.abs(cam.y - flown.y) < 2 && Math.abs(cam.z / flown.z - 1) < 0.02)) ? flown.colony : null; },
       goTown: function (id, instant) { flyTo(townTarget(id), ANIM_MS.short, instant); },
       goAll: function (instant) { flyTo(frameTarget(), ANIM_MS.short, instant); },
       goLevel: function (level, colonyId, townId) {
         if (level === 1) { api.goAll(); return; }
         const col = colonyId || nearestColonyToCenter();
-        if (level === 2) { flyTo(colonyTarget(col), ANIM_MS.short); return; }
+        if (level === 2) { flyTo(colonyTarget(col), ANIM_MS.short, false, col); return; }
         const tid = townId || nearestTownToCenter(null) || T13.colonyById[col].capital;
         flyTo(townTarget(tid), ANIM_MS.short);
       },

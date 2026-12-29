@@ -20,8 +20,9 @@
   const DOUBLE_TAP_MS = 380;
   const DOUBLE_TAP_PX = 28;
   const TAP_MOVE_PX = 6;                // a press that moves less than this is a click, not a drag
-  const TOP_BAR_PX = 54;
-  const TRAY_INSET_PX = 138;            // the Orders tray covers this much of the bottom, so the map centres in what is left
+  const BAND_GAP_PX = 10;               // breathing room between the colony's free band and the bars, tray and pop-ups around it
+  const BAND_BADGE_PX = 26;            // a town badge reaches about this far from its town; all of it must stay inside the band
+  const BAND_SHEET_SHARE = 0.7;        // a pop-up wider than this share of the screen is a bottom sheet (iPad, phones), not a side panel
   const SWEEP_TOTAL_MS = 4000;          // the end-of-year sweep over your towns takes about this long (skippable)
   const SWEEP_MAX_TOWNS = 6;            // it visits the towns that changed most, no more than this many
   const SWEEP_FLY_SHARE = 0.55;         // of each stop, this share is spent flying there, the rest looking around
@@ -150,7 +151,7 @@
     else if (k === "ArrowUp") { map.panBy(0, window.innerHeight * ARROW_STEP); e.preventDefault(); }
     else if (k === "ArrowDown") { map.panBy(0, -window.innerHeight * ARROW_STEP); e.preventDefault(); }
   });
-  window.addEventListener("resize", function () { map.resize(); });
+  window.addEventListener("resize", function () { map.resize(); checkBand(); });
 
   // buttons
   ui.topbar.querySelectorAll(".zoomgroup button").forEach(function (b) { b.addEventListener("click", function () { goLevel(parseInt(b.dataset.level, 10)); }); });
@@ -331,16 +332,16 @@
     if (opts.load) { if (!DolPlay.load()) return false; colonyId = DolPlay.player(); }
     else DolPlay.start(colonyId, opts.seed);
     state.player = colonyId; state.screen = "map";
-    map.view.player = colonyId; map.view.titleMode = false;
+    map.view.player = colonyId; map.view.titleMode = false; map.view.bandClamp = true;
     GameKit.save.store(SAVE_KEY, colonyId);
     syncFromGame();
     const col = T13.colonyById[colonyId];
     ui.colonyName.textContent = col.name; ui.colonyDot.style.background = col.color;
     ui.title.hidden = true; ui.topbar.hidden = false; ui.zoomBtns.hidden = false;
     document.body.dataset.state = "map";
-    map.setInsets({ t: TOP_BAR_PX, b: trayInset() });
     setupPlayScreens();
     DolPanels.setPlaying(!(opts.noTray));
+    bandKey = ""; checkBand();   // measure the bars and tray now that they are showing
     if (opts.instant) { announceStart(opts, !!opts.news); return true; }
     select({ type: "colony", id: colonyId }, true);
     map.goColony(colonyId);
@@ -532,6 +533,7 @@
       if (state.screen !== "map") return;
       DolPanels.refreshTray();
       if (DolPanels.refreshOpen) DolPanels.refreshOpen();
+      checkBand();
       if (have("DolMarkers")) DolMarkers.refresh();
     }, 0);
   }
@@ -640,14 +642,69 @@
     ui.panel.hidden = false;
     ui.panel.scrollTop = 0;
   }
-  function trayInset() { return window.innerWidth <= 900 ? Math.round(TRAY_INSET_PX * 0.88) : TRAY_INSET_PX; }
-  function closePanel() { ui.panel.hidden = true; setSideInset(false); }
-  // While the side panel is open the map treats that strip as covered, so "zoom to colony" centres in what you can see.
-  function setSideInset(open) {
-    if (state.screen !== "map") return;
-    const wide = window.innerWidth >= 700;
-    map.setInsets({ t: TOP_BAR_PX, b: trayInset(), r: open && wide ? Math.round(ui.panel.getBoundingClientRect().width) + 24 : 0 });
+  // ---- The free band: the part of the screen not covered by the bars, the tray or a pop-up --------------------------------
+  // Measured, never guessed: the bars, tray and pop-ups change size (the tray grows as orders are added, a desk or card opens).
+  // The map centres the colony in what is left, so the whole colony and its town badges stay visible.
+  function shown(e) { return !!e && !e.hidden && !e.classList.contains("away") && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"; }
+  function freeBand() {
+    const W = window.innerWidth, H = window.innerHeight, g = BAND_GAP_PX;
+    const band = { l: 0, t: 0, r: 0, b: 0 };   // insets from each screen edge
+    ["topbar", "resbar"].forEach(function (id) { const e = document.getElementById(id); if (shown(e)) band.t = Math.max(band.t, e.getBoundingClientRect().bottom + g); });
+    const tray = document.getElementById("tray");
+    if (shown(tray)) band.b = Math.max(band.b, H - tray.getBoundingClientRect().top + g);
+    // Pop-ups (offset sizes, so a slide-in animation does not matter): a wide one is a bottom sheet and lifts the bottom edge;
+    // a narrow one is a side panel and takes that side.
+    ["decide", "panel"].map(function (id) { return document.getElementById(id); }).concat(Array.prototype.slice.call(document.querySelectorAll(".dolcard"))).forEach(function (e) {
+      if (!shown(e)) return;
+      const w = e.offsetWidth, x = e.offsetLeft;
+      if (w >= W * BAND_SHEET_SHARE) band.b = Math.max(band.b, H - e.offsetTop + g);
+      else if (x + w / 2 < W / 2) band.l = Math.max(band.l, x + w + g);
+      else band.r = Math.max(band.r, W - x + g);
+    });
+    return band;
   }
+  // Is every town of your colony (badge included) inside the band at the current camera?
+  function colonyInBand(b) {
+    if (!state.player) return true;
+    const W = window.innerWidth, H = window.innerHeight, m = BAND_BADGE_PX;
+    return T13.townsOf(state.player).every(function (t) {
+      const w = map.townTarget(t.id), p = map.worldToScreen(w.x, w.y);
+      return p[0] >= b.l + m && p[0] <= W - b.r - m && p[1] >= b.t + m && p[1] <= H - b.b - m;
+    });
+  }
+  // Test option &bandcheck=1: after a moment, write into the page which town badges of the player's colony lie outside the band
+  // (read it with --dump-dom and look for id="bandreport"). Nothing else uses it.
+  function bandReport(openLater) {
+    if (openLater && have("DolCards")) setTimeout(function () { const cp = openLater.split(":"); DolCards.open({ kind: cp[0], id: cp[1] }); }, 1000);   // &bandopen=town:x opens a card AFTER the start, to test the re-centring
+    setTimeout(function () {
+      const b = freeBand(), W = window.innerWidth, H = window.innerHeight, out = [];
+      T13.townsOf(state.player).forEach(function (t) {
+        const w = map.townTarget(t.id), p = map.worldToScreen(w.x, w.y), m = BAND_BADGE_PX;
+        if (!(p[0] >= b.l + m && p[0] <= W - b.r - m && p[1] >= b.t + m && p[1] <= H - b.b - m)) out.push(t.id + "@" + Math.round(p[0]) + "," + Math.round(p[1]));
+      });
+      const pre = document.createElement("pre"); pre.id = "bandreport";
+      pre.textContent = "BAND l" + Math.round(b.l) + " t" + Math.round(b.t) + " r" + Math.round(b.r) + " b" + Math.round(b.b) + " OUTSIDE[" + out.join(" ") + "]";
+      pre.style.cssText = "position:fixed;left:0;top:0;opacity:0;pointer-events:none"; document.body.appendChild(pre);
+    }, 4000);
+  }
+  // Measure and hand the band to the map (the map keeps what is on screen still). Then, if the player is looking at their own
+  // colony and has not moved the map, or a town badge is now covered, glide the colony back to the middle of the band.
+  function applyBand(refly, instant) {
+    if (state.screen !== "map" || !state.player) return;
+    const b = freeBand(), following = map.colonyFlown() === state.player;   // measured BEFORE setInsets, which shifts the camera to keep the picture still
+    map.setInsets(b);
+    if (!refly || map.level() !== 2) return;
+    if (following || !colonyInBand(b)) map.goColony(state.player, instant || testMode);   // test links jump, so a screenshot never catches the camera mid-flight
+  }
+  let bandKey = "";
+  function checkBand() {   // cheap: only does work when the measured band actually changed
+    if (state.screen !== "map") return;
+    const b = freeBand(), k = [b.l, b.t, b.r, b.b].join(",");
+    if (k === bandKey) return; bandKey = k;
+    applyBand(true);
+  }
+  function setSideInset() { checkBand(); }
+  function closePanel() { ui.panel.hidden = true; checkBand(); }
 
   function buildCards() {
     const saved = GameKit.save.load(SAVE_KEY, null);
@@ -699,6 +756,7 @@
     DolBus.on("card:open", function (d) { if (d.kind === "news") markNewsCard(); else { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); } });
     // The shared card layer must not keep the "news-card" label once the card is closed (the advisor would think the news
     // is still open). A card that replaces another opens AFTER this fires, and card:open puts the right label back.
+    ["card:open", "screen:open", "screen:close"].forEach(function (n) { DolBus.on(n, function () { checkBand(); setTimeout(checkBand, 60); }); });
     DolBus.on("card:close", function (d) {
       const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card");
       if (d.kind === "news") { closeNews(); }
@@ -730,13 +788,14 @@
       else refreshAll();
       if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
       if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
+      if (q.get("bandcheck") === "1") bandReport(q.get("bandopen"));
       const level = parseInt(q.get("level") || "2", 10), townId = q.get("town") && T13.townById[q.get("town")] ? q.get("town") : null;
       if (q.get("panel") === "0") selectNothing();
       else if (townId) select({ type: "town", id: townId }, true);
       else select({ type: "colony", id: colony }, true);
       if (level === 1) map.flyTo(map.fitAllTarget(), 0, true);
       else if (level === 3) map.flyTo(map.townTarget(townId || T13.colonyById[colony].capital), 0, true);
-      else map.flyTo(map.colonyTarget(colony), 0, true);
+      else { bandKey = ""; checkBand(); map.goColony(colony, true); }
       // Test option: &focus=fisheries centres the street view on that kind of building in the chosen town.
       if (q.get("focus") && townId) {
         const t = T13.townById[townId], plan = T13.Town.planFor(t, T13.colonyById[t.colony]), slot = plan && plan.builtSlots && plan.builtSlots[q.get("focus")];
@@ -756,7 +815,7 @@
       if (zoomBy > 0 && zoomBy !== 1) map.setView(map.cam.x, map.cam.y, map.cam.z * zoomBy);
     } else {
       // title screen: the whole map sits to the left of the colony cards
-      state.screen = "title"; map.view.titleMode = true;
+      state.screen = "title"; map.view.titleMode = true; map.view.bandClamp = false;
       const right = Math.min(440, window.innerWidth * 0.44);
       map.setInsets({ r: right });
       map.flyTo(map.fitAllTarget(), 0, true);

@@ -276,7 +276,7 @@ body[data-state="title"] #tray, body[data-state="title"] #council, body[data-sta
 .tbtns { align-items: center; } .tbtns .spacer { flex: 1; }
 .tray .tbtn { background: linear-gradient(#26323f, #1a2430); color: var(--paper); border: 1px solid var(--gold); border-radius: 5px; padding: 8px 14px; font-size: 14px; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.5); }
 .tray .tbtn:hover, .tray .tbtn.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; }
-.tray .tend { background: linear-gradient(#f3d27a, #c9983a); color: #17202b; font-weight: 700; font-size: 17px; letter-spacing: 0.04em; padding: 8px 24px; border: 1px solid #fff1c4; border-radius: 6px; box-shadow: 0 0 12px rgba(255,214,110,0.55); }
+.tray .tend { white-space: nowrap; flex: none; background: linear-gradient(#f3d27a, #c9983a); color: #17202b; font-weight: 700; font-size: 17px; letter-spacing: 0.04em; padding: 8px 24px; border: 1px solid #fff1c4; border-radius: 6px; box-shadow: 0 0 12px rgba(255,214,110,0.55); }
 .tray .tend:hover { background: linear-gradient(#ffe39a, #dcab45); }
 .tray .tend.warn { filter: saturate(0.5); box-shadow: none; }
 .tray button:focus-visible, .council button:focus-visible, .tbadge:focus-visible { outline: 2px solid #fff3c4; outline-offset: 2px; }
