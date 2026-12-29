@@ -29,7 +29,7 @@ var DolSim = (function () {
   var PROV = 0, CASH = 1, TIMB = 2, FURS = 3, RUM = 4, IMP = 5;
   var F_FARMS = 0, F_PLANT = 1, F_LUMBER = 3, F_SHIP = 4, F_TRADE = 6, F_SCHOOL = 7, F_MIL = 8;
   var PK = R.POLICY_KEYS;
-  var P_TAX = 0, P_LAND = 1, P_TOL = 2, P_STANCE = 3, P_WEST = 4, P_TRADE = 5, P_BOYCOTT = 6, P_HOLD = 7;   // P_HOLD + good number: Sell or hold (0 sell, 1 keep, 2 hold)
+  var P_TAX = 0, P_LAND = 1, P_TOL = 2, P_STANCE = 3, P_WEST = 4, P_TRADE = 5, P_BOYCOTT = 6, P_HOLD = 7, P_FOCUS = PK.indexOf("focus");   // P_HOLD + good number: Sell or hold (0 sell, 1 keep, 2 hold)
 
   // diminishing returns: level 1 gives 1, level 2 gives 1.8, level 3 gives 2.44 ... (each adds 80% of the last)
   var CURVE = [0];
@@ -57,6 +57,9 @@ var DolSim = (function () {
   function towns(c) { return Math.min(R.TOWN_MAX, R.TOWN_BASE + Math.floor(c.pop / R.TOWN_PER_POP)); }
   function isBoycottYear(year) { return R.BOYCOTT_YEARS.indexOf(year) >= 0; }
   function isHuman(s, id) { return s.hum.indexOf(id) >= 0; }
+
+  // The player's focus (R.FOCUS): the yearly numbers of the plan this colony leans on; "none" (and every computer) has none.
+  function focusFx(c) { var f = R.FOCUS[c.pol[P_FOCUS] || 0]; return f ? f.fx : {}; }
 
   // ORDER SLOTS (see R.SLOTS). c.sl = how many extra slots this colony has opened.
   function openSlots(c) { return R.SLOTS.start + (c.sl || 0); }
@@ -160,6 +163,7 @@ var DolSim = (function () {
     add("tax", c.pol[P_TAX] === 0 ? "light taxes" : "heavy taxes", R.TAX_GROWTH[c.pol[P_TAX]] || 0);
     add("tol", "open tolerance", R.TOL_GROWTH[c.pol[P_TOL]] || 0);
     add("west", "open land in the west", westNewcomers(c) ? R.WEST_GROWTH : 0);
+    add("focus", "your focus", focusFx(c).growth || 0);
     add("hunger", "hunger", -R.GROWTH_HUNGER * c.hg);
     add("rebuild", "rebuilding help", rebuilding(c) ? R.RELIEF_GROWTH : 0);
     var direct = 0, total = 0;
@@ -1292,7 +1296,7 @@ var DolSim = (function () {
         var cap = R.GOODS[g].cap * (0.5 + R.STORAGE_PER_LABOUR * L / 20);
         var keep = mode === 2 ? cap : mode === 1 ? Math.min(cap, Math.max(usual, reserveAmount(s, c, g))) : usual;   // sell all / keep a reserve / hold up to the storehouse
         var sell = c.g[g] - keep;
-        if (sell > 0) { var rev = sellUnits(s, g, sell) * (1 + Math.min(R.TRADE_MARGIN_MAX, R.TRADE_MARGIN * CURVE[c.s[F_TRADE]])); c.coin += rev; c.g[g] -= sell; rp.sold += rev; rp.soldUnits[g] += sell; mkU[g] += sell; if (sell >= 1) mkN[g]++; }
+        if (sell > 0) { var rev = sellUnits(s, g, sell) * (1 + Math.min(R.TRADE_MARGIN_MAX, R.TRADE_MARGIN * CURVE[c.s[F_TRADE]])) * (1 + (focusFx(c).sales || 0)); c.coin += rev; c.g[g] -= sell; rp.sold += rev; rp.soldUnits[g] += sell; mkU[g] += sell; if (sell >= 1) mkN[g]++; }
         if (c.g[g] > cap) { rp.lost[g] += c.g[g] - cap; c.g[g] = cap; }   // report only: what the storehouse could not hold
         // the price of holding: held Food rots, and any held goods are a target when the frontier is unquiet
         var held = mode > 0 ? Math.max(0, c.g[g] - usual) : 0;
@@ -1360,7 +1364,7 @@ var DolSim = (function () {
       attends.push(congress); if (congress) congressCount++;
       // Patriot sentiment
       var dpat = actPat * m + R.STANCE_PATRIOT[stance] + (t2.joined ? R.PATRIOT_BOYCOTT : 0) + c.ldr * R.LEADER_PATRIOT * 0.25 + CURVE[c.s[F_SCHOOL]] * R.SCHOOL_PATRIOT +
-        R.PATRIOT_DRIFT * (avgPat - c.pat) - R.PATRIOT_DECAY * (c.pat - R.PATRIOT_REST) - R.PATRIOT_FAVOR * c.fav + (c.st && c.path === 1 ? R.SHADOW_PATRIOT : 0) + (c.st && c.path === 2 ? R.LOYALIST_PATRIOT : 0);
+        (focusFx(c).pat || 0) + R.PATRIOT_DRIFT * (avgPat - c.pat) - R.PATRIOT_DECAY * (c.pat - R.PATRIOT_REST) - R.PATRIOT_FAVOR * c.fav + (c.st && c.path === 1 ? R.SHADOW_PATRIOT : 0) + (c.st && c.path === 2 ? R.LOYALIST_PATRIOT : 0);
       if (year === 1774) dpat += R.COERCIVE_BACKLASH * m;
       if (br.te && stance === 2 && year === 1773) dpat += R.TEA_DEFY_PATRIOT;
       var troopsHere = c.sus > R.TROOPS_LINE ? 1 : 0;
@@ -1368,21 +1372,21 @@ var DolSim = (function () {
       c.pat = clamp(c.pat + dpat, 0, 100);
       // Crown Suspicion and Crown Favor
       var calm = westPushed(c) ? Math.max(0, R.STANCE_SUSPICION[stance]) : R.STANCE_SUSPICION[stance];      // obeying calms nobody while you settle past the Line
-      var dsus = calm + (t2.joined ? R.SUSPICION_BOYCOTT : 0) + (t2.seized * R.SUSPICION_SMUGGLE_SEIZED + t2.passed * R.SUSPICION_SMUGGLE_PASSED) / labour(c) + R.COLONIES[i].crownWatch + (c.pol[P_WEST] ? R.WEST_SUSPICION : 0) +
+      var dsus = (focusFx(c).sus || 0) + calm + (t2.joined ? R.SUSPICION_BOYCOTT : 0) + (t2.seized * R.SUSPICION_SMUGGLE_SEIZED + t2.passed * R.SUSPICION_SMUGGLE_PASSED) / labour(c) + R.COLONIES[i].crownWatch + (c.pol[P_WEST] ? R.WEST_SUSPICION : 0) +
         (br.te && year === 1773 && stance === 2 ? R.TEA_DEFY_SUSPICION : 0) + (c.st && c.path === 2 ? R.LOYALIST_SUSPICION : 0);
       c.sus = clamp(c.sus * R.SUSPICION_KEEP + dsus, 0, 100);
-      var dfav = R.STANCE_FAVOR[stance] + (t2.paid > 0 ? 0.5 : 0) + (called && !t2.joined ? 1 : 0) + (br.te && year === 1773 && stance === 0 ? R.TEA_COMPLY_FAVOR : 0) + (c.st && c.path === 2 ? R.LOYALIST_FAVOR : 0);
+      var dfav = R.STANCE_FAVOR[stance] + (t2.paid > 0 ? 0.5 : 0) + (called && !t2.joined ? 1 : 0) + (br.te && year === 1773 && stance === 0 ? R.TEA_COMPLY_FAVOR : 0) + (c.st && c.path === 2 ? R.LOYALIST_FAVOR : 0) + (focusFx(c).fav || 0);
       if (westPushed(c)) dfav = Math.min(0, dfav);      // pushing west: Favor can only fade
       c.fav = clamp(c.fav * R.FAVOR_KEEP + dfav, 0, 100);
       // Contentment
       var match = stance === 2 ? (c.pat >= 55 ? 1 : c.pat < 30 ? -1 : 0) : stance === 0 ? (c.pat < 30 ? 1 : c.pat >= 55 ? -1 : 0) : 0;
       var target = R.CONTENT_TARGET + R.TAX_CONTENT[c.pol[P_TAX]] + match * R.STANCE_CONTENT_MATCH - R.CONTENT_HUNGER * c.hg - R.CONTENT_IMPORT_SHORT * t2.short -
         actCon * m - R.CONTENT_FAVOR * c.fav - troopsHere * R.CONTENT_TROOPS - (c.pol[P_TOL] === 0 ? R.TOL_FRICTION * R.COLONIES[i].faithTight : 0) - (c.st ? 4 : 0) +
-        (c.pol[P_LAND] === 0 ? 2 : 0);
+        (c.pol[P_LAND] === 0 ? 2 : 0) + (focusFx(c).conTarget || 0);
       if (hasWar && c.def < R.WAR_DEFENSE_LINE) target -= R.WAR_CONTENT_LOSS;
       c.con = clamp(c.con + (target - c.con) * R.CONTENT_SPEED, 0, 100);
       // Defense
-      c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsDef : 0) - (c.pol[P_WEST] ? R.WEST_DEFENSE * (c.sa[ACT_IDX.fort] ? R.FORT.westDefenseKept : 1) : 0) - R.EVENT_FX.raids.def * c.ev[2], 0, 100);
+      c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsDef : 0) - (c.pol[P_WEST] ? R.WEST_DEFENSE * (c.sa[ACT_IDX.fort] ? R.FORT.westDefenseKept : 1) : 0) - R.EVENT_FX.raids.def * c.ev[2] + (focusFx(c).def || 0), 0, 100);
       // Legacy from boycott and congress
       if (t2.joined) { addService(c, R.BOYCOTT_SERVICE); c.gw += R.BOYCOTT_GOODWILL; c.ys++; note(ev, i, "You joined the boycott (" + joinCount + " of " + N + " joined)."); }
       if (congress) { addService(c, R.CONGRESS_SERVICE); addInfluence(c, R.CONGRESS_INFLUENCE); c.cn++; }
@@ -1410,6 +1414,12 @@ var DolSim = (function () {
         if (y.inf) addInfluence(c, y.inf);
         if (y.popPct) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 + y.popPct / 100));
       });
+      // the focus a player chose (R.FOCUS): the small yearly gains and costs not handled elsewhere
+      var ff = focusFx(c);
+      if (ff.svc) addService(c, ff.svc);
+      if (ff.inf) addInfluence(c, ff.inf);
+      if (ff.coin) { var fc = ff.coin * labY; c.coin = Math.max(R.DEBT_FLOOR, c.coin + fc); REP[i].acts += fc; }
+      if (ff.nt) c.nt = clamp(c.nt + ff.nt, 0, 100);
       // Native trust: it wears down on its own, a treaty tends it, and settling west erodes it
       c.nt = clamp(c.nt * R.NATIVE.keep + (c.sa[ACT_IDX.treaty] ? R.NATIVE.treaty : 0) - (c.pol[P_WEST] ? R.NATIVE.push : 0), 0, 100);
       // Frontier Peace and prices

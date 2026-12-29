@@ -66,6 +66,9 @@ var DolAdvisorScript = (function () {
     { id: "standings", year: 1763, tour: true, target: { tut: "standings" }, wait: "next", showMe: { openCard: "objectives" },
       say: "This badge is your rank among the thirteen colonies if the game ended today. Press it any time to open your Objectives and see everyone's score." },
 
+    { id: "mat", year: 1763, tour: true, target: { tut: "mat", or: { tut: "mat-button" } }, wait: "next", showMe: { openMat: true },
+      say: "This is your Player mat. It holds three small goals for the year, each worth a star, and six ways to play, each a track you fill by what you do. When you wonder what to do next, open it: it tells you." },
+
     { id: "council", year: 1763, tour: true, target: { tut: "council" }, wait: "next",
       say: "These faces are your Council: the people who help you. I am one of them. Each can do things for you. Tap a face to meet them." },
 

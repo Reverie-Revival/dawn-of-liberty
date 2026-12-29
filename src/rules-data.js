@@ -147,7 +147,7 @@ var DolRules = (function () {
   // 4. POLICIES (free to set, last all year)
   // ---------------------------------------------------------------------------------------------------------
   // The six "hold_<good>" laws (chunk I, Sell or hold) come last so older saves and orders keep their places.
-  R.POLICY_KEYS = ["tax", "land", "tol", "stance", "west", "trade", "boycott", "hold_provisions", "hold_cash", "hold_timber", "hold_furs", "hold_rum", "hold_imports"];
+  R.POLICY_KEYS = ["tax", "land", "tol", "stance", "west", "trade", "boycott", "hold_provisions", "hold_cash", "hold_timber", "hold_furs", "hold_rum", "hold_imports", "focus"];
   R.POLICY_NAMES = {
     tax: ["low", "normal", "high"],
     land: ["cheap", "normal", "strict"],
@@ -160,7 +160,71 @@ var DolRules = (function () {
   // Sell or hold, one law per good: "sell" sells everything above the small keep (today's rule, and the default so old saves play the same),
   // "keep" holds back a reserve (R.RESERVE_*), "hold" sells nothing until the storehouse is full.
   ["provisions", "cash", "timber", "furs", "rum", "imports"].forEach(function (gid) { R.POLICY_NAMES["hold_" + gid] = ["sell", "keep", "hold"]; });
-  R.POLICY_DEFAULT = { tax: 1, land: 1, tol: 1, stance: 1, west: 0, trade: 0, boycott: 0, hold_provisions: 0, hold_cash: 0, hold_timber: 0, hold_furs: 0, hold_rum: 0, hold_imports: 0 };
+  // SET YOUR FOCUS (chunk K2, the player mat): one plan a player may lean on. Optional, free, changeable any year; computers never set it (they stay on
+  // "none", so nothing about the computer colonies changes). Each has ONE small bonus and ONE drawback in units the game already has. Yearly unless said:
+  // sales = share added to Coin from goods sold; growth = share added to yearly people growth; conTarget = the Contentment the colony drifts toward;
+  // fav/pat/svc/inf/def/sus/nt = that meter per year; coin = Coin per year, times colony size. Kept small on purpose: a lean, not a new way to win.
+  R.FOCUS = [
+    { id: "none", name: "No focus", bonus: "", drawback: "", fx: {} },
+    { id: "merchant", name: "Merchant", bonus: "Goods sell for 3% more Coin", drawback: "Contentment settles 3 lower: merchants come first", fx: { sales: 0.03, conTarget: -3 } },
+    { id: "grower", name: "Grower", bonus: "People grow 0.5% faster a year", drawback: "Goods sell for 3% less Coin: your own people eat first", fx: { growth: 0.005, sales: -0.03 } },
+    { id: "courtier", name: "Courtier", bonus: "Crown Favor gains a little every year", drawback: "Patriot feeling falls, and gifts to the governor cost a few Coin", fx: { fav: 0.5, pat: -1.5, coin: -2 } },
+    { id: "patriot", name: "Patriot", bonus: "Patriot feeling and a little Service every year", drawback: "Crown Suspicion rises 2 a year", fx: { pat: 1, svc: 0.15, sus: 2 } },
+    { id: "statesman", name: "Statesman", bonus: "A little Influence every year", drawback: "Entertaining visitors costs a few Coin a year", fx: { inf: 0.5, coin: -3 } },
+    { id: "frontiersman", name: "Frontiersman", bonus: "Native trust and Defense rise every year", drawback: "Crown Favor slips a little every year", fx: { nt: 2, def: 1, inf: 0.1, fav: -0.5 } }
+  ];
+  R.POLICY_NAMES.focus = R.FOCUS.map(function (f) { return f.id; });
+
+  // THE PLAYER MAT (chunk K2): the six ways to play as six tracks of five steps. Every step is something the rules already do, so a marker moves only
+  // by real play; src/plans.js reads them (they change no number in the game). Each step: name, `kind` = what is measured, `at` = the mark to reach,
+  // `gives` = what the game already pays for it, `desk` = where to do it, `from` = first year it can be done. `roads` names the power roads (see the
+  // Powers design) whose medals will sit on that track later.
+  R.PLAN_TRACKS = [
+    { id: "merchant", name: "Merchant", idea: "Get rich by trade", pays: "Wealth", roads: ["treasury", "trade"], steps: [
+      { name: "Raise a trading house a level", kind: "newLevel", sector: "trading", at: 1, gives: "Coin every year and better prices for your goods", desk: "trade" },
+      { name: "4 new levels of fisheries, shipyards, mills or trading", kind: "tradeLevels", at: 4, gives: "More goods and Coin every year", desk: "trade" },
+      { name: "Triple your Wealth", kind: "wealth", at: 3, gives: "Wealth points in your score", desk: "trade" },
+      { name: "A great merchant house (trading level 3)", kind: "level", sector: "trading", at: 3, gives: "The biggest trading Coin and Influence", desk: "trade" },
+      { name: "Six times your starting Wealth", kind: "wealth", at: 6, gives: "A rich colony: many Wealth points", desk: "treasury" }] },
+    { id: "grower", name: "Grower", idea: "Fill the land with happy people", pays: "People", roads: ["people"], steps: [
+      { name: "Raise your farms a level", kind: "newLevel", sector: "farms", at: 1, gives: "More Food, and plenty of Food adds growth", desk: "trade" },
+      { name: "Poor relief or fair market days", kind: "care", at: 1, gives: "Contentment and faster growth every year", desk: "people" },
+      { name: "Contentment 58", kind: "content", at: 58, gives: "Happy towns grow faster", desk: "people" },
+      { name: "Grow your people by 25%", kind: "grown", at: 0.25, gives: "Order slot 4 can open, and People points", desk: "people" },
+      { name: "Grow your people by 55%", kind: "grown", at: 0.55, gives: "A crowded, lively colony: many People points", desk: "people" }] },
+    { id: "courtier", name: "Courtier", idea: "Work with the Crown", pays: "Crown Favor", roads: ["crown"], steps: [
+      { name: "Crown Favor 12", kind: "favor", at: 12, gives: "The Crown pays a bounty on your Timber", desk: "letters" },
+      { name: "Crown Favor 16", kind: "favor", at: 16, gives: "Part of Britain's duty is forgiven", desk: "letters" },
+      { name: "Crown Favor 20", kind: "favor", at: 20, gives: "A bigger duty cut", desk: "letters" },
+      { name: "Crown Favor 25", kind: "favor", at: 25, gives: "British troops guard your frontier", desk: "letters" },
+      { name: "A royal grant of western land", kind: "act", act: "grant", gives: "Rents every year, and royal estates open", desk: "letters" }] },
+    { id: "patriot", name: "Patriot", idea: "Lead the cause", pays: "Service and Influence", roads: ["liberty", "militia"], steps: [
+      { name: "Pass resolves against the Acts", kind: "resolves", at: 1, gives: "Patriot feeling, Unity and Influence", desk: "assembly" },
+      { name: "Join a boycott", kind: "boycotts", at: 1, from: 1765, gives: "Service points and Goodwill", desk: "assembly" },
+      { name: "Name a public printer", kind: "act", act: "printer", gives: "Patriot feeling and Influence every year", desk: "assembly" },
+      { name: "Join two boycotts", kind: "boycotts", at: 2, from: 1767, gives: "More Service points", desk: "assembly" },
+      { name: "Form a Committee of Correspondence", kind: "act", act: "committee", from: 1772, gives: "Influence every year, and Unity", desk: "assembly" }] },
+    { id: "statesman", name: "Statesman", idea: "Make friends among the colonies", pays: "Influence", roads: ["letters"], steps: [
+      { name: "Invite a leader to your Council", kind: "leaders", at: 1, gives: "Influence every year", desk: "assembly" },
+      { name: "Send 10 Coin to the common cause", kind: "aid", at: 10, gives: "Service, Influence and Unity", desk: "letters" },
+      { name: "A joint venture with a neighbour", kind: "ventures", at: 1, gives: "Coin and Influence every year", desk: "letters" },
+      { name: "Attend a Congress", kind: "congress", at: 1, from: 1765, gives: "Service and Influence (answer Britain with Ask politely or Defy)", desk: "assembly" },
+      { name: "Influence 20", kind: "influence", at: 20, gives: "A loud voice in the colonies: many Influence points", desk: "letters" }] },
+    { id: "frontiersman", name: "Frontiersman", idea: "Expand west", pays: "People and western Coin", roads: ["frontier", "militia"], steps: [
+      { name: "Send envoys to the Native nations", kind: "trust", at: 8, gives: "Frontier Peace, and the way to a treaty", desk: "frontier" },
+      { name: "Survey the west", kind: "act", act: "survey", gives: "Western land sells for more Coin", desk: "frontier" },
+      { name: "Make a treaty", kind: "act", act: "treaty", gives: "Furs every year and calmer frontier", desk: "frontier" },
+      { name: "Build a fort (needs militia)", kind: "act", act: "fort", gives: "Defense and Frontier Peace every year", desk: "frontier" },
+      { name: "Settle west of the Line", kind: "west", at: 1, gives: "Land Coin and new families", desk: "frontier" }] }
+  ];
+  // THIS YEAR'S GOALS (chunk K2): three small goals, offered only when the rules say they can all be met this year, worth a star each and no points.
+  R.GOALS = {
+    count: 3,
+    growthBy: { pol: { tax: "low", tol: "open", land: "cheap" } },    // the orders a "grow" goal is measured against: what easy laws would bring
+    taxBy: { pol: { tax: "high" } },                                    // the orders a "fill the chest" goal is measured against
+    minPeople: 0.001                                                     // a growth goal must beat doing nothing by at least this share of your people
+  };
+  R.POLICY_DEFAULT = { tax: 1, land: 1, tol: 1, stance: 1, west: 0, trade: 0, boycott: 0, hold_provisions: 0, hold_cash: 0, hold_timber: 0, hold_furs: 0, hold_rum: 0, hold_imports: 0, focus: 0 };
   // Holding goods has a price (so it is a choice, not free): Food spoils, anything held is a target when the frontier is unquiet,
   // and held goods count in Wealth at the market price less a storage discount.
   R.SPOIL_FOOD = 0.12;             // share of HELD Food (above the usual keep) that rots each year

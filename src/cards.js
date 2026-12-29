@@ -502,8 +502,9 @@ var DolCards = (function () {
     box.appendChild(slotRow("It makes worse", "worse", e.chips.worse));
     const row = el("div", "slotrow plans"); row.appendChild(el("b", "slotlab", "Good for"));
     const pl = el("span", "slotchips");
+    const lean = safe(function () { return plays().focus().current; }, "none");      // the plan set on the player mat is marked on every card
     e.goodFor.forEach(function (k) {
-      const c = el("span", "slotchip plan"); c.title = PLAN_TIP[k] || k;
+      const c = el("span", "slotchip plan" + (k === lean ? " focus" : "")); c.title = (PLAN_TIP[k] || k) + (k === lean ? " This is your focus." : "");
       if (typeof DolMarkers !== "undefined" && DolMarkers.icon) c.appendChild(DolMarkers.icon(PLAN_ICON[k] || "mission", 16));
       c.appendChild(el("span", null, PLAN_SHORT[k] || k)); pl.appendChild(c);
     });

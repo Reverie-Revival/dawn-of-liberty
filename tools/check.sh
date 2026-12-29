@@ -13,6 +13,7 @@
 # 10. Tests Crown Favor, joint ventures, Committees and the common cause (tools/tests/crown.js).
 # 11. Tests the Growth line, town milestones, the western chain and the furs trade (tools/tests/growth.js).
 # 12. Tests order slots (tools/tests/slots.js).
+# 13. Tests the player mat: six plan tracks, this year's goals and stars, set-your-focus (tools/tests/mat.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -88,6 +89,11 @@ echo "12. Order slots: two to start, five at most, opened by growth and Coin (to
 result=$("$JSC" tools/tests/slots.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "slots test failed"
+
+echo "13. Player mat: six plan tracks fill, yearly goals can be met and are judged, focus, old saves (tools/tests/mat.js)"
+result=$("$JSC" tools/tests/mat.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "mat test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

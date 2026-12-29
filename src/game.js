@@ -141,6 +141,7 @@
     if (k === "Escape" && (e.defaultPrevented || (have("DolCards") && DolCards.isOpen()))) return;   // the card closes itself, and that Escape is used up
     // While the decisions panel or a card is open the keyboard belongs to it: no map moves, no zoom levels.
     // Esc closes the decisions panel only. The what-changed, vote and ending cards close with their own buttons.
+    if (have("DolMat") && DolMat.isOpen()) return;
     if (DolPanels.isOpen()) { if (k === "Escape" && DolPanels.isDecisionsOpen()) DolPanels.hide(); return; }
     if (k === "+" || k === "=") { zoomStep(1); e.preventDefault(); }
     else if (k === "-" || k === "_") { zoomStep(-1); e.preventDefault(); }
@@ -789,7 +790,10 @@
       if (years) { syncFromGame(); bus("year:start", { year: DolPlay.year() }); }   // the advisor jumps to that year's steps
       else refreshAll();
       if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
-      if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
+      if (q.get("screen") === "mat") { if (have("DolMat")) { const pl = q.get("plan"); setTimeout(function () { DolMat.open(pl); }, 300); } }
+      else if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
+      // &focus_plan=patriot sets the player's focus in the draft (for screenshots).
+      if (q.get("focus_plan") && DolPlay.setPolicy) DolPlay.setPolicy("focus", q.get("focus_plan"));
       // Test option: &scrollto=goods-strip scrolls the open desk so the element with that data-tut name is at the top (for screenshots).
       if (q.get("scrollto")) setTimeout(function () { const el = document.querySelector('[data-tut="' + q.get("scrollto") + '"]'); if (el) el.scrollIntoView({ block: "start" }); }, 600);
       if (q.get("bandcheck") === "1") bandReport(q.get("bandopen"));
@@ -858,7 +862,7 @@
     goTown: function (id) { if (!T13.townById[id]) return; select({ type: "town", id: id }, true); map.goTown(id); },
     goColony: function (id) { if (T13.colonyById[id]) { select({ type: "colony", id: id }, true); map.goColony(id); } },
     openTown: openTown, openScreen: openScreen, endYear: endYear,
-    isBusy: function () { return state.sweeping || state.newsOpen || (have("DolCards") && DolCards.isOpen()) || DolPanels.isCardOpen(); },
+    isBusy: function () { return state.sweeping || state.newsOpen || (have("DolCards") && DolCards.isOpen()) || DolPanels.isCardOpen() || (have("DolMat") && DolMat.isOpen()); },
   };
   boot();
 })();

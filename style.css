@@ -223,6 +223,7 @@ body[data-state="title"] #decide, body[data-state="title"] #decideChip, body[dat
 #modalCard .kicker { text-align: center; }
 #modalCard .endcols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 #modalCard .vrow { border-radius: 3px; } #modalCard .vrow.me { background: rgba(201,162,75,0.55); font-weight: 700; box-shadow: inset 0 0 0 1px #8a6a2e; }
+#modalCard .goalstars p { margin: 2px 0; } #modalCard .goalstars p.won { color: #7a5200; font-weight: 700; } #modalCard .goalstars p.missed { opacity: 0.65; }
 #modalCard .vrow.rank b { width: 24px; text-align: right; } #modalCard .vrow.rank span { flex: 1; }
 #modalCard .v-yes { color: #1f6a2a; } #modalCard .v-no { color: #9a2a1a; } #modalCard .v-abstain { color: #6a5a3a; }
 #modalCard .endacts { display: flex; gap: 12px; justify-content: center; }

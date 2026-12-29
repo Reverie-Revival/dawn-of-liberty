@@ -370,6 +370,7 @@ var DolAdvisor = (function () {
     quiet = true;
     try {
       if (typeof DolCards !== "undefined" && DolCards.isOpen && DolCards.isOpen()) DolCards.close();
+      if (typeof DolMat !== "undefined" && DolMat.isOpen()) DolMat.close();
       if (typeof DolPanels !== "undefined" && DolPanels.openScreenId && DolPanels.openScreenId() && DolPanels.hide) DolPanels.hide();
       var f = s.after && s.after.goLevel ? page("goLevel") : null;
       if (f) f(s.after.goLevel);
@@ -433,6 +434,7 @@ var DolAdvisor = (function () {
     if (!s || !s.showMe) return;
     var m = s.showMe, f;
     if (m.openCard && typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: m.openCard, id: m.openCard });
+    if (m.openMat && typeof DolMat !== "undefined") DolMat.open();
     if (m.goTown && (f = page("goTown"))) f(m.goTown);
     if (m.goLevel && (f = page("goLevel"))) f(m.goLevel);
     if (m.openTown && (f = page("openTown"))) f(m.openTown);
@@ -585,6 +587,10 @@ var DolAdvisor = (function () {
       if (c.pv && c.pv.coin && c.pv.coin.now > HOARD_COIN) {
         return { text: "You have " + Math.round(c.pv.coin.now) + " Coin sitting in the chest. It counts toward your score as it sits, so spend it only on what a building can pay back over the years.", act: buildAct(findBuild(c, INVEST_SECTORS)) };
       }
+    },
+    function goal(c) {
+      var g = dol(function () { return DolPlay.goals(); }, null), miss = g && g.list.filter(function (x) { return !x.onTrack; })[0];
+      if (miss) return { text: "Not sure what to do? This year's goal: " + miss.text + ". " + miss.how + " Your Player mat shows all three goals and your six plans." };
     },
     function noOrders(c) {
       if (year > 1763 && c.draftEmpty) return { text: "You have not given any orders yet. Orders are how your colony grows. Click a town to see what it can do." };

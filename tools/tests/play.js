@@ -734,7 +734,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   // Also the written reasons table itself, so a new law option or building cannot be added without its pros and cons.
   {
     const RT = DolActions.reasons(), R_ = DolSim.rules;
-    Object.keys(R_.POLICY_NAMES).forEach((key) => R_.POLICY_NAMES[key].forEach((opt) => {
+    Object.keys(R_.POLICY_NAMES).filter((key) => key !== "focus").forEach((key) => R_.POLICY_NAMES[key].forEach((opt) => {      // focus is set on the player mat; its words are in R.FOCUS
       const t = RT.laws[key] && RT.laws[key][opt];
       check(t && t.what && t.pros.length >= 1 && t.cons.length >= 1, "reasons missing for law " + key + "." + opt);
     }));
@@ -907,7 +907,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     const sm = st.showMe; if (!sm) return;
     check(!(sm.openScreen === "tray" || sm.openScreen === "council"), "advisor step " + st.id + " offers a Show me that only flashes something already ringed (" + sm.openScreen + ")");
     check(!(st.tour && sm.goLevel === 2), "advisor step " + st.id + " offers Show me to the colony level, which the tour is already on");
-    check(sm.openCard || sm.openScreen || sm.openTown || sm.goTown || sm.goLevel, "advisor step " + st.id + " has an empty showMe");
+    check(sm.openMat || sm.openCard || sm.openScreen || sm.openTown || sm.goTown || sm.goLevel, "advisor step " + st.id + " has an empty showMe");
   });
   Object.keys(DolAdvisorScript.aliases).forEach((k) => check(ids[DolAdvisorScript.aliases[k]], "advisor alias " + k + " points at a missing step " + DolAdvisorScript.aliases[k]));
   check(!ids.storehouse && DolAdvisorScript.aliases.storehouse === "resources", "the duplicate storehouse step should be gone, with an alias for old saves");

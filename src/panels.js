@@ -732,6 +732,12 @@
     grid.appendChild(beforeAfter("People", people(r.before.people), people(r.after.people), delta(r.before.people, r.after.people, people), r.after.people - r.before.people));
     c.appendChild(grid);
     const rl = rankLine(r); if (rl) c.appendChild(rl);
+    // The year's three goals: a star for each one met (they add no points).
+    if (r.goals && r.goals.length) {
+      const box = el("div", "goalstars"); box.appendChild(el("h3", null, "Your goals: " + r.goals.filter(function (g) { return g.done; }).length + " of " + r.goals.length + " stars"));
+      r.goals.forEach(function (g) { box.appendChild(el("p", g.done ? "won" : "missed", (g.done ? "\u2605 " : "\u2606 ") + g.text)); });
+      c.appendChild(box);
+    }
     if (r.points) {
       const g = r.points.after - r.points.before, r1 = function (v) { return String(Math.round(v * 10) / 10); };
       c.appendChild(el("p", "rankline pointsline", r1(r.points.after) + " points, " + (g >= 0 ? "+" : "\u2212") + r1(Math.abs(g)) + " this year" + (r.gapUp ? ", " + r1(r.gapUp.points) + " behind " + ordinal(r.gapUp.rank) : "")
@@ -1037,7 +1043,7 @@
   function refreshTray() {
     if (!tray) return;
     tray.hidden = !playing || !DolPlay || (typeof DolPlay.player === "function" && !safePlayer());
-    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; if (bar) bar.hidden = true; if (barTag) barTag.hidden = true; return; }
+    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; if (bar) bar.hidden = true; if (barTag) barTag.hidden = true; if (typeof DolMat !== "undefined") DolMat.refresh(); return; }
     const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, draft = DolPlay.draft();
     const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
     tray.textContent = "";
@@ -1085,6 +1091,7 @@
     refreshCouncil();
     refreshStandings();
     refreshBar();
+    if (typeof DolMat !== "undefined") DolMat.refresh();
   }
   function safePlayer() { try { return DolPlay.player(); } catch (e) { return null; } }
 
@@ -1148,7 +1155,7 @@
   function isDecisionsOpen() { return !!ui.panel && !ui.panel.hidden; }
   function isOpen() { return isDecisionsOpen() || (!!ui.modal && !ui.modal.hidden); }
   function isCardOpen() { return !!ui.modal && !ui.modal.hidden; }
-  function setTrayHidden(on) { if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); if (bar) bar.classList.toggle("away", !!on); }
+  function setTrayHidden(on) { if (typeof DolMat !== "undefined") setTimeout(DolMat.refresh, 0); if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); if (bar) bar.classList.toggle("away", !!on); }
 
   globalThis.DolPanels = { init: init, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
     refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,

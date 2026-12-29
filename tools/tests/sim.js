@@ -410,7 +410,7 @@ function quick() {
   // 14. Chunk I: sell or hold. Old saves keep today's behaviour; holding keeps goods but has a price; the market and deal answers are honest.
   {
     const PK = R.POLICY_KEYS, TIM = R.GOODS.findIndex((g) => g.id === "timber"), PRV = 0, CSH = 1, hk = (id) => PK.indexOf("hold_" + id);
-    check(PK.length === 13 && R.POLICY_NAMES.hold_timber.join() === "sell,keep,hold" && R.POLICY_DEFAULT.hold_timber === 0, "chunk I: six sell-or-hold laws that default to sell");
+    check(PK.length === 14 && PK[13] === "focus" && R.POLICY_NAMES.hold_timber.join() === "sell,keep,hold" && R.POLICY_DEFAULT.hold_timber === 0, "chunk I: six sell-or-hold laws that default to sell");
     // an old save has only seven laws: upgrade pads them with 'sell' and the year plays exactly as a fresh game does
     const play2 = (state) => { let s3 = JSON.parse(JSON.stringify(state)); for (let k = 0; k < 3; k++) { const o = {}; IDS.forEach((id) => { o[id] = S.computerOrders(s3, id); }); s3 = S.resolveYear(s3, o).state; } return s3; };
     const fresh = S.newGame(11, { humans: [] }), old = JSON.parse(JSON.stringify(fresh));
