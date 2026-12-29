@@ -236,8 +236,67 @@ var DolMarkers = (function () {
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function havePlay() { return typeof DolPlay !== "undefined"; }
 
+  // ---- Lot pins (chunk O): at street level, a finger-sized "build here" button on each empty lot and on each of your buildings.
+  var PIN_W = 84, PIN_H = 52, PIN_GAP = 4;
+  var pinLayer = null, pins = {}, townInfo = {};   // townInfo[town] = { sectors: {sector: action}, ordered: {sector: n} }
+  // Place pin centres so no two overlap and all stay inside box { l, t, r, b }: each takes the free spot nearest to where it
+  // wants to be (searched in small steps, ring by ring). Pure; changes and returns the list.
+  function spreadPins(list, w, h, box, blocked) {
+    var step = 10, placed = [];   // blocked: screen rectangles { l, t, r, b } pins must keep off (buttons floating over the map)
+    function hold(v, lo, hi) { return box ? Math.max(lo, Math.min(hi, v)) : v; }
+    function free(x, y) {
+      return placed.every(function (q) { return Math.abs(q.x - x) >= w || Math.abs(q.y - y) >= h; }) &&
+        (blocked || []).every(function (k) { return x + w / 2 <= k.l || x - w / 2 >= k.r || y + h / 2 <= k.t || y - h / 2 >= k.b; });
+    }
+    list.forEach(function (p) {
+      var x0 = p.x, y0 = p.y, best = null;
+      for (var r = 0; r <= 60 && !best; r++) for (var i = -r; i <= r; i++) for (var j = -r; j <= r; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        var x = hold(x0 + i * step, box && box.l + w / 2, box && box.r - w / 2), y = hold(y0 + j * step, box && box.t + h / 2, box && box.b - h / 2);
+        if (free(x, y) && (!best || Math.hypot(x - x0, y - y0) < Math.hypot(best.x - x0, best.y - y0))) best = { x: x, y: y };
+      }
+      if (best) { p.x = best.x; p.y = best.y; }
+      placed.push(p);
+    });
+    return list;
+  }
+  function makePin(town, sector, built, ordered) {
+    var name = KIND_NAMES[sector] || sector, b = el("button", "lotpin" + (built ? " built" : "") + (ordered ? " ordered" : ""));
+    b.type = "button"; b.setAttribute("data-lot", town + ":" + sector);
+    b.appendChild(icon(ordered ? "tick" : sector, 22));
+    b.appendChild(el("span", null, (ordered || built ? "" : "+ ") + name));
+    b.title = ordered ? name + ": ordered" : built ? name + ": improve it" : "Build here: " + name.toLowerCase();
+    b.setAttribute("aria-label", b.title);
+    b.addEventListener("click", function (e) { e.stopPropagation(); if (opts.onLot) opts.onLot(town, sector); });
+    return b;
+  }
+  const PIN_AVOID = "#council, .standbadge, .matbtn, .adv-btn, #zoomBtns, .zoombtns";
+  function floating() {
+    if (!document.querySelectorAll) return [];
+    return Array.prototype.map.call(document.querySelectorAll(PIN_AVOID), function (e) { var r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })
+      .filter(function (r) { return r.r > r.l && r.b > r.t; });
+  }
+  function updatePins() {
+    var at = !hidden && map.lotsOnScreen ? map.lotsOnScreen() : null, info = at && townInfo[at.town], show = [];
+    var w = window.innerWidth, h = window.innerHeight;
+    if (info) at.list.forEach(function (l) {
+      // a lot just past the edge of the screen still gets its pin, held at the edge, so nothing you can build is out of sight
+      if (!info.sectors[l.sector] || l.x < -w / 2 || l.x > w * 1.5 || l.y < -h / 2 || l.y > h * 1.5) return;
+      var ordered = !!info.ordered[l.sector], key = at.town + ":" + l.sector, sig = (l.built ? "b" : "e") + (ordered ? "o" : ""), p = pins[key];
+      if (!p || p.sig !== sig) { if (p) pinLayer.removeChild(p.root); p = pins[key] = { sig: sig, root: makePin(at.town, l.sector, l.built, ordered) }; pinLayer.appendChild(p.root); }
+      show.push({ key: key, x: l.x, y: l.y - PIN_H / 2 - 4 });
+    });
+    var band = opts.band ? opts.band() : { l: 0, t: 0, r: 0, b: 0 };
+    spreadPins(show, PIN_W + PIN_GAP, PIN_H + PIN_GAP, { l: band.l, t: band.t, r: w - band.r, b: h - band.b }, show.length ? floating() : []);
+    var on = {};
+    show.forEach(function (s) { on[s.key] = 1; var r = pins[s.key].root; r.style.display = ""; r.style.transform = "translate(" + Math.round(s.x - PIN_W / 2) + "px," + Math.round(s.y - PIN_H / 2) + "px)"; });
+    Object.keys(pins).forEach(function (k) { if (!on[k]) pins[k].root.style.display = "none"; });
+  }
+
   function init(o) {
     opts = o; map = o.map;
+    pinLayer = el("div", "badgelayer pinlayer"); pinLayer.setAttribute("data-layer", "pins");
+    document.body.appendChild(pinLayer);
     layer = el("div", "badgelayer"); layer.setAttribute("data-layer", "badges");
     document.body.appendChild(layer);
     map.onCamera(update);
@@ -252,10 +311,15 @@ var DolMarkers = (function () {
     try { draft = DolPlay.draft().list; } catch (e) { draft = []; }
     // remove badges for towns that are no longer yours (a new game)
     Object.keys(badges).forEach(function (id) { if (ids.indexOf(id) < 0) { layer.removeChild(badges[id].root); delete badges[id]; } });
+    var fits = {}; townInfo = {};
     ids.forEach(function (id) {
       var actions = [];
       if (typeof DolPlay.townActions === "function") { try { actions = DolPlay.townActions(id) || []; } catch (e) { actions = []; } }
       var placed = draft.filter(function (o) { return o.town === id; }).length;
+      var info = townInfo[id] = { sectors: {}, ordered: {} };
+      fits[id] = {};
+      actions.forEach(function (a) { info.sectors[a.sector] = a; fits[id][a.sector] = true; });
+      draft.forEach(function (o) { if (o.town === id && o.sector) info.ordered[o.sector] = 1; });
       var name = opts.townName ? opts.townName(id) : id;
       var b = badges[id];
       if (!b) {
@@ -290,12 +354,14 @@ var DolMarkers = (function () {
       b.root.title = name + mileText + (moodText ? ". Mood: " + moodText : "") + (words ? ". Can do: " + words : "") + (placed ? " (order placed)" : "");
       b.root.setAttribute("aria-label", name + (moodText ? ", mood: " + moodText : "") + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
     });
+    if (JSON.stringify(map.view.lotFit) !== JSON.stringify(fits)) { map.view.lotFit = fits; map.view.version++; map.requestDraw(); }
     update();
   }
 
   // Put each badge over its town (or hide it). Called whenever the camera moves.
   function update() {
     if (!layer || !map) return;
+    updatePins();
     var show = !hidden && map.level() === BADGE_LEVEL;
     layer.hidden = !show;
     if (!show) return;
@@ -313,5 +379,5 @@ var DolMarkers = (function () {
     Object.keys(badges).forEach(function (id) { var r = badges[id].root; r.classList.remove("pulse"); void r.offsetWidth; r.classList.add("pulse"); });
   }
 
-  return { init: init, refresh: refresh, update: update, setHidden: setHidden, icon: icon, face: face, moodWord: moodWord, iconKinds: Object.keys(GLYPHS), kindName: function (k) { return KIND_NAMES[k] || k; }, pulse: pulse };
+  return { init: init, _spreadPins: spreadPins, refresh: refresh, update: update, setHidden: setHidden, icon: icon, face: face, moodWord: moodWord, iconKinds: Object.keys(GLYPHS), kindName: function (k) { return KIND_NAMES[k] || k; }, pulse: pulse };
 })();

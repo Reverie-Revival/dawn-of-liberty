@@ -17,6 +17,7 @@
 # 14. Tests the mailbox: letters one at a time, the advisor waits his turn (tools/tests/letters.js).
 # 15. Tests the Overview score page (tools/tests/overview.js).
 # 16. Tests the desk panel's one-card-per-building grouping (tools/tests/desk.js).
+# 17. Tests town lots: flipping between towns and the build-here pins (tools/tests/lots.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -112,6 +113,11 @@ echo "16. Desk panel: one card per building, town picker default (tools/tests/de
 result=$("$JSC" tools/tests/desk.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "desk test failed"
+
+echo "17. Town lots: arrows between towns, pins never overlap (tools/tests/lots.js)"
+result=$("$JSC" tools/tests/lots.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "lots test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

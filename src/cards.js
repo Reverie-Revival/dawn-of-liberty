@@ -236,7 +236,7 @@ var DolCards = (function () {
     const D = plays(), pop = safe(function () { const n = D.townPeople(id); return typeof n === "number" ? n : t.pop; }, t.pop);
     const kind = t.coastal ? "a harbour town" : t.river ? "a river town" : "an inland town";
     const colony = T.colonyById && T.colonyById[t.colony] ? T.colonyById[t.colony].name : "";
-    const card = { picture: townPicture(t, pop), name: t.name, role: kind.charAt(0).toUpperCase() + kind.slice(1) + (colony ? " in " + colony : "") + ", about " + NUM_FMT.format(Math.round(pop)) + " people",
+    const card = { nav: townNav(id), picture: townPicture(t, pop), name: t.name, role: kind.charAt(0).toUpperCase() + kind.slice(1) + (colony ? " in " + colony : "") + ", about " + NUM_FMT.format(Math.round(pop)) + " people",
       story: [t.name + " is " + townSizeWord(pop) + " founded in " + t.founded + (t.coastal ? ", with a harbour where ships tie up." : t.river ? ", beside a river that carries goods and turns mill wheels." : ", where roads bring in goods and news.")],
       dyk: TOWN_FACTS[id] || t.didYouKnow || "", actions: [], extras: [], checked: !!TOWN_FACTS[id] };
     // who lives here: little portrait buttons that open that person's card
@@ -275,17 +275,55 @@ var DolCards = (function () {
     return card;
   }
 
+  // The town before and after this one, going round. null when there is nowhere to flip to.
+  function flipList(list, id) {
+    const i = list.indexOf(id), n = list.length;
+    return i < 0 || n < 2 ? null : { prev: list[(i + n - 1) % n], next: list[(i + 1) % n] };
+  }
+  // Your towns (for a building: only those where that kind fits).
+  function myTowns(sector) {
+    const T = typeof T13 !== "undefined" ? T13 : null, D = plays();
+    if (!T || !T.townsOf || !has(D, "townActions")) return [];
+    const mine = T.page && T.page.state ? T.page.state.player : null;
+    return (mine ? T.townsOf(mine) : []).filter(function (t) {
+      return safe(function () { return D.townActions(t.id); }, []).some(function (a) { return !sector || a.sector === sector; });
+    }).map(function (t) { return t.id; });
+  }
+  // "< Richmond | Norfolk | Alexandria >" at the top of a town or lot card.
+  function townNav(id, sector) {
+    const f = flipList(myTowns(sector), id);
+    if (!f || typeof T13 === "undefined" || !T13.page || !T13.page.flipTown) return null;
+    const row = el("div", "dc-nav"); row.dataset.tut = "town-nav";
+    const go = function (to, label, side) {
+      const b = button(label, "dc-navbtn " + side, function () { T13.page.flipTown(to, sector); });
+      b.setAttribute("aria-label", (side === "prev" ? "Previous town: " : "Next town: ") + T13.townById[to].name); return b;
+    };
+    row.appendChild(go(f.prev, "\u25c0 " + T13.townById[f.prev].name, "prev"));
+    row.appendChild(el("b", null, "Your towns"));
+    row.appendChild(go(f.next, T13.townById[f.next].name + " \u25b6", "next"));
+    return row;
+  }
+
   function buildBuilding(sector, townId) {
     const info = SECTORS[sector];
     if (!info) return null;
     const T = typeof T13 !== "undefined" ? T13 : null, D = plays();
     const town = townId && T && T.townById ? T.townById[townId] : null;
     const card = { picture: buildingPicture(sector), name: info.name, role: info.role + (town ? " in " + town.name : ""), story: [info.story], dyk: info.dyk, actions: [], extras: [], checked: false };
-    if (town && has(D, "townBuildings")) { const n = safe(function () { return D.townBuildings(townId)[sector] || 0; }, 0); if (n) card.extras.push(el("p", "dc-where", "You have built " + n + " here so far.")); }
+    // A lot card (chunk O): one thing in one town. No big picture and the choice comes first, so it reads at a glance.
+    const here = town && has(D, "townBuildings") ? safe(function () { return D.townBuildings(townId)[sector] || 0; }, 0) : 0;
+    if (town) {
+      card.lot = sector; card.noPicture = true;
+      card.role = here ? "You have built " + here + " in " + town.name : "An empty lot in " + town.name + ": nothing built yet";
+      card.nav = townNav(townId, sector);
+      const ordered = has(D, "draft") && safe(function () { return D.draft().list.some(function (o) { return o.sector === sector && o.town === townId; }); }, false);
+      if (ordered) card.status = "Ordered for this year: see the tray at the bottom.";
+    }
     if (town && has(D, "townActions")) {
       safe(function () { return D.townActions(townId); }, []).filter(function (a) { return a.sector === sector; }).forEach(function (a) {
-        card.actions.push(withAct({ label: tierLabel(a.label, a) + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
+        card.actions.push(withAct({ label: (here ? "Improve it" : "Build it") + ": " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
       });
+      if (!card.actions.length) card.actions.push({ note: "Nothing of this kind can be built here." });
     } else card.actions.push({ note: "Open a town's card to build one there." });
     // every tier, with what it adds and what it needs (rules table DolRules.TIERS[sector], when the engine has one)
     const tt = has(D, "tierList") ? safe(function () { return D.tierList(sector, townId || null); }, []) : [];
@@ -919,10 +957,15 @@ var DolCards = (function () {
     if (card.ribbon) pic.appendChild(el("span", "dc-ribbon" + (card.fictionalNote ? " fictional" : ""), card.ribbon));
     if (!card.noPicture) L.appendChild(pic);
     const body = el("div", "dc-body");
-    body.appendChild(el("h3", "dc-name", card.name)); body.appendChild(el("p", "dc-role", card.role));
+    if (card.nav) body.appendChild(card.nav);
+    const name = el("h3", "dc-name", card.name);
+    if (card.lot && typeof DolMarkers !== "undefined" && DolMarkers.icon) { const ic = DolMarkers.icon(card.lot, 30); ic.classList.add("dc-loticon"); name.insertBefore(ic, name.firstChild); }
+    body.appendChild(name); body.appendChild(el("p", "dc-role", card.role));
+    if (card.status) body.appendChild(el("p", "dc-done", card.status));
     if (card.mood) body.appendChild(moodNode(card.mood));
     if (card.milestone) body.appendChild(milestoneNode(card.milestone));
-    card.story.forEach(function (s) { body.appendChild(el("p", "dc-story", s)); });
+    const story = function () { card.story.forEach(function (s) { body.appendChild(el("p", "dc-story", s)); }); };
+    if (!card.lot) story();
     // The actions come right after the short story, so "what can I do here?" is on screen without scrolling (the advisor
     // points at them); the extras and the "Did you know?" follow for anyone who wants more.
     if (card.actions.length) {
@@ -931,6 +974,7 @@ var DolCards = (function () {
       card.actions.forEach(function (a) { box.appendChild(actionNode(a, spec)); });
       body.appendChild(box);
     }
+    if (card.lot) story();
     card.extras.forEach(function (n) { body.appendChild(n); });
     if (card.dyk) { const d = el("div", "dc-dyk"); d.dataset.tut = "card-dyk"; d.appendChild(el("b", null, "Did you know?")); d.appendChild(el("span", null, card.dyk)); body.appendChild(d); }
     if (card.checked === false) body.appendChild(el("p", "dc-check", "Facts still being checked"));
@@ -1022,6 +1066,6 @@ var DolCards = (function () {
   }
   function isOpen() { return !!current; }
   // economy() and foldout() are shared with panels.js (resource bar, Assembly, Ledger) so the numbers are worked out in one place.
-  return { open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, slotsNode: slotsNode, purposeOf: purposeOf, flowWords: flowWords, foldout: foldout, touchesNode: touchesNode, recolourTouches: recolourTouches, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
+  return { _flipList: flipList, open: open, close: close, isOpen: isOpen, economy: economy, goodDefs: GOOD_DEFS, slotsNode: slotsNode, purposeOf: purposeOf, flowWords: flowWords, foldout: foldout, touchesNode: touchesNode, recolourTouches: recolourTouches, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
     beginDraw: function () { actCache = {}; proconMarked = false; } };
 })();

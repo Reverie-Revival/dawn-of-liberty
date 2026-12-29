@@ -912,6 +912,20 @@
     }
     // Lots show once the street view is big enough to click buildings (the same zoom that allows picking), and only for towns you may see.
     function lotsShown(detail, t) { return detail.s >= 0.12 && (detail.alpha[t.id] || 0) >= 0.9; }
+    // view.lotFit (set by markers.js): per town, the kinds of building you can put there. Towns not listed show no empty lot.
+    function lotsOf(plan, sl, t) { return Town.lots(plan, sl, view.lotFit ? view.lotFit[t.id] || {} : undefined); }
+    // The lots and your buildings of the town in the middle of a street view, in screen pixels: { town, list: [{ sector, built, x, y }] }.
+    function lotsOnScreen() {
+      const detail = townDetails(anchor()), t = detail.focus;
+      if (!t || levelOf(cam.z) !== 3 || !lotsShown(detail, t)) return null;
+      const plan = Town.planFor(t, T13.colonyById[t.colony], true);
+      if (!plan) return null;
+      const sl = Town.slice(plan, view.pops[t.id] || t.pop, withBuilt(t)), s = detail.s, ct = Math.cos(plan.theta), st = Math.sin(plan.theta), list = [], seen = {};
+      function add(sector, built, u, v) { seen[sector] = 1; list.push({ sector: sector, built: built, x: detail.focusPos.x + (u * ct - v * st) * s, y: detail.focusPos.y + (u * st + v * ct) * s - 1.5 * s }); }
+      sl.specials.forEach(function (sp) { if (sp.built && sp.sector && !seen[sp.sector]) add(sp.sector, true, sp.u, sp.kind === "wharf" ? sp.shoreV : sp.v); });
+      lotsOf(plan, sl, t).forEach(function (l) { if (!seen[l.sector]) add(l.sector, false, l.u, l.v); });
+      return { town: t.id, list: list };
+    }
     function drawHoverOverlay() {
       const h = view.hover;
       if (!h || (h.type !== "building" && h.type !== "lot")) return;
@@ -921,6 +935,7 @@
       if (!plan) return;
       const sl = Town.slice(plan, view.pops[d.town.id] || d.town.pop, withBuilt(d.town));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      lotsOf(plan, sl, d.town);
       Town.drawOverlay(ctx, plan, sl, { x: d.x, y: d.y, s: detail.s, hoverOrder: h.type === "building" ? h.order : null, hoverLot: h.type === "lot" ? h.sector : null });
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
@@ -931,7 +946,7 @@
         const plan = Town.planFor(t, colony), pop = view.pops[t.id] || t.pop;
         const sl = Town.slice(plan, pop, withBuilt(t));
         // Hovering a building or lot is drawn on top of the finished picture (drawHoverOverlay), so it never repaints the whole map.
-        Town.draw(c, plan, sl, { x: d.x, y: d.y, s: detail.s, W: width, H: height, alpha: detail.alpha[t.id], lots: lotsShown(detail, t) ? Town.lots(plan, sl) : null });
+        Town.draw(c, plan, sl, { x: d.x, y: d.y, s: detail.s, W: width, H: height, alpha: detail.alpha[t.id], lots: lotsShown(detail, t) ? lotsOf(plan, sl, t) : null });
       });
     }
     function drawTownBanner(c, detail) {
@@ -1063,7 +1078,7 @@
           const dx = (sx - detail.focusPos.x) / s, dy = (sy - detail.focusPos.y) / s, u = dx * ct + dy * st, v = -dx * st + dy * ct;
           const pad = Math.max(2, (touch ? 22 : 10) / s), lift = 2.2; // buildings are drawn a little "up the screen", so allow for that
           const up = [-st, -ct];
-          const lots = Town.lots(plan, sl);
+          const lots = lotsOf(plan, sl, t);
           for (let i = 0; i < lots.length; i++) {   // empty lots first: they never overlap a building
             const lt = lots[i], lu = u - up[0] * 1.5, lv = v - up[1] * 1.5;
             if (Math.abs(lu - lt.u) <= lt.w / 2 + pad * 0.5 && Math.abs(lv - lt.v) <= lt.d / 2 + pad * 0.5) return { type: "lot", id: t.id + ":lot:" + lt.sector, town: t.id, sector: lt.sector, kind: lt.kind, name: "Empty lot: build here" };
@@ -1173,6 +1188,7 @@
         };
         step();
       },
+      lotsOnScreen: lotsOnScreen,
       limits: function () { const a = proj.inv(limits.x0, limits.y0), b = proj.inv(limits.x1, limits.y1); return { lon0: a[0], lon1: b[0], lat0: b[1], lat1: a[1] }; }, // the box the camera must stay inside
       colonyTarget: colonyTarget, townTarget: townTarget,
       flyTo: flyTo,

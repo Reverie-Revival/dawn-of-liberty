@@ -178,3 +178,17 @@
 .ov-goals li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px dotted #cdb97a; font-size: 14.5px; }
 .ov-star { color: #8a6a2e; font-size: 18px; line-height: 1; } .ov-goals li.on .ov-star { color: #b8860b; }
 .ov-goods li { margin: 6px 0; font-size: 14px; }
+
+/* Chunk O: flip between towns, the lot card's icon, and the "build here" pins on the street map */
+.dc-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0 0 8px; padding-right: 40px; }
+.dc-nav b { font-size: 13px; color: #6a4f24; text-align: center; }
+.dolcard .dc-navbtn { min-height: 44px; padding: 6px 9px; font-size: 13px; touch-action: manipulation; background: rgba(23,32,43,0.9); color: #f3e6c4; border: 1px solid var(--gold, #c9a24b); border-radius: 8px; }
+.dc-loticon { vertical-align: -5px; margin-right: 7px; padding: 2px; border-radius: 6px; background: #17202b; }
+.lotpin { position: absolute; left: 0; top: 0; width: 84px; height: 52px; padding: 2px; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font-size: 11.5px; line-height: 1.1; cursor: pointer; touch-action: manipulation; color: #f3e6c4; background: rgba(23,32,43,0.92); border: 2px dashed var(--gold, #c9a24b); border-radius: 10px; box-shadow: 0 3px 9px rgba(0,0,0,0.45); }
+.lotpin.built { border-style: solid; }
+.lotpin.ordered { border-style: solid; border-color: #8fd68a; }
+.lotpin:hover, .lotpin:focus-visible { background: rgba(60,74,92,0.98); border-color: #fff1c4; }
+.lotpin span { white-space: nowrap; font-size: 11px; }
+.lotpin .dolicon { display: block; }
+@media (max-width: 899px) { .dolcard[data-kind="town"] .dc-picwrap { display: none; } .dolcard[data-kind="town"] .dc-nav { margin-top: 4px; } }

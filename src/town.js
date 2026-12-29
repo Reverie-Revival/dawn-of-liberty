@@ -527,18 +527,20 @@
   // Empty lots in a slice: for each kind of building the town has room for, the next spot that has nothing built on it
   // (built things take the spots in order, see slice). Capped so a town shows "a few", not a field of plus signs.
   const MAX_LOTS = 7;
-  Town.lots = function (plan, sl) {
-    if (sl._lots) return sl._lots;
+  // allow (optional): { sector: true } of what may be built here; other sectors get no lot (the map passes it for your own towns).
+  Town.lots = function (plan, sl, allow) {
+    const key = allow ? Object.keys(allow).sort().join() : "*";
+    if (sl._lots && sl._lotsKey === key) return sl._lots;
     const taken = {};
     sl.specials.forEach(function (sp) { if (sp.built && sp.sector) taken[sp.sector] = (taken[sp.sector] || 0) + 1; });
     const out = [];
     Object.keys(BUILT).forEach(function (sector) {
       const slots = plan.builtSlots && plan.builtSlots[sector], n = taken[sector] || 0;
-      if (!slots || n >= 1 || out.length >= MAX_LOTS) return;
+      if (!slots || n >= 1 || out.length >= MAX_LOTS || (allow && !allow[sector])) return;
       const sl0 = slots[n];
       out.push({ sector: sector, kind: sl0.kind, u: sl0.u, v: sl0.v, w: sl0.w, d: sl0.d, name: BUILT[sector].name });
     });
-    sl._lots = out;
+    sl._lots = out; sl._lotsKey = key;
     return out;
   };
 
@@ -550,7 +552,7 @@
     const upU = -st, upV = -ct, sunU = 0.55 * ct + 0.8 * st, sunV = -0.55 * st + 0.8 * ct;
     const lightSide = function (nu, nv) { return nu * -sunU + nv * -sunV; };
     const px = 1 / s;
-    (view.hoverLot ? Town.lots(plan, sl) : []).forEach(function (lot) {   // an empty lot under the pointer: warmer fill, solid gold edge
+    (view.hoverLot ? sl._lots || [] : []).forEach(function (lot) {   // an empty lot under the pointer: warmer fill, solid gold edge
       if (lot.sector !== view.hoverLot) return;
       ctx.save();
       ctx.translate(view.x, view.y); ctx.rotate(th); ctx.scale(s, s);

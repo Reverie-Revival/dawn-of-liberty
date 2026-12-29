@@ -197,12 +197,19 @@
   }
   function hideTip() { ui.tip.hidden = true; }
 
-  // A building or empty lot: the things at street level that open the town card. The town hall (meeting house, courthouse) and the
-  // town's landmark are where local choices live, so they open the town card too; a built building opens its own card.
+  // A building or empty lot: the things at street level that open a card. An empty lot or one of your buildings opens its own card. The town hall (meeting house, courthouse) and the
+  // town's landmark are where local choices live, so they open the town card.
   function isStreetThing(h) { return !!h && (h.type === "building" || h.type === "lot"); }
   function activateStreetThing(h) {
     const hall = h.type === "building" && !h.sector && (h.kind === "meeting" || h.kind === "courthouse" || h.kind === "notable");
-    if (h.type === "lot" || hall) select({ type: "town", id: h.town }); else select(h);
+    if (h.type === "lot") openLot(h.town, h.sector); else if (hall) select({ type: "town", id: h.town }); else select(h);
+  }
+  function openLot(townId, sector) { select({ type: "building", id: sector, sector: sector, town: townId }); }
+  // The town card's and lot card's arrows: show the same card for another of your towns (and go there if at street level).
+  function flipTown(townId, sector) {
+    const street = map.level() === 3;
+    if (sector) openLot(townId, sector); else select({ type: "town", id: townId });
+    if (street) map.goTown(townId);
   }
   // On a touch screen there is no hover, so the first tap on a building shows its name tag and highlight, and a second tap opens it.
   let primedTap = null;
@@ -211,7 +218,7 @@
   function handleTap(x, y, touch) {
     if (state.screen !== "title" && !state.sweeping && touch && map.level() === 3) {
       const th = map.pick(x, y, true);
-      if (isStreetThing(th)) {
+      if (isStreetThing(th) && th.type !== "lot") {
         lastTap.t = 0;                                   // two taps here mean "open", not "zoom in"
         if (primedTap === th.id) { clearPrimed(); activateStreetThing(th); return; }
         primedTap = th.id; setHover(th);
@@ -316,6 +323,11 @@
   }
   // Towns and buildings you built open a card (DolCards). Everything else (colonies, neighbours, old landmarks) uses the old side panel.
   function showSelection(sel) {
+    // One pop-up at a time: a town or lot card opened from the map takes the place of an open desk or the player mat.
+    if (sel.type === "town" || (sel.type === "building" && sel.sector)) {
+      if (typeof DolPanels !== "undefined" && DolPanels.isDecisionsOpen && DolPanels.isDecisionsOpen()) DolPanels.hide();
+      if (typeof DolMat !== "undefined" && DolMat.isOpen()) DolMat.close();
+    }
     if (sel.type === "town" && have("DolCards") && T13.townById[sel.id]) { closePanel(); DolCards.open({ kind: "town", id: sel.id }); return; }
     if (sel.type === "building" && sel.sector && have("DolCards")) { closePanel(); DolCards.open({ kind: "building", id: sel.sector, town: sel.town }); return; }
     openPanel(sel);
@@ -368,6 +380,7 @@
       townIds: function () { return T13.townsOf(state.player).filter(function (t) { return !!T13.townInfo(t.id, visibilityOf(t.colony), state.pops[t.id]); }).map(function (t) { return t.id; }); },
       townName: function (id) { return T13.townById[id].name; },
       onTown: function (id) { openTown(id); },
+      onLot: openLot, band: freeBand,
     });
   }
   // Tell the advisor and everyone else the game began (the advisor was started in boot, so it hears this), then bring the post.
@@ -860,7 +873,7 @@
     },
     goTown: function (id) { if (!T13.townById[id]) return; select({ type: "town", id: id }, true); map.goTown(id); },
     goColony: function (id) { if (T13.colonyById[id]) { select({ type: "colony", id: id }, true); map.goColony(id); } },
-    openTown: openTown, openScreen: openScreen, endYear: endYear,
+    openTown: openTown, flipTown: flipTown, openScreen: openScreen, endYear: endYear,
     isBusy: function () { return state.sweeping || state.newsOpen || (have("DolCards") && DolCards.isOpen()) || DolPanels.isCardOpen() || (have("DolMat") && DolMat.isOpen()); },
   };
   boot();
