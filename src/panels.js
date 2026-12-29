@@ -26,6 +26,7 @@
                options: { honour: "Keep to the Proclamation Line", push: "Push west" } },
     trade:   { name: "Trade rules", hint: "Smuggling usually loses goods to customs and makes Britain suspicious.",
                options: { legal: "Follow the rules", smuggleLittle: "Smuggle a little", smuggleLot: "Smuggle a lot" } },
+    hold_provisions: { name: "Food: sell or hold", hint: "", options: { sell: "Sell", keep: "Keep", hold: "Hold" } },
     boycott: { name: "Boycott of British goods", hint: "Only counts in years when a boycott is called.",
                options: { no: "Stay out", join: "Join" } },
   };
@@ -58,7 +59,7 @@
     { key: "treasury", name: "Treasury", title: "The Treasury", icon: "deskTreasury", legacy: null,
       blurb: "Where your Coin comes from. Set your taxes here and see the whole year's Coin." },
     { key: "trade", name: "Trade and Works", title: "Trade and Works", icon: "deskWorks", legacy: "ledger",
-      blurb: "Build farms, fisheries, ships and mills in your towns, and set the rules for shipping your goods." },
+      blurb: "Build farms, fisheries, ships and mills in your towns, decide what to sell or hold, swap goods with other colonies, and set the rules for shipping." },
     { key: "people", name: "The People", title: "The People", icon: "deskPeople", legacy: null,
       blurb: "Who may settle, how land is sold, and schools. Happy, growing towns are the heart of the colony." },
     { key: "assembly", name: "The Assembly", title: "The Assembly", icon: "deskAssembly", legacy: "assembly",
@@ -72,9 +73,10 @@
   ];
   const DESK_BY_KEY = {}; DESKS.forEach(function (d) { DESK_BY_KEY[d.key] = d; });
   // Which desk each law lives on. A building's desk comes from its kind (BUILD_DESK); the other orders from their type (ORDER_DESK).
-  const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier" };
+  const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier",
+    hold_provisions: "trade", hold_cash: "trade", hold_timber: "trade", hold_furs: "trade", hold_rum: "trade", hold_imports: "trade" };
   const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
-  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "letters", petition: "letters", muster: "militia" };
+  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia" };
   const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
   // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
   const OLD_NAMES = { policies: "assembly", assembly: "assembly", orders: "trade", ledger: "trade", britain: "letters", letters: "letters" };
@@ -274,7 +276,7 @@
   const PICK_MAX = 12;
   function computePick(key, ents, draft, legal, coinNow) {
     if (typeof DolActions === "undefined" || !DolActions.preview) return null;
-    let cands = ents.colony.slice(), seen = {};
+    let cands = ents.colony.filter(function (e) { return !(e.policy && e.policy.key.indexOf("hold_") === 0); }), seen = {};
     ents.towns.forEach(function (t) { t.entries.forEach(function (e) { const sec = e.order && e.order.sector; if (e.legal && !seen[sec]) { seen[sec] = true; cands.push(e); } }); });   // one town per kind of building
     // A wise advisor doesn't recommend a quick profit that angers Britain or the people (smuggling, high taxes): leave out
     // anything whose "touches" make Britain or Mood worse. The cheap steps that win the game are the exception: inviting a leader,
@@ -363,7 +365,8 @@
     if (D.key === "treasury" && typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
     // Laws first
     const laws = ents.colony.filter(function (e) { return e.policy; }), lawKeys = [];
-    laws.forEach(function (e) { if (lawKeys.indexOf(e.policy.key) < 0) lawKeys.push(e.policy.key); });
+    laws.forEach(function (e) { if (e.policy.key.indexOf("hold_") !== 0 && lawKeys.indexOf(e.policy.key) < 0) lawKeys.push(e.policy.key); });
+    if (D.key === "trade") { body.appendChild(marketStrip()); body.appendChild(goodsStrip(laws)); }
     if (lawKeys.length) {
       body.appendChild(el("h4", "dgroup", "Laws"));
       body.appendChild(el("p", "dhelp", "Laws are free. Each one lasts all year. Pick one choice for each."));
@@ -372,7 +375,7 @@
     // then Orders (the colony-wide ones that are not invitations)
     const orders = ents.colony.filter(function (e) { return e.order && e.kind !== "invite" && e.id.indexOf("recruit") !== 0 && e.kind !== "build" && !answering[e.id]; });
     if (orders.length) {
-      const box = el("div", "ogroup"); box.appendChild(el("h4", "dgroup", "Orders"));
+      const box = el("div", "ogroup"); box.setAttribute("data-tut", "orders-" + D.key); box.appendChild(el("h4", "dgroup", "Orders"));
       orders.forEach(function (e) { box.appendChild(actButton(e, {})); });
       body.appendChild(box);
     }
@@ -430,6 +433,61 @@
       });
       box.appendChild(row); body.appendChild(box);
     }
+  }
+
+  // ---- The market strip and the Goods strip (chunk I: sell or hold) ----------------------------------------------------------------
+  // Engine good id -> the icon / resource-bar id. The market strip says what each good costs now (the shared price rung) and what to do about it;
+  // the Goods strip is the storehouse as token stacks with one Sell / Keep / Hold switch per good (a law, so it lasts until you change it).
+  const GOOD_ICON = { provisions: "food", cash: "tobacco", timber: "timber", furs: "furs", rum: "rum", imports: "imports" };
+  const HOLD_WORDS = { sell: "Sell", keep: "Keep", hold: "Hold" };
+  const HOLD_TIPS = { sell: "Sell it all at the autumn market, keeping only a little.", keep: "Keep a reserve for your buildings and for swaps; sell the rest.", hold: "Hold it all until the storehouse is full." };
+  function goodIcon(id, px) { return iconEl(GOOD_ICON[id], px); }
+  function marketStrip() {
+    const box = el("div", "mkt"); box.setAttribute("data-tut", "market");
+    box.appendChild(el("h4", "dgroup", "The market"));
+    let mk = []; try { mk = DolPlay.market(); } catch (e) { mk = []; }
+    const row = el("div", "mktrow");
+    mk.forEach(function (m) {
+      const t = el("div", "mkt-tile " + m.level); t.title = m.name + ": " + m.price + " Coin each now (the middle price is " + m.base + "). " + (m.note || "");
+      const top = el("div", "mkt-top"); top.appendChild(goodIcon(m.good, 22)); top.appendChild(el("b", null, m.name.replace(/ and .*/, ""))); t.appendChild(top);
+      const ladder = el("div", "mkt-ladder"); for (let k = 0; k < 8; k++) ladder.appendChild(el("i", k === m.rung ? "now" : k < m.rung ? "lo" : "hi")); t.appendChild(ladder);
+      t.appendChild(el("span", "mkt-price", m.level + " · " + num(m.price) + " Coin"));
+      t.appendChild(el("span", "mkt-hint " + (m.hint === "sell now" ? "sell" : m.hint === "hold" ? "hold" : ""), m.hint));
+      if (m.crowded) t.appendChild(el("span", "mkt-crowd", m.sellers + " colonies sold it"));
+      row.appendChild(t);
+    });
+    box.appendChild(row);
+    const crowd = mk.filter(function (m) { return m.crowded; })[0];
+    if (crowd) box.appendChild(el("p", "dhelp", crowd.note));
+    return box;
+  }
+  function goodsStrip(laws) {
+    const box = el("div", "goodsstrip"); box.setAttribute("data-tut", "goods-strip");
+    box.appendChild(el("h4", "dgroup", "Your goods: sell or hold"));
+    box.appendChild(el("p", "dhelp", "Each stack is your storehouse. Hold goods for a better price or for swaps. Held Food spoils, raiders take held goods when Frontier Peace is low."));
+    let rep = []; try { rep = DolPlay.goodsStrip(); } catch (e) { rep = []; }
+    const draft = DolPlay.draft(), legal = DolPlay.legal();
+    const wrap = el("div", "gsrow");
+    rep.forEach(function (g) {
+      const key = "hold_" + g.good, cur = legal.policies[key] ? legal.policies[key].current : "sell", chosen = draft.pol && draft.pol[key] != null ? draft.pol[key] : cur;
+      const card = el("div", "gscard " + chosen);
+      const top = el("div", "gstop"); top.appendChild(goodIcon(g.good, 24)); top.appendChild(el("b", null, g.name.replace(/ and .*/, ""))); top.appendChild(el("span", "gsnum", num(g.stock) + " / " + g.cap)); card.appendChild(top);
+      const tokens = el("div", "gstokens"), per = g.cap / 10, filled = Math.min(10, Math.round(g.stock / per)), keepAt = Math.min(10, Math.round(g.keeps / per));
+      for (let k = 0; k < 10; k++) tokens.appendChild(el("i", (k < filled ? "full" : "") + (k < keepAt ? " kept" : "")));
+      card.appendChild(tokens);
+      card.appendChild(el("span", "gsnote", chosen === "sell" ? "keeps " + num(g.usual) : chosen === "keep" ? "keeps about " + num(g.keeps) : "holds up to " + g.cap + (g.spoils ? ", spoils" : g.raidRisk ? ", at risk of raids" : "")));
+      const sw = el("div", "gsswitch"); sw.setAttribute("role", "radiogroup"); sw.setAttribute("aria-label", g.name + ": sell or hold");
+      ["sell", "keep", "hold"].forEach(function (opt) {
+        const b = button(HOLD_WORDS[opt], "gsbtn" + (opt === chosen ? " on" : ""), function () {
+          const r = DolPlay.setPolicy(key, opt); notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
+          if (!r || r.ok !== false) say("policy:set", { key: key, value: opt }); rerender();
+        });
+        b.title = HOLD_TIPS[opt]; keyed(b, "pol:" + key + ":" + opt); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false"); sw.appendChild(b);
+      });
+      card.appendChild(sw); wrap.appendChild(card);
+    });
+    box.appendChild(wrap);
+    return box;
   }
 
   // One law: a row of choices (one per option) with what each touches, then the Pros / Cons / Next year fold-out for all of them.
@@ -722,13 +780,16 @@
     if (!e) { barTag.hidden = true; return; }
     bar.textContent = "";
     const items = [{ id: "coin", name: "Coin", icon: "coin", value: fm(e.coin.left), last: e.coin.last, low: e.coin.left < 0 }];
-    e.goods.forEach(function (g) { if (g.shown != null && !g.never) items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), last: g.last, low: g.shown < 0 }); });
+    const holdNow = {}; try { const L = DolPlay.legal(), d = DolPlay.draft(); Object.keys(L.policies).forEach(function (k) { if (k.indexOf("hold_") === 0) holdNow[k.slice(5)] = d.pol && d.pol[k] != null ? d.pol[k] : L.policies[k].current; }); } catch (x) { /* no game yet */ }
+    const ENGINE_OF = { food: "provisions", tobacco: "cash" };
+    e.goods.forEach(function (g) { if (g.shown != null && !g.never) { const hm = holdNow[ENGINE_OF[g.id] || g.id]; items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), last: g.last, low: g.shown < 0, hold: hm && hm !== "sell" ? hm : "" }); } });
     items.push({ id: "people", name: "People", icon: "people", value: NUM_FMT.format(Math.round(e.people.now)), last: e.people.last });
     items.forEach(function (it) {
       const b = el("button", "resitem" + (it.low ? " low" : "") + (pinned === it.id ? " pinned" : "")); b.type = "button"; b.dataset.res = it.id;
       b.setAttribute("aria-label", it.name + " " + it.value + ". Open it.");
       b.appendChild(iconEl(it.icon, 20)); b.appendChild(el("span", "rlab", it.name)); b.appendChild(el("b", null, it.value));
       const a = arrowEl(it.last); if (a) b.appendChild(a);
+      if (it.hold) { const hb = el("span", "rhold " + it.hold, it.hold === "hold" ? "HOLD" : "KEEP"); hb.title = it.hold === "hold" ? "You are holding this good: it is not sold." : "You are keeping a reserve of this good."; b.appendChild(hb); }
       b.addEventListener("mouseenter", function () { hovered = it.id; showTag(); });
       b.addEventListener("mouseleave", function () { if (hovered === it.id) hovered = null; showTag(); });
       b.addEventListener("focus", function () { hovered = it.id; showTag(); });

@@ -764,7 +764,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
           check(e.chips && e.chips.gets.length >= 1 && e.chips.costs.length >= 1 && e.chips.worse.length >= 1, "action " + e.id + " needs chips for every slot");
           check(JSON.stringify([e.gets, e.costs, e.worse, e.payback]).indexOf("NaN") < 0 && JSON.stringify([e.gets, e.costs, e.worse, e.payback]).indexOf("undefined") < 0, "action " + e.id + " has NaN or undefined in its slots");
         });
-        check(all.filter((e) => e.kind === "law").length === 18, "there should be 18 law options");
+        check(all.filter((e) => e.kind === "law").length === 36, "there should be 36 law options (7 laws and 6 sell-or-hold laws)");
         // an action that says it is legal must really go into the draft
         all.filter((e) => e.legal && e.order && !e.policy).slice(0, 6).forEach((e) => { const r = P.addOrder(e.order); check(r.ok, "legal action " + e.id + " was refused: " + r.errors); P.clearDraft(); });
         if (y < 1775) playYear();
@@ -926,6 +926,25 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(r.goodLines.some((l) => /^Food went from/.test(l)), "What happened should explain the Food change");
   const st = P.standings(); check(st.buildingWorth > 0, "standings says what the buildings are worth");
   const pv = P.preview(); check(pv.points && typeof pv.points.end === "number", "the preview carries points");
+}
+
+// 21. Chunk I: sell or hold through the join (the market strip, the Goods strip, the laws, the deal cards with the other colony's answer).
+{
+  P.start("virginia", 7); P.done(); P.done();
+  const mk = P.market();
+  check(mk.length === 6 && mk.every((m) => m.level && m.hint && typeof m.price === "number"), "market() gives a price word and a hint for every good");
+  const gs0 = P.goodsStrip(); check(gs0.length === 6 && gs0.every((g) => g.mode === "sell" && g.cap > 0), "goodsStrip() starts every good on sell");
+  const r = P.setPolicy("hold_timber", "hold"); check(r.ok !== false, "setPolicy hold_timber should be accepted");
+  const gs1 = P.goodsStrip(); check(gs1.filter((g) => g.good === "timber")[0].mode === "hold" && gs1.filter((g) => g.good === "timber")[0].keeps >= gs0.filter((g) => g.good === "timber")[0].keeps, "the Goods strip shows the law the draft would set");
+  check(P.legal().policies.hold_timber.current === "sell", "the real law only changes when the year is done");
+  const rb = P.setPolicy("hold_timber", "boil"); check(rb.ok === false, "an unknown sell-or-hold choice is refused");
+  P.done(); check(P.legal().policies.hold_timber.current === "hold", "the hold law is in force after the year");
+  const gs2 = P.goodsStrip(); check(gs2.filter((g) => g.good === "timber")[0].mode === "hold", "the Goods strip reads the law after the year");
+  const deals = P.legal().deals.filter((d) => d.legal);
+  check(deals.length === 0 || deals.every((d) => d.answer && typeof d.answer.text === "string" && /Swap /.test(d.text)), "each deal carries the other colony's answer and plain words");
+  const dealCards = DolActions.list({ level: "colony" }).filter((e) => e.kind === "deal");
+  check(dealCards.every((e) => /^Swap /.test(e.label) && e.answer && (e.answer.accept !== false || (e.legal === false && /would refuse/.test(e.why)))), "deal cards read 'Swap X for Y with Z' and show the answer; a refusal greys the card with its reason");
+  check(engineState().c[ENGINE_IDS.indexOf("virginia")].pol.length === DolRules.POLICY_KEYS.length, "a saved game holds all the laws");
 }
 
 if (failures) { print("Dawn of Liberty play: " + failures + " problem(s)"); throw new Error("play test failed"); }

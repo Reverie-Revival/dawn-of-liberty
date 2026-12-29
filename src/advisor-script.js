@@ -94,7 +94,7 @@ var DolAdvisorScript = (function () {
       say: "The Assembly decides how we answer Britain, and whether to boycott. Laws are free to set, but every law has a price somewhere else." },
 
     { id: "letters", year: 1763, tour: true, target: { tut: "desk-letters" }, wait: "next", showMe: { openScreen: "letters" },
-      say: "Letters tell you how Britain feels and where the colonies are heading, and it is where you write back: petitions, aid and deals with other colonies. Read before you push your luck." },
+      say: "Letters tell you how Britain feels and where the colonies are heading, and it is where you write back: petitions and aid to other colonies. Read before you push your luck." },
 
     { id: "desk-others", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
       say: "The People, Militia and Frontier desks work the same way." },

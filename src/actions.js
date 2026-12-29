@@ -66,6 +66,18 @@ var DolActions = (function () {
     }
   };
 
+  // SELL OR HOLD (chunk I): one law per good, with the same three choices. Written once and filled in for each good.
+  var HOLD_GOODS = [["provisions", "Food", "Food"], ["cash", "{cash}", "{cash}"], ["timber", "Timber", "Timber"], ["furs", "Furs", "Furs"], ["rum", "Rum", "Rum"], ["imports", "Imported Goods", "Imported Goods"]];
+  HOLD_GOODS.forEach(function (h) {
+    var n = h[1], food = h[0] === "provisions";
+    LAWS["hold_" + h[0]] = {
+      title: "Sell or hold " + n,
+      sell: { what: "Sell all your " + n + " at the autumn market, keeping only a small amount.", pros: ["Coin right away.", "Nothing to spoil or to steal."], cons: ["Nothing left to swap with other colonies.", "You may have to buy it back dearer when a building needs it."] },
+      keep: { what: "Keep a reserve of " + n + ": a few years of what your buildings use, and the next building's need.", pros: ["Buildings and swaps never run short.", "No buying back at a worse price."], cons: ["The kept " + n + " earns no Coin this year.", food ? "Some of the kept Food spoils each year." : "Raiders take some when Frontier Peace is low."] },
+      hold: { what: "Hold all your " + n + " until the storehouse is full, then sell the rest.", pros: ["Wait for a better price.", "A big stock to swap with other colonies."], cons: ["No Coin from it while you hold.", food ? "Held Food spoils a little every year." : "Raiders take some when Frontier Peace is low.", "Held goods count a little less in your Wealth."] }
+    };
+  });
+
   var SECTOR_TEXT = {
     farms:       { what: "Fields that feed your people.", pros: ["Well-fed people stay content and the colony grows."], cons: ["Farms earn little Coin."] },
     plantations: { what: "Big fields of {cash} to sell overseas.", pros: ["{cash} sells for good Coin."], cons: ["Britain takes a share of {cash} shipped overseas.", "It does not feed anyone."] },
@@ -141,6 +153,10 @@ var DolActions = (function () {
     paper: ["merchant"], loan: ["merchant", "grower"], relief: ["grower"], inoculate: ["grower"], quarantine: ["grower"], resolves: ["patriot"], printer: ["patriot", "statesman"],
     rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"]
   };
+  HOLD_GOODS.forEach(function (h) {
+    TOUCHES["hold_" + h[0] + ":sell"] = { coin: 1, goods: -1 }; TOUCHES["hold_" + h[0] + ":keep"] = { goods: 1, coin: -1 }; TOUCHES["hold_" + h[0] + ":hold"] = { goods: 1, coin: -1, frontier: -1 };
+    GOOD_FOR["hold_" + h[0] + ":sell"] = ["merchant"]; GOOD_FOR["hold_" + h[0] + ":keep"] = ["grower", "statesman"]; GOOD_FOR["hold_" + h[0] + ":hold"] = ["merchant", "statesman"];
+  });
   // What each "touch" means in words, for the "Not for Coin: ..." line.
   // Cards whose effect the general words get wrong say it in their own words (what the engine really changes).
   var OWN_TOUCH_WORDS = { resolves: "Patriot feeling, Unity and Influence", envoys: "Frontier Peace, with a little Goodwill and Influence",
@@ -298,7 +314,7 @@ var DolActions = (function () {
       var cur = L.policies[key].current;
       L.policies[key].options.forEach(function (opt) {
         var t = LAWS[key][opt];
-        out.push({ id: "law:" + key + ":" + opt, level: "colony", kind: "law", label: LAWS[key].title + ": " + opt.replace("smuggleLittle", "smuggle a little").replace("smuggleLot", "smuggle a lot"),
+        out.push({ id: "law:" + key + ":" + opt, level: "colony", kind: "law", label: fill(LAWS[key].title) + ": " + opt.replace("smuggleLittle", "smuggle a little").replace("smuggleLot", "smuggle a lot"),
           what: fill(t.what), cost: { coin: 0, goods: {}, total: 0 }, upkeep: { coin: 0, goods: {} }, pros: fillAll(t.pros), cons: fillAll(t.cons),
           policy: { key: key, value: opt }, current: opt === cur, legal: true, why: "", touches: copy(TOUCHES[key + ":" + opt] || {}) });
       });
@@ -381,9 +397,17 @@ var DolActions = (function () {
       { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.leader));
     L.deals.forEach(function (d) {
       if (!d.legal) return;
-      var give = d.give.amount + " " + goodNameOf(keyOf(d.give.good)), get = d.get.amount + " " + goodNameOf(keyOf(d.get.good));
-      out.push(orderEntry("deal:" + d.with, "colony", "deal", "Trade with " + DolPlay.colonyName(d.with) + ": " + give + " for " + get, OTHER.deal.what,
-        { type: "deal", with: d.with, give: d.give, get: d.get }, { coin: 0, goods: goodsObj(R.GOODS.map(function (gd) { return gd.id === d.give.good ? d.give.amount : 0; })), total: 0 }, OTHER.deal));
+      var give = d.give.amount + " " + goodNameOf(keyOf(d.give.good)), get = d.get.amount + " " + goodNameOf(keyOf(d.get.good)), who = DolPlay.colonyName(d.with);
+      var e = orderEntry("deal:" + d.with, "colony", "deal", "Swap " + give + " for " + get + " with " + who, d.text || OTHER.deal.what,
+        { type: "deal", with: d.with, give: d.give, get: d.get }, { coin: 0, goods: goodsObj(R.GOODS.map(function (gd) { return gd.id === d.give.good ? d.give.amount : 0; })), total: 0 }, OTHER.deal);
+      // the other colony's answer, honestly, before the player commits (computers answer by a fixed rule)
+      if (d.answer) {
+        e.answer = d.answer;
+        if (d.answer.accept === true) e.pros = [d.answer.text].concat(e.pros);
+        else if (d.answer.accept === false) { e.cons = [d.answer.text].concat(e.cons); if (e.legal !== false) { e.legal = false; e.why = d.answer.text; } }
+        else e.cons = [d.answer.text].concat(e.cons);
+      }
+      out.push(e);
     });
     return out.map(function (e) { return decorate(e, null); });
   }

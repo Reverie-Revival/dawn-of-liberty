@@ -970,6 +970,21 @@ var DolPlay = (function () {
     return text.length > DESCRIBE_LIMIT ? text.slice(0, DESCRIBE_LIMIT - 3) + "..." : text;
   }
 
+  // Sell or hold (chunk I). market(): per good, the shared price rung, plain words for it, a hint and how many colonies sold it last year.
+  // goodsStrip(): this colony's storehouse per good with the law the draft would set (sell / keep / hold), the stock, the cap and the amount that would be kept.
+  // dealAnswer(deal): would the other colony accept this swap? (computers answer by a fixed rule; a person must send the same swap)
+  function market() { need(); return sim().marketReport(G.state); }
+  function goodsStrip() {
+    need();
+    var i = sim().ids.indexOf(G.eid), c = G.state.c[i], PK = rules().POLICY_KEYS, saved = c.pol.slice(), out;
+    try {
+      Object.keys(G.draft.pol || {}).forEach(function (key) { var pi = PK.indexOf(key); if (pi >= 0) c.pol[pi] = rules().POLICY_NAMES[key].indexOf(G.draft.pol[key]); });
+      out = sim().goodsReport(G.state, i);
+    } finally { c.pol = saved; }
+    return out;
+  }
+  function dealAnswer(deal) { need(); return sim().dealAnswer(G.state, G.eid, deal); }
+
   // Tests hand in fakes here (a T13 table, a save store). Passing nothing resets to the real ones.
   function configure(o) { o = o || {}; cfg.T13 = o.T13 || null; cfg.store = o.store || null; cfg.people = o.people || null; builtFor = null; }
 
@@ -979,6 +994,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
+    market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission
   };
 })();

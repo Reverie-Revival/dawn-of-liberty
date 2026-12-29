@@ -781,6 +781,8 @@
       (q.get("order") || "").split(",").forEach(function (o) {
         const parts = o.split("@"); if (parts.length === 2 && DolPlay.addOrder) DolPlay.addOrder({ type: "invest", sector: parts[0], town: parts[1] });
       });
+      // &law=hold_timber:hold,hold_rum:keep sets those laws in the draft before any years are played (for screenshots).
+      (q.get("law") || "").split(",").forEach(function (o) { const parts = o.split(":"); if (parts.length === 2 && DolPlay.setPolicy) DolPlay.setPolicy(parts[0], parts[1]); });
       // Test helper: play N years with no orders at all (the engine's computer colonies still play), keeping the last result.
       const years = Math.min(MAX_TEST_YEARS, parseInt(q.get("years") || "0", 10) || 0);
       for (let i = 0; i < years && !DolPlay.isOver(); i++) { const r = DolPlay.done(); if (!r.ok) break; lastResultForTests = r; }
@@ -788,6 +790,8 @@
       else refreshAll();
       if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
       if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
+      // Test option: &scrollto=goods-strip scrolls the open desk so the element with that data-tut name is at the top (for screenshots).
+      if (q.get("scrollto")) setTimeout(function () { const el = document.querySelector('[data-tut="' + q.get("scrollto") + '"]'); if (el) el.scrollIntoView({ block: "start" }); }, 600);
       if (q.get("bandcheck") === "1") bandReport(q.get("bandopen"));
       const level = parseInt(q.get("level") || "2", 10), townId = q.get("town") && T13.townById[q.get("town")] ? q.get("town") : null;
       if (q.get("panel") === "0") selectNothing();

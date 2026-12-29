@@ -13,6 +13,7 @@ const MODE = arguments[1] || "quick";
 const COUNT = Number(arguments[2]) || 100;
 load(ROOT + "/src/rules-data.js");
 load(ROOT + "/src/sim.js");
+if (arguments[3]) load(arguments[3]);        // optional: a script that changes DolRules numbers before the run (for balance experiments)
 const SRC_SIM = readFile(ROOT + "/src/sim.js");
 const SRC_RULES = readFile(ROOT + "/src/rules-data.js");
 const R = DolRules, S = DolSim, IDS = S.ids, NUM = IDS.length;
@@ -406,6 +407,65 @@ function quick() {
     }
   }
 
+  // 14. Chunk I: sell or hold. Old saves keep today's behaviour; holding keeps goods but has a price; the market and deal answers are honest.
+  {
+    const PK = R.POLICY_KEYS, TIM = R.GOODS.findIndex((g) => g.id === "timber"), PRV = 0, CSH = 1, hk = (id) => PK.indexOf("hold_" + id);
+    check(PK.length === 13 && R.POLICY_NAMES.hold_timber.join() === "sell,keep,hold" && R.POLICY_DEFAULT.hold_timber === 0, "chunk I: six sell-or-hold laws that default to sell");
+    // an old save has only seven laws: upgrade pads them with 'sell' and the year plays exactly as a fresh game does
+    const play2 = (state) => { let s3 = JSON.parse(JSON.stringify(state)); for (let k = 0; k < 3; k++) { const o = {}; IDS.forEach((id) => { o[id] = S.computerOrders(s3, id); }); s3 = S.resolveYear(s3, o).state; } return s3; };
+    const fresh = S.newGame(11, { humans: [] }), old = JSON.parse(JSON.stringify(fresh));
+    old.c.forEach((c) => { c.pol = c.pol.slice(0, 7); }); delete old.mk;
+    S.upgrade(old);
+    check(old.c.every((c) => c.pol.length === PK.length && c.pol.slice(7).every((x) => x === 0)) && Array.isArray(old.mk), "chunk I: an old save is padded with sell and gets a market record");
+    check(S.snapshot(play2(old)) === S.snapshot(play2(fresh)), "chunk I: an old save plays the same as a new game on the old rule");
+    check(S.snapshot(play2(fresh)) === S.snapshot(play2(fresh)), "chunk I: sell-or-hold stays deterministic");
+    // validation: only the three words are allowed
+    check(S.validateOrders(fresh, "virginia", { pol: { hold_timber: "hold" } }).ok && !S.validateOrders(fresh, "virginia", { pol: { hold_timber: "maybe" } }).ok && !S.validateOrders(fresh, "virginia", { pol: { hold_gold: "hold" } }).ok, "chunk I: bad sell-or-hold orders are rejected");
+    // one year, sell against hold: holding keeps the goods and takes less Coin in
+    const base = S.newGame(5, { humans: ["virginia"] });
+    base.c[IDS.indexOf("virginia")].g[CSH] = 30; base.c[IDS.indexOf("virginia")].g[TIM] = 25;
+    const yr = (pol) => { const o = {}; IDS.forEach((id) => { o[id] = id === "virginia" ? { pol: pol, list: [] } : S.computerOrders(base, id); }); return S.resolveYear(base, o); };
+    const sellR = yr({}), holdR = yr({ hold_cash: "hold", hold_timber: "keep" }), vi = IDS.indexOf("virginia");
+    check(holdR.state.c[vi].g[CSH] > sellR.state.c[vi].g[CSH] + 10 && holdR.state.c[vi].coin < sellR.state.c[vi].coin, "chunk I: holding cash crops keeps them in the storehouse and earns less Coin now");
+    check(holdR.state.c[vi].g[TIM] >= S.rules.RESERVE_FLOOR[TIM] - 1e-6 && holdR.state.c[vi].g[TIM] >= sellR.state.c[vi].g[TIM], "chunk I: 'keep' holds at least the reserve");
+    // the price of holding: Food rots, raids take held goods, and held goods count at market price less the storage discount
+    const food = S.newGame(5, { humans: ["virginia"] }); food.c[vi].g[PRV] = 60;
+    const foodY = (pol) => { const o = {}; IDS.forEach((id) => { o[id] = id === "virginia" ? { pol: pol, list: [] } : S.computerOrders(food, id); }); return S.resolveYear(food, o); };
+    const heldF = foodY({ hold_provisions: "hold" });
+    check(heldF.events.virginia.some((e) => /spoiled/.test(e)), "chunk I: held Food spoils and the report says so");
+    const raidS = S.newGame(5, { humans: ["virginia"] }); raidS.c[vi].g[CSH] = 30; raidS.c[vi].fp = 10;
+    const raidY = (() => { const o = {}; IDS.forEach((id) => { o[id] = id === "virginia" ? { pol: { hold_cash: "hold" }, list: [] } : S.computerOrders(raidS, id); }); return S.resolveYear(raidS, o); })();
+    check(raidY.events.virginia.some((e) => /Raiders carried off/.test(e)), "chunk I: held goods are raided when Frontier Peace is low");
+    const w1 = S.newGame(5, { humans: ["virginia"] }), c1 = w1.c[vi]; c1.g[CSH] = 20;
+    const wSell = S.wealthValue(c1, w1); c1.pol[hk("cash")] = 2;
+    const wHold = S.wealthValue(c1, w1), mkt = S.goodPrice(w1, "cash");
+    check(wHold < wSell + 1e-9 || mkt > R.GOODS[CSH].basePrice, "chunk I: held goods never count for more than their market price");
+    check(Math.abs(wHold - (wSell - 20 * R.GOODS[CSH].basePrice + 20 * mkt * (1 - R.STORAGE_DISCOUNT))) < 1e-6, "chunk I: held goods count at market price less the storage discount");
+    // the market strip
+    const mk = S.marketReport(base);
+    check(mk.length === 6 && mk.every((m) => ["cheap", "fair", "dear"].indexOf(m.level) >= 0 && typeof m.hint === "string" && m.rung >= 0 && m.rung <= 7), "chunk I: the market strip has a rung, a word and a hint for every good");
+    const crowded = S.newGame(5, {}); crowded.mk[0] = [9, 200]; crowded.pr[0] = 1;
+    check(S.marketReport(crowded)[0].crowded && S.marketReport(crowded)[0].level === "cheap" && /colonies sold/.test(S.marketReport(crowded)[0].note), "chunk I: the strip says when several colonies sold the same good");
+    const afterY = sellR.state.mk; check(afterY[0][0] >= 1 && afterY[0][1] > 0, "chunk I: the year records who sold what");
+    // deal answers: what the card promises is what happens (computers answer by one fixed rule)
+    let promised = 0, kept = 0;
+    [3, 7].forEach((seed) => {
+      let g = S.newGame(seed, { humans: ["virginia"] });
+      for (let k = 0; k < 3; k++) { const o = {}; IDS.forEach((id) => { o[id] = id === "virginia" ? { list: [] } : S.computerOrders(g, id); }); g = S.resolveYear(g, o).state; }
+      S.legalOrders(g, "virginia").deals.filter((d) => d.legal).forEach((d) => {
+        const ans = S.dealAnswer(g, "virginia", d); if (ans.accept === null) return;
+        const o = {}; IDS.forEach((id) => { o[id] = id === "virginia" ? { list: [{ type: "deal", with: d.with, give: d.give, get: d.get }] } : { list: [] }; });
+        const r = S.resolveYear(g, o), done = r.events.virginia.some((e) => /^Trade with /.test(e)), refused = r.events.virginia.some((e) => /did not agree|fell through/.test(e));
+        if (ans.accept) { promised++; if (done) kept++; } else check(!done, "chunk I: a deal marked 'would refuse' must not go through (" + ans.text + ")");
+        check(typeof ans.text === "string" && ans.text.length > 5 && /Swap /.test(d.text), "chunk I: every deal has plain words and an answer");
+      });
+    });
+    check(promised > 0 && kept === promised, "chunk I: every deal marked 'would accept' goes through (" + kept + " of " + promised + ")");
+    // computers use the new laws
+    const cp = S.computerOrders(base, "newyork");
+    check(Object.keys(cp.pol).some((k) => k.indexOf("hold_") === 0), "chunk I: computers choose sell, keep or hold for their goods");
+  }
+
   if (failures) { print("Dawn of Liberty sim: FAILED (" + failures + " problems)"); return; }
   print("Dawn of Liberty sim: ok");
 }
@@ -500,8 +560,8 @@ function measure(n) {
 // PLANS MODE: human-like strategies for ONE seat against the twelve computers (chunk F). Each plan builds a year's orders from the
 // engine's own legal list, the way a person at the desks would. It prints final points and rank per plan, averaged over seeds.
 //   jsc tools/tests/sim.js -- "$PWD" plans [seeds]        (Virginia seed 7 alone, then seeds 1..N in five colonies)
-const PLAN_NAMES = ["do-nothing", "builder", "four-cheap", "builder+four", "builder+three", "patriot", "merchant", "boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only"];
-const SINGLES = ["boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only"];
+const PLAN_NAMES = ["do-nothing", "builder", "four-cheap", "builder+four", "builder+three", "patriot", "merchant", "boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only", "hold only", "merchant+hold"];
+const SINGLES = ["boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only", "hold only"];
 // Spend spare Coin on buildings, best payback first: Coin and goods per level against the cost, as a person would reckon it.
 // order (optional) limits the sectors and prefers the earlier ones.
 function buildBest(state, id, list, pol, reserve, order) {
@@ -535,6 +595,8 @@ function planOrdersFor(plan, state, id) {
     if (which.indexOf("mission") >= 0) add({ type: "mission" });
     if (which.indexOf("muster") >= 0) add({ type: "muster" });
   };
+  // a person's sell-or-hold: keep what the buildings burn, hold cash crops and furs while they are cheap
+  const holdWise = () => { ["timber", "rum", "imports"].forEach((g) => { pol["hold_" + g] = "keep"; }); const mk = S.marketReport(state); ["cash", "furs"].forEach((g, n) => { if (mk[n === 0 ? 1 : 3].level === "cheap" && c.fp >= 40) pol["hold_" + g] = "hold"; }); };
   const ALL4 = ["boycott", "invite", "mission", "muster"];
   const reserve = 4;
   switch (plan) {
@@ -550,6 +612,7 @@ function planOrdersFor(plan, state, id) {
     case "west only": pol.west = "push"; break;
     case "smuggle only": pol.trade = "smuggleLittle"; break;
     case "deals only": dealsNow(); break;
+    case "hold only": holdWise(); break;
     case "patriot":
       pol.stance = "defy"; if (boy) pol.boycott = "join";
       cheap(["invite", "mission"]);
@@ -557,6 +620,11 @@ function planOrdersFor(plan, state, id) {
       if (year >= 1766 && !c.sa[R.ACTS.findIndex((a) => a.id === "printer")]) add({ type: "act", act: "printer" });
       add({ type: "aid", to: "common", amount: 10 });
       buildBest(state, id, list, pol, reserve + 4, ["schools", "militia", "farms", "lumber", "fisheries", "mills", "trading", "shipyards", "plantations"]);
+      break;
+    case "merchant+hold":
+      cheap(["invite", "mission", "muster"]); holdWise();
+      buildBest(state, id, list, pol, reserve, ["trading", "shipyards", "mills", "fisheries", "lumber", "plantations", "farms"]);
+      dealsNow();
       break;
     case "merchant":
       cheap(["invite", "mission", "muster"]);       // a merchant keeps trading, so no boycott

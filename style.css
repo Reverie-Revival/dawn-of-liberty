@@ -463,3 +463,31 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 #decide .slotchip.cost, #decide .slotchip.worse { border-color: #c8473d; background: rgba(200,71,61,0.26); color: #ffd6cf; }
 #decide .slotchip.plan { border-color: var(--gold2); background: rgba(201,162,75,0.2); color: #fff1c4; }
 #decide .slotpay { margin: 2px 0 0; font-size: 12.5px; font-weight: 700; color: #fff1c4; }
+
+/* Sell or hold (chunk I): the market strip and the Goods strip on the Trade desk */
+#decide .mkt, #decide .goodsstrip { margin: 0 0 12px; }
+#decide .mktrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
+#decide .mkt-tile { display: flex; flex-direction: column; gap: 3px; padding: 6px 7px; border: 1px solid var(--gold2); border-radius: 7px; background: rgba(0,0,0,0.28); font-size: 12px; }
+#decide .mkt-tile.cheap { border-color: #8fd68a; } #decide .mkt-tile.dear { border-color: #e0bd65; background: rgba(224,189,101,0.12); }
+#decide .mkt-top { display: flex; align-items: center; gap: 5px; } #decide .mkt-top b { font-size: 12.5px; color: #fff1c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#decide .mkt-top .dolicon { width: 22px; height: 22px; flex: none; }
+#decide .mkt-ladder { display: flex; gap: 2px; height: 8px; } #decide .mkt-ladder i { flex: 1; border-radius: 2px; background: rgba(255,255,255,0.14); }
+#decide .mkt-ladder i.now { background: var(--gold); } #decide .mkt-ladder i.lo { background: rgba(255,255,255,0.14); }
+#decide .mkt-price { color: var(--paper2); }
+#decide .mkt-hint { align-self: flex-start; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; background: rgba(255,255,255,0.1); color: var(--paper); }
+#decide .mkt-hint.sell { background: #e0bd65; color: #17202b; font-weight: 700; } #decide .mkt-hint.hold { background: #4f8f5a; color: #fff; font-weight: 700; }
+#decide .mkt-crowd { color: #ffb4a2; font-size: 11.5px; }
+#decide .gsrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+#decide .gscard { display: flex; flex-direction: column; gap: 5px; padding: 7px 8px; border: 1px solid var(--gold2); border-radius: 8px; background: linear-gradient(rgba(60,74,92,0.55), rgba(0,0,0,0.3)); }
+#decide .gscard.hold { border-color: #8fd68a; } #decide .gscard.keep { border-color: var(--gold); }
+#decide .gstop { display: flex; align-items: center; gap: 6px; } #decide .gstop .dolicon { width: 24px; height: 24px; flex: none; }
+#decide .gstop b { color: #fff1c4; font-size: 13.5px; flex: 1; } #decide .gsnum { color: var(--paper2); font-size: 12px; }
+#decide .gstokens { display: flex; gap: 3px; } #decide .gstokens i { flex: 1; height: 14px; border-radius: 50%; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22); }
+#decide .gstokens i.full { background: radial-gradient(circle at 35% 30%, #f3d67f, #b98f34); border-color: #8a6a1f; }
+#decide .gstokens i.full.kept { box-shadow: 0 0 0 1.5px #8fd68a; }
+#decide .gsnote { font-size: 11.5px; color: var(--paper2); font-style: italic; }
+#decide .gsswitch { display: flex; gap: 3px; } #decide .gsbtn { flex: 1; padding: 4px 2px; font-size: 12.5px; min-height: 28px; }
+#decide .gsbtn.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; }
+.resitem .rhold { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; padding: 1px 4px; border-radius: 6px; background: #4f8f5a; color: #fff; }
+.resitem .rhold.keep { background: #b98f34; color: #17202b; }
+@media (pointer: coarse) { #decide .gsbtn { min-height: 40px; font-size: 14px; } }
