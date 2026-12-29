@@ -51,13 +51,13 @@ var DolActions = (function () {
     west: {
       title: "The western frontier",
       honour: { what: "Keep to the Line along the mountains.", pros: ["Britain stays calm.", "The frontier stays safer."], cons: ["No new land to sell."] },
-      push:   { what: "Settle west of the Line anyway.", pros: ["Some Coin from frontier land and some newcomers."], cons: ["Crown Suspicion rises.", "Frontier raids wear down Defense and people."] }
+      push:   { what: "Settle west of the Line anyway.", pros: ["Coin from selling frontier land and more newcomers settle here."], cons: ["Crown Suspicion rises.", "Frontier raids wear down Defense and people."] }
     },
     trade: {
       title: "Trade rules",
       legal:         { what: "Ship your goods only the legal way.", pros: ["Britain stays happy.", "No goods are seized."], cons: ["Britain takes its full share of {cash}, Timber and Furs."] },
-      smuggleLittle: { what: "Slip a little cargo past the customs men.", pros: ["Some goods may slip past the customs men."], cons: ["It usually loses goods to customs.", "Crown Suspicion rises."] },
-      smuggleLot:    { what: "Smuggle as much as you can.", pros: ["A bigger chance to keep goods from the Crown's cut."], cons: ["It usually loses goods to customs, and more of them.", "Crown Suspicion rises quickly."] }
+      smuggleLittle: { what: "Slip a little cargo past the customs men.", pros: ["Goods that slip through pay no duty and sell for a better price."], cons: ["Customs seize a share, and more when Britain already suspects you.", "Crown Suspicion rises."] },
+      smuggleLot:    { what: "Smuggle as much as you can.", pros: ["More goods slip through, at a better price and with no duty."], cons: ["Customs seize a share of the larger load, more when Britain suspects you.", "Crown Suspicion rises quickly."] }
     },
     boycott: {
       title: "The boycott",

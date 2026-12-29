@@ -88,7 +88,7 @@ var DolSim = (function () {
   // Underdog help (published rule): a colony that has lost a quarter of its people or sunk deep into debt is "rebuilding".
   // Rebuilding colonies pay less for investments and attract more newcomers, so nobody is stuck at the bottom.
   function rebuilding(c) { return c.pop < c.p0 * R.RELIEF_POP_LINE || c.coin < R.RELIEF_DEBT_LINE; }
-  function wealthValue(c) { return c.coin + goodsValue(c) + 0.7 * c.inv; }
+  function wealthValue(c) { return c.coin + goodsValue(c) + R.BUILDING_VALUE * c.inv; }
 
   // ACTS and EVENTS (see rules-data.js). ACT_IDX: act id -> position (also its place in a colony's c.sa list of standing acts).
   var ACT_IDX = {}; R.ACTS.forEach(function (a, i) { ACT_IDX[a.id] = i; });
@@ -357,6 +357,25 @@ var DolSim = (function () {
     var coin = sec.cost * mult * size * R.COST_SCALE * relief;   // a big colony pays more, because its sectors also produce more
     return { coin: r2(coin), goods: goods, total: r2(coin + missingCoin), nominal: r2(sec.cost * mult * size * R.COST_SCALE) };
   }
+  // EXPECTED SURPLUS (chunk F): what a colony will make this year beyond what it must eat or burn, counted prudently (a share is
+  // held back for the Crown's duties, customs and bad luck). Trade deals may promise goods from this, because goods that are
+  // sold every autumn leave the storehouse nearly empty, so a deal made from stock alone was almost never possible. A deal is
+  // paid from stock first and then from this year's harvest (see "owe" in resolveYear). Deterministic: it reads only the state.
+  function expectedSurplus(s, i) {
+    var c = s.c[i], d = R.COLONIES[i], L = Math.sqrt(c.pop), lab = labour(c), conF = 0.6 + 0.4 * c.con / 100, out = [], g, k;
+    for (g = 0; g < GN; g++) out.push(d.land[g] * L * R.LAND_YIELD * conF);
+    for (k = 0; k < SN; k++) {
+      if (!c.s[k]) continue;
+      var sec = R.SECTORS[k], cur = CURVE[c.s[k]];
+      for (g = 0; g < GN; g++) { out[g] += sec.out[g] * cur * lab * conF; out[g] -= sec.needs[g] * cur; }
+    }
+    out[PROV] -= c.pop * R.FOOD_NEED;
+    for (g = 0; g < GN; g++) {
+      var share = R.GOODS[g].enumerated || (g === RUM && s.br.su) ? 1 - R.DEAL_ENUM_HOLDBACK - R.SMUGGLE_FRACTION[c.pol[P_TRADE]] : 1;
+      out[g] = Math.max(0, out[g] * share * R.DEAL_SURPLUS_SHARE);
+    }
+    return out;
+  }
   function boycottBlocks(s, c, year) { return isBoycottYear(year) && c.pol[P_BOYCOTT] === 1; }
 
   // One entry of the legal list: {legal, why}. The UI lists these, robots pick from them.
@@ -388,19 +407,26 @@ var DolSim = (function () {
     }
     out.muster = { type: "muster", cost: mc, legal: c.coin >= mc, why: c.coin >= mc ? "" : "not enough Coin" };
     out.petition = { type: "petition", cost: 0, legal: true, why: "" };
-    // Trade deals: one suggestion per partner, swapping my biggest surplus for their biggest surplus.
+    // Trade deals: one suggestion per partner, swapping my biggest surplus for their biggest surplus. A surplus is what is in the
+    // storehouse plus what the colony is expected to make this year beyond its needs (expectedSurplus), minus what it keeps.
+    var mySur = expectedSurplus(s, i);
     for (j = 0; j < N; j++) {
       if (j === i) continue;
-      var give = -1, get = -1, gs = 2.9, ts = 2.9, g;
+      var give = -1, get = -1, gs = 2.9, ts = 2.9, g, hisSur = expectedSurplus(s, j);
       for (g = 0; g < GN; g++) {
-        if (c.g[g] - R.GOODS[g].keep > gs) { gs = c.g[g] - R.GOODS[g].keep; give = g; }
+        var mine = c.g[g] + mySur[g] - R.GOODS[g].keep;
+        if (mine > gs) { gs = mine; give = g; }
       }
       for (g = 0; g < GN; g++) {
-        if (g !== give && s.c[j].g[g] - R.GOODS[g].keep > ts) { ts = s.c[j].g[g] - R.GOODS[g].keep; get = g; }
+        var his = s.c[j].g[g] + hisSur[g] - R.GOODS[g].keep;
+        if (g !== give && his > ts) { ts = his; get = g; }
       }
       if (give >= 0 && get >= 0) {
-        var n = Math.min(R.DEAL_MAX_UNITS, Math.floor(gs), Math.floor(ts));
-        out.deals.push({ type: "deal", with: R.COLONIES[j].id, give: { good: R.GOODS[give].id, amount: n }, get: { good: R.GOODS[get].id, amount: n }, legal: n > 0 && !(blocked && get === IMP), why: "" });
+        // a fair swap: about the same value each way (computers only agree when they get at least what they give), as many units as both can spare
+        var pg = R.GOODS[give].basePrice, pt = R.GOODS[get].basePrice;
+        var n = Math.min(R.DEAL_MAX_UNITS, Math.floor(gs)), m = Math.min(R.DEAL_MAX_UNITS, Math.floor(ts), Math.floor(n * pg / pt + 1e-9));
+        if (m > 0) n = Math.min(n, Math.ceil(m * pt / pg - 1e-9));
+        out.deals.push({ type: "deal", with: R.COLONIES[j].id, give: { good: R.GOODS[give].id, amount: n }, get: { good: R.GOODS[get].id, amount: m }, legal: n > 0 && m > 0 && !(blocked && get === IMP), why: "" });
       }
     }
     var ml = c.ms < R.MISSION_STEPS && c.coin >= sc;
@@ -442,7 +468,8 @@ var DolSim = (function () {
     }
     var list = own(orders, "list") ? orders.list : [];
     if (!Array.isArray(list)) { bad("list must be an array"); return { ok: false, errors: errors, cost: 0 }; }
-    var normal = 0, mission = 0, seen = {}, aidN = 0, dealN = 0, goodsLeft = c.g.slice(), lvl = c.s.slice(), stockLeft = c.g.slice();
+    var normal = 0, mission = 0, seen = {}, aidN = 0, dealN = 0, goodsLeft = c.g.slice(), lvl = c.s.slice(), stockLeft = c.g.slice(), expect = expectedSurplus(state, i);
+    goodsLeft = goodsLeft.map(function (x, gx) { return x + expect[gx]; });     // a deal may promise this year's expected surplus too
     // Deals resolve BEFORE investments, so goods promised away in a deal are not in the storehouse when a building is built.
     // stockLeft is the storehouse the buildings will see: today's goods minus every deal's give side (the deal check itself still
     // runs against goodsLeft, in draft order, so an over-promise is reported on the deal). Prices for goods that must be bought
@@ -708,7 +735,8 @@ var DolSim = (function () {
       });
     }
     // deals: need both sides to agree (a human target must send the mirror deal; a computer accepts by a fixed rule)
-    var dealDone = {};
+    var dealDone = {}, owe = [], expectB = [];
+    for (i = 0; i < N; i++) { owe.push([0, 0, 0, 0, 0, 0]); expectB.push(expectedSurplus(s, i)); }
     eachOrder("deal", function (ci, o) {
       var cj = IDX[o.with], key = ci < cj ? ci + "-" + cj : cj + "-" + ci;
       if (dealDone[key]) return;
@@ -718,16 +746,19 @@ var DolSim = (function () {
       if (isHuman(s, R.COLONIES[cj].id)) {
         agreed = !!mirror && mirror.give.good === o.get.good && mirror.give.amount === o.get.amount && mirror.get.good === o.give.good && mirror.get.amount === o.give.amount;
       } else {
-        // a computer accepts if it has the goods and gets at least as much value as it gives
+        // a computer accepts if it can deliver (stock plus this year's expected surplus) and gets at least as much value as it gives
         agreed = (mirror ? mirror.give.good === o.get.good && mirror.give.amount === o.get.amount : true) &&
-          b.g[gt] >= o.get.amount && o.give.amount * R.GOODS[gi].basePrice >= o.get.amount * R.GOODS[gt].basePrice * 0.95;
+          b.g[gt] + expectB[cj][gt] >= o.get.amount && o.give.amount * R.GOODS[gi].basePrice >= o.get.amount * R.GOODS[gt].basePrice * 0.95;
       }
       if (!agreed) { note(ev, ci, R.COLONIES[cj].name + " did not agree to your trade."); return; }
-      if (a.g[gi] < o.give.amount || b.g[gt] < o.get.amount) { note(ev, ci, "The trade with " + R.COLONIES[cj].name + " fell through: not enough goods."); return; }
+      if (a.g[gi] + expectB[ci][gi] - owe[ci][gi] < o.give.amount || b.g[gt] + expectB[cj][gt] - owe[cj][gt] < o.get.amount) { note(ev, ci, "The trade with " + R.COLONIES[cj].name + " fell through: not enough goods."); return; }
       if (gt === IMP && boycottBlocks(s, a, year)) return;
       if (gi === IMP && boycottBlocks(s, b, year)) return;
       dealDone[key] = 1;
-      a.g[gi] -= o.give.amount; b.g[gi] += o.give.amount; b.g[gt] -= o.get.amount; a.g[gt] += o.get.amount;
+      // each side hands over what is in its storehouse and owes the rest out of this year's harvest (paid in the economy step below)
+      var fromA = Math.min(a.g[gi], o.give.amount), fromB = Math.min(b.g[gt], o.get.amount);
+      a.g[gi] -= fromA; owe[ci][gi] += o.give.amount - fromA; b.g[gt] -= fromB; owe[cj][gt] += o.get.amount - fromB;
+      b.g[gi] += o.give.amount; a.g[gt] += o.get.amount;
       // report only: what each side gave and got, so the storehouse can add up (a gives gi and gets gt; b the reverse)
       REP[ci].ordered[gi] += o.give.amount; REP[ci].traded[gi] -= o.give.amount; REP[ci].traded[gt] += o.get.amount;
       REP[cj].traded[gi] += o.give.amount; REP[cj].traded[gt] -= o.get.amount;
@@ -879,8 +910,7 @@ var DolSim = (function () {
       // Navigation Acts: the Crown's cut of enumerated goods (and rum under the Sugar Act) unless smuggled
       var enumUnits = prod[CASH] + prod[TIMB] + prod[FURS] + (br.su ? prod[RUM] : 0);
       var wantSmug = R.SMUGGLE_FRACTION[c.pol[P_TRADE]] * enumUnits;
-      var cust = br.cs[ci] * enumUnits;
-      var stopped = Math.min(wantSmug, cust), passed = wantSmug - stopped;
+      var stopped = wantSmug * Math.min(1, br.cs[ci] * R.SMUGGLE_SEIZE_ODDS), passed = wantSmug - stopped;    // customs catch a share of what you try to slip through, more when they watch you closely
       var rate = duty * (ci === richest ? R.DUTY_RICHEST : 1);
       var legalShare = enumUnits > 0 ? (enumUnits - wantSmug) / enumUnits : 0;
       var dutyUnits = enumUnits * legalShare * rate;
@@ -898,6 +928,11 @@ var DolSim = (function () {
       }
       coinIn += passedValue * R.SMUGGLE_PRICE; rp.smuggled = passedValue * R.SMUGGLE_PRICE;
       t.seized = stopped; t.passed = passed; t.paid = dutyUnits; c.sm = r2(wantSmug);
+      // goods promised in a trade deal that were not in the storehouse come out of this year's harvest now (what cannot be found is forgiven)
+      for (g = 0; g < GN; g++) if (owe[ci][g] > 0) {
+        var pay = Math.min(Math.max(0, prod[g]), owe[ci][g]);
+        prod[g] -= pay; if (owe[ci][g] - pay > 1e-9) rp.traded[g] += owe[ci][g] - pay;
+      }
       if (wantSmug > 0) note(ev, ci, "Smuggling: " + r2(passed) + " units got through, " + r2(stopped) + " units were seized by customs.");
       if (burden > 0) note(ev, ci, "The Stamp Act cost " + r2(burden) + " Coin.");
       // suspended colonies pay Britain extra

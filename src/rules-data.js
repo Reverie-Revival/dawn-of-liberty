@@ -58,7 +58,8 @@ var DolRules = (function () {
   R.SECTOR_MAX_LEVEL = 6;          // the highest any sector can go (schools and militia have four tiers); each sector's own top is in R.TIERS
   R.DIMINISHING = 0.8;             // each extra level adds 80% of the one before (diminishing returns)
   R.COST_SCALE = 1.8;              // one knob that makes every investment dearer or cheaper
-  R.COST_GROWTH = 0.55;
+  R.COST_GROWTH = 0.35;            // each level costs this much more than the one before (was 0.55: later levels were never worth it)
+  R.BUILDING_VALUE = 1.0;          // buildings count at this share of what they cost in the Wealth score (was 0.7, typed inside sim.js, so spending Coin lost points)
   R.SECTORS = [
     { id: "farms",       name: "Farms",                 out: [3.0, 0, 0, 0, 0, 0], coin: 0.0, upkeep: 0.4, cost: 7,  goods: [0, 0, 0, 0, 0, 0], needs: [0, 0, 0, 0, 0, 0] },
     { id: "plantations", name: "Plantations",           out: [0, 3.0, 0, 0, 0, 0], coin: 0.0, upkeep: 0.5, cost: 12, goods: [0, 0, 0, 0, 0, 0], needs: [0, 0, 0, 0, 0, 0] },
@@ -166,10 +167,10 @@ var DolRules = (function () {
   R.STANCE_FAVOR = [3, 0.5, -1];                   // Crown Favor added each year
   R.STANCE_PATRIOT = [-1.2, 0, 1];               // Patriot sentiment added each year
   R.STANCE_CONTENT_MATCH = 4;                      // Contentment +/-: policy matches (or fights) what the people feel
-  R.WEST_APPEAL = 6;
+  R.WEST_APPEAL = 9;                               // newcomers like open land (was 6; with WEST_COIN this makes pushing west a real choice, not a trap)
   R.WEST_SUSPICION = 3;
   R.WEST_DEFENSE = 3;                              // frontier raids: Defense lost each year pushing west
-  R.WEST_COIN = 0.15;                              // Coin per labour unit from frontier land sold
+  R.WEST_COIN = 0.5;                               // Coin per labour unit from frontier land sold
   R.SMUGGLE_FRACTION = [0, 0.25, 0.6];             // share of enumerated goods a colony tries to smuggle
   R.APPEAL_BASE = 50;
 
@@ -190,7 +191,9 @@ var DolRules = (function () {
   R.AID_MAX_PER_YEAR = 2;
   R.DEAL_MAX_UNITS = 10;
   R.DEAL_MAX_PER_YEAR = 2;
-  R.AID_SERVICE = 0.05;             // Service per Coin sent to the common cause
+  R.DEAL_SURPLUS_SHARE = 0.7;      // a deal may promise this share of a colony's expected surplus (the rest is a cushion for bad luck)
+  R.DEAL_ENUM_HOLDBACK = 0.2;      // ...and of enumerated goods a further share is set aside for the Crown's duties and customs
+  R.AID_SERVICE = 0.07;             // Service per Coin sent to the common cause
   R.AID_UNITY = 0.04;              // Unity per Coin sent
   R.SYMPATHY_SERVICE = 0.1;       // Service per Coin of Sympathy Aid (better than common aid)
   R.SYMPATHY_CAP = 20;             // a suspended colony can use at most this much Sympathy Aid a year (no windfalls)
@@ -207,9 +210,9 @@ var DolRules = (function () {
   R.PETITION_SUSPICION = -4;
   R.PETITION_FAVOR = 1;
   R.PETITION_UNITY = 0.3;
-  R.DEAL_GOODWILL = 1;
+  R.DEAL_GOODWILL = 0.5;
   R.DEAL_UNITY = 0.35;
-  R.DEAL_INFLUENCE = 0.4;
+  R.DEAL_INFLUENCE = 0.2;
   R.MISSION_COIN = 5;
   R.MISSION_STEPS = 4;             // steps to finish a Mission
   R.MISSION_POINTS = 8;            // Legacy for a finished Mission
@@ -273,7 +276,8 @@ var DolRules = (function () {
   R.CUSTOMS_TOWNSHEND = 0.10;
   R.CUSTOMS_SMUGGLED = 0.2;       // follow the money: plus a share of last year's smuggling
   R.CUSTOMS_MAX = 0.6;
-  R.SMUGGLE_PRICE = 1.05;          // smuggled goods sell for slightly more than the posted price
+  R.SMUGGLE_PRICE = 1.35;          // smuggled goods sell for much more than the posted price (no duty, foreign buyers): the reward for the gamble
+  R.SMUGGLE_SEIZE_ODDS = 1.5;      // share of smuggled goods customs seize = their watchfulness (CUSTOMS_*) x this, so it pays when Suspicion is low and loses when it is high
   R.STAMP_RATE = 0.8;              // Stamp Act: Coin per labour unit each year it is in force
   R.TEA_COMPLY_COIN = 0.25;        // Tea Act: cheap legal tea pays those who comply
   R.TEA_COMPLY_FAVOR = 3;
@@ -295,12 +299,12 @@ var DolRules = (function () {
   R.TROOPS_STEP = 0.6;
   R.BOYCOTT_YEARS = [1765, 1767, 1768, 1769, 1774, 1775];  // years a Non-Importation boycott is called
   R.BOYCOTT_NEEDED = 7;            // colonies that must join for it to work (draft 7 of 13)
-  R.BOYCOTT_TRADE_LOSS = 0.5;      // joiners lose this share of trade income
-  R.BOYCOTT_INCOME_LOSS = 0.15;   // joiners also lose this share of all their income
+  R.BOYCOTT_TRADE_LOSS = 0.6;      // joiners lose this share of trade income (a colony with trading houses and shipyards feels this most)
+  R.BOYCOTT_INCOME_LOSS = 0.2;    // joiners also lose this share of all their income
   R.BOYCOTT_GOODWILL = 1;
-  R.BOYCOTT_SERVICE = 0.9;         // Service for each year joined
-  R.BOYCOTT_REPEAL_SERVICE = 2;
-  R.BOYCOTT_REPEAL_INFLUENCE = 1.5;
+  R.BOYCOTT_SERVICE = 0.45;        // Service for each year joined
+  R.BOYCOTT_REPEAL_SERVICE = 1.5;
+  R.BOYCOTT_REPEAL_INFLUENCE = 1.0;
   R.FREE_RIDER_GOODWILL = -2;
   R.FREE_RIDER_UNITY = 1.2;        // Unity lost per free-rider when the boycott worked
   R.STAMP_LAST_YEAR_IF_FAILED = 1768;
@@ -377,55 +381,55 @@ var DolRules = (function () {
   // missions: two draft secret Missions (the seed picks one). check = what must be true at the end:
   //   ["sector", id, level] | ["leaders", n] | ["service", points] | ["popGrowth", ratio] | ["defense", n] | ["boycott", years]
   R.COLONIES = [
-    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 0.903, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
+    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 0.929, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
       sectors: [1, 0, 1, 2, 1, 0, 0, 0, 1], pat: 32, con: 58, sus: 8, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Supply the masts and spars of the fleet", check: ["sector", "lumber", 3] },
                  { text: "Found a school the whole colony can use", check: ["sector", "schools", 2] }] },
-    { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.12, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
+    { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.293, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
       sectors: [1, 0, 2, 1, 2, 2, 2, 1, 1], pat: 42, con: 54, sus: 14, faith: "Congregational", faithTight: 2, personality: "Radical",
       missions: [{ text: "Be the voice of the town meetings: gather three leaders", check: ["leaders", 3] },
                  { text: "Lead the Congress with the most Service", check: ["service", 30] }] },
-    { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 1.27, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
+    { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 1.136, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
       sectors: [1, 0, 2, 0, 2, 2, 2, 0, 0], pat: 42, con: 56, sus: 14, faith: "Baptist and many faiths", faithTight: 0, personality: "Radical",
       missions: [{ text: "Make Newport the busiest port", check: ["sector", "trading", 3] },
                  { text: "Distill the best rum on the coast", check: ["sector", "mills", 3] }] },
-    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 0.892, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
+    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 0.86, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
       sectors: [3, 0, 1, 1, 1, 1, 1, 1, 1], pat: 34, con: 60, sus: 6, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Fill the valley with farms", check: ["sector", "farms", 4] },
                  { text: "Raise the colony's people by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 1.03, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
+    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 0.976, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
       sectors: [2, 0, 0, 1, 1, 0, 3, 1, 0], pat: 24, con: 56, sus: 6, faith: "Dutch Reformed and Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make New York the hub of the colonies", check: ["sector", "trading", 4] },
                  { text: "Grow the colony by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 0.8, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
+    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 0.902, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
       sectors: [3, 0, 0, 1, 0, 0, 1, 1, 1], pat: 26, con: 60, sus: 4, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Bridge the two big cities: grow trade and farms", check: ["sector", "trading", 3] },
                  { text: "Keep the militia ready", check: ["defense", 55] }] },
-    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 0.892, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
+    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 0.864, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
       sectors: [3, 0, 0, 1, 1, 0, 2, 2, 0], pat: 20, con: 62, sus: 4, faith: "Quaker and many faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Print the news for all colonies", check: ["sector", "schools", 3] },
                  { text: "Welcome the most newcomers", check: ["popGrowth", 1.35] }] },
-    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.73, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
+    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.84, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
       sectors: [2, 0, 0, 0, 0, 1, 1, 0, 1], pat: 22, con: 60, sus: 3, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Be the steady friend of every colony", check: ["service", 28] },
                  { text: "Build a school and a press", check: ["sector", "schools", 2] }] },
-    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.15, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
+    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.1, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
       sectors: [1, 2, 0, 1, 1, 0, 1, 0, 1], pat: 28, con: 58, sus: 6, faith: "Anglican and Catholic", faithTight: 1, personality: "Moderate",
       missions: [{ text: "Keep the tobacco fields growing", check: ["sector", "plantations", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.084, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
+    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.027, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
       sectors: [1, 3, 0, 1, 1, 0, 1, 1, 1], pat: 40, con: 56, sus: 14, faith: "Anglican", faithTight: 2, personality: "Radical",
       missions: [{ text: "Invite three leaders to your Council", check: ["leaders", 3] },
                  { text: "Give the most Service to the common cause", check: ["service", 28] }] },
-    { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 1.14, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
+    { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 1.102, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
       sectors: [2, 1, 0, 2, 0, 0, 0, 0, 1], pat: 32, con: 56, sus: 8, faith: "Mixed faiths", faithTight: 0, personality: "Moderate",
       missions: [{ text: "Ship pitch, tar and turpentine", check: ["sector", "lumber", 4] },
                  { text: "Settle the backcountry", check: ["popGrowth", 1.35] }] },
-    { id: "southcarolina", name: "South Carolina", pop: 95, coin: 29, goodwill: 3, yardstick: 1.37, crownWatch: 0, land: [2, 4, 3, 1, 0, 0],
+    { id: "southcarolina", name: "South Carolina", pop: 95, coin: 29, goodwill: 3, yardstick: 1.309, crownWatch: 0, land: [2, 4, 3, 1, 0, 0],
       sectors: [1, 2, 0, 1, 0, 0, 1, 1, 0], pat: 30, con: 58, sus: 6, faith: "Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make Charles Town a rich port", check: ["sector", "trading", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.794, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
+    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.778, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
       sectors: [1, 1, 0, 1, 0, 0, 0, 0, 1], pat: 12, con: 56, sus: 2, faith: "Anglican", faithTight: 1, personality: "Loyal-leaning",
       missions: [{ text: "Grow the youngest colony", check: ["popGrowth", 1.6] },
                  { text: "Build up the militia on the frontier", check: ["defense", 50] }] }
