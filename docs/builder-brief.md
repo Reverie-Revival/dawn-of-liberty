@@ -21,5 +21,5 @@ Rules:
 - Real historical figures are allowed as our own cartoon portraits only; every historical fact needs a source check (mark `[verify]`).
 - Old saves must keep working (see `DolSim.upgrade`).
 - Only edit the files your chunk owns (named in the plan). If you must touch another, keep it minimal and say so.
-- Commit locally with a clear message ending with the line `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Do NOT push.
+- Commit locally with a clear message ending with the line `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`. Do NOT push.
 - Finish with a short report: what changed, what you tested (and what you could not), anything left, and files touched.
