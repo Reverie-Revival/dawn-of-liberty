@@ -304,6 +304,50 @@ var DolCards = (function () {
     return card;
   }
 
+  // The advisor's line at the foot of a letter (he says it there, so no bubble has to speak over the letter).
+  function advisorHere(year) {
+    const D = plays(), P = peopleMod();
+    return D && P && has(P, "advisor") ? safe(function () { return P.advisor(D.player(), year); }, null) : null;
+  }
+  function randolphSays(year) {
+    const a = advisorHere(year), lines = typeof DolAdvisorScript !== "undefined" ? DolAdvisorScript.letterLines : null;
+    if (!a || !lines || !lines[year] || (typeof DolAdvisor !== "undefined" && !DolAdvisor.isOn())) return null;
+    return "Mr. " + a.name.split(" ").pop() + " says: " + lines[year];
+  }
+
+  // The opening note: short, from a friend, no manual and nothing about how the story may end.
+  function buildNote() {
+    const D = plays(); if (!D) return null;
+    const id = safe(function () { return D.player(); }, null), year = safe(function () { return D.year(); }, 1763);
+    const col = typeof T13 !== "undefined" ? T13.colonyById[id] : null;
+    if (!col) return null;
+    const town = T13.townById[col.capital].name, a = advisorHere(year);
+    const card = { picture: scrollPicture("news", String(year)), name: town + ", spring of " + year, role: "A note for you", story: [], dyk: "", actions: [], extras: [], checked: true };
+    ["Young leader,",
+      col.name + " is yours to lead. Twelve other colonies want to be the one history remembers best. So do we.",
+      "Grow our towns. Fill the Treasury. Win friends among the colonies. And keep an eye on London: the King's ministers are restless.",
+      "When 1776 comes, all thirteen colonies will be ranked. Let " + col.name + " stand first."
+    ].forEach(function (t) { card.extras.push(el("p", "dc-note-words", t)); });
+    card.extras.push(el("p", "dc-note-sign", a ? "Your friend, " + a.name : "The Assembly of " + col.name));
+    card.extras.push(el("p", "dc-note-ps", "P.S. There is a secret mission, for your eyes only. Press your rank badge to find it."));
+    card.extras.push(button("Begin", "dc-btn dc-begin", close));
+    return card;
+  }
+
+  // Word of trouble: what has begun, what it does now, what happens if it is left alone, and which desk can answer it.
+  function buildTrouble() {
+    const list = typeof DolActions !== "undefined" && DolActions.events ? safe(function () { return DolActions.events(); }, []) : [];
+    const card = { picture: scrollPicture("law"), name: "Trouble in the colony", role: "A worried letter", story: [], dyk: "", actions: [], extras: [], checked: true };
+    if (!list.length) card.story.push("The trouble has passed.");
+    list.forEach(function (t) {
+      const box = el("div", "dc-trouble"); box.appendChild(el("b", null, t.name + " (stage " + t.stage + " of " + t.of + ")"));
+      box.appendChild(el("p", null, t.now)); box.appendChild(el("p", null, t.ifIgnored));
+      if (t.desk && typeof DolPanels !== "undefined") box.appendChild(button("See what you can do", "dc-btn", function () { close(); DolPanels.showDecisions(t.desk); }));
+      card.extras.push(box);
+    });
+    return card;
+  }
+
   function buildNews(year) {
     const D = plays(), y = Number(year);
     const card = { picture: scrollPicture("news", String(y)), name: "The news of " + y, role: "Letters and newspapers", story: [], dyk: "", actions: [], extras: [], checked: false };
@@ -311,6 +355,8 @@ var DolCards = (function () {
     const b = has(D, "britain") && (now === y || now == null) ? safe(function () { return D.britain(); }, null) : null;
     if (b) { card.name = b.headline; card.story.push("Each year begins with news from Britain. Here is what it means for you."); b.lines.forEach(function (l) { card.story.push(l); }); }
     else card.story.push(NEWS_FALLBACK);
+    const says = randolphSays(y);
+    if (says) card.extras.push(el("p", "dc-says", says));
     card.dyk = "News crossed the ocean by ship, so a law passed in London could take two months or more to reach the colonies.";
     return card;
   }
@@ -872,7 +918,7 @@ var DolCards = (function () {
   function render(spec, message) {
     actCache = {}; proconMarked = false;   // the catalogue is asked once per card drawn
     const card = spec.kind === "person" ? buildPerson(spec.id) : spec.kind === "town" ? buildTown(spec.id) : spec.kind === "building" ? buildBuilding(spec.id, spec.town)
-      : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "law" ? buildLaw(spec.id) : spec.kind === "objectives" ? buildObjectives()
+      : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "note" ? buildNote() : spec.kind === "trouble" ? buildTrouble() : spec.kind === "law" ? buildLaw(spec.id) : spec.kind === "objectives" ? buildObjectives()
       : spec.kind === "treasury" ? buildTreasury() : spec.kind === "storehouse" ? buildStorehouse() : null;
     if (!card) return false;
     const L = ensureLayer(); L.textContent = ""; L.dataset.kind = spec.kind;

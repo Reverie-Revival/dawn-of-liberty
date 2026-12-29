@@ -14,6 +14,7 @@
 # 11. Tests the Growth line, town milestones, the western chain and the furs trade (tools/tests/growth.js).
 # 12. Tests order slots (tools/tests/slots.js).
 # 13. Tests the player mat: six plan tracks, this year's goals and stars, set-your-focus (tools/tests/mat.js).
+# 14. Tests the mailbox: letters one at a time, the advisor waits his turn (tools/tests/letters.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -94,6 +95,11 @@ echo "13. Player mat: six plan tracks fill, yearly goals can be met and are judg
 result=$("$JSC" tools/tests/mat.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "mat test failed"
+
+echo "14. Mailbox: letters read one at a time, the advisor waits his turn (tools/tests/letters.js)"
+result=$("$JSC" tools/tests/letters.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "letters test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

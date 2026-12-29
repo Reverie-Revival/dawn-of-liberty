@@ -147,12 +147,33 @@ var DolAdvisor = (function () {
     showTimer = setTimeout(showCurrent, delay === undefined ? 0 : delay);
   }
 
+  // ---- Waiting his turn: the advisor never speaks over a letter, a card, "What happened" or the player mat. ------------
+  // A step may show beside one of those only when it is about it (its target is inside), or his own "Show me" opened it.
+  function otherUp(s) {
+    if (typeof DolLetters === "undefined") return false;
+    var t = (s && s.target) || {}, mine = !!(s && s._shown);
+    var card = typeof DolCards !== "undefined" && DolCards.isOpen() ? document.querySelector(".dolcard") : null;
+    var kind = card ? card.dataset.kind : null, inCard = false;
+    if (card && s) {
+      var node = t.tut ? document.querySelector('[data-tut="' + t.tut + '"]') : t.sel ? document.querySelector(t.sel) : null;
+      inCard = mine || (!!t.card && (kind === "town" || kind === "building")) || (!!node && (node === card || card.contains(node)));
+    }
+    var modal = document.getElementById("modal"), bodyEl = document.body;
+    return !DolLetters.mayAdvise({
+      opening: !!(bodyEl.dataset && bodyEl.dataset.phase === "opening"), unread: DolLetters.unread(),
+      sweeping: !!(hasPage() && T13.page.state && T13.page.state.sweeping),
+      card: kind, cardStep: inCard,
+      modal: !!(modal && !modal.hidden), modalStep: t.tut === "changed-card",
+      mat: typeof DolMat !== "undefined" && DolMat.isOpen(), matStep: mine || t.tut === "mat"
+    });
+  }
+
   function showCurrent() {
     if (!started || !on || !inited) { hideBubble(); return; }
     if (advising) return;                            // the advice chain owns the bubble until it ends
     advisorPerson = findAdvisor();
     if (!advisorPerson) { hideBubble(); return; }   // only colonies with an advisor get one
-    if (pendingAdvice) { pendingAdvice = false; if (startAdvice(false)) return; }
+    if (pendingAdvice && !otherUp(null)) { pendingAdvice = false; if (startAdvice(false)) return; }
     if (finished) { hideBubble(); updateButton(); return; }
     settle();
     if (finished) { hideBubble(); save(); updateButton(); return; }
@@ -161,6 +182,7 @@ var DolAdvisor = (function () {
     // The step waits for a card to close, but the player already closed it this year (before pressing Next on the
     // step before), so that event will never come again. Skip the step instead of waiting forever.
     if (seenFor(s)) { consume(s.wait); idx++; save(); showCurrent(); return; }
+    if (otherUp(s)) { hideBubble(); return; }        // something else is speaking: the next event brings him back
     if (typeof s.skipIf === "function") {
       var skip = false;
       try { skip = !!s.skipIf(); } catch (e) { skip = false; }
@@ -212,7 +234,7 @@ var DolAdvisor = (function () {
 
   function updateButton() {
     if (started && !advisorPerson) advisorPerson = findAdvisor();
-    if (!started || !advisorPerson) { els.btn.hidden = true; return; }
+    if (!started || !advisorPerson || otherUp(null)) { els.btn.hidden = true; return; }
     // Visible whenever the bubble is not (off, or waiting for a later year).
     els.btn.hidden = !els.bubble.hidden;
     if (!els.btn.hidden) fillPortrait(els.btn, advisorPerson, 52);
@@ -355,7 +377,7 @@ var DolAdvisor = (function () {
     if (!s || s !== current) return;
     if (s.oneOff) { hideBubble(); return; }        // a "tip" opened from the round button: no progress changes
     if (s.wait && s.wait !== "next") consume(s.wait);
-    tidy(s);
+    tidy(s); s._shown = false;
     idx = steps.indexOf(s) + 1;
     if (idx >= steps.length) finished = true;
     save();
@@ -382,7 +404,7 @@ var DolAdvisor = (function () {
   function gotoStep(from, id) {
     var i = indexOf(id);
     if (i < 0) { complete(from); return; }
-    tidy(from);
+    tidy(from); from._shown = false;
     idx = i; finished = false; save();
     hideBubble();
     maybeShow(AFTER_ACTION_MS);
@@ -421,7 +443,14 @@ var DolAdvisor = (function () {
       if (!current) maybeShow(500);
       else if (current.tip) { complete(current); return; }   // the year's one-line tip makes way for the advice
     }
-    if (!started || !on || !current || current.oneOff) { return; }
+    // Something else has started speaking: fall quiet. A one-off tip or advice is dropped (the round button brings it back).
+    if (current && !(current.wait === name && matches(current, data)) && otherUp(current)) {
+      if (current.oneOff) advising = false;
+      hideBubble();
+      return;
+    }
+    if (!current) { if (started && on && !advising) maybeShow(AFTER_ACTION_MS); else if (inited) updateButton(); return; }
+    if (!on || current.oneOff) { return; }
     if (current.wait === name && matches(current, data)) {
       complete(current);   // complete() pauses a moment so the player sees the result before the next words
     } else {
@@ -433,6 +462,7 @@ var DolAdvisor = (function () {
   function runShowMe(s) {
     if (!s || !s.showMe) return;
     var m = s.showMe, f;
+    s._shown = true;          // what opens now is his own doing, so the bubble may stay beside it
     if (m.openCard && typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: m.openCard, id: m.openCard });
     if (m.openMat && typeof DolMat !== "undefined") DolMat.open();
     if (m.goTown && (f = page("goTown"))) f(m.goTown);
@@ -687,6 +717,7 @@ var DolAdvisor = (function () {
   // Jump to a step by id (testing). Moves the year forward if needed so the step is allowed to show.
   function jump(id) {
     var i = indexOf(id);
+    if (i < 0 && DolAdvisorScript.aliases) i = indexOf(DolAdvisorScript.aliases[id]);
     if (i < 0) return false;
     if (!started) { pendingJump = id; return true; }
     idx = i; finished = false; on = true; seen = {}; advising = false;

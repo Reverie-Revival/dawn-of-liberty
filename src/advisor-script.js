@@ -26,8 +26,6 @@ var DolAdvisorScript = (function () {
     var n = document.querySelector(sel);
     return !!n && !n.hidden && n.offsetWidth > 0 && n.offsetHeight > 0;
   }
-  function noGoalCard() { return typeof document !== "undefined" && !onScreen('.dolcard[data-kind="objectives"]'); }
-  function noNewsCard() { return typeof document !== "undefined" && !onScreen('[data-tut="news-card"]'); }
   // Steps that point at something only on screen after the player does a thing: if it is not there, skip the step.
   function noTreasuryCard() { return typeof document !== "undefined" && !onScreen('[data-tut="treasury"]'); }
   function noProconToggle() { return typeof document !== "undefined" && !onScreen('[data-tut="procon"]'); }
@@ -38,22 +36,13 @@ var DolAdvisorScript = (function () {
   function noComingSoon() { return typeof document !== "undefined" && !onScreen('[data-tut="coming-soon"]'); }
   function noChangedCard() { return typeof document !== "undefined" && !onScreen('[data-tut="changed-card"]'); }
 
-  // The opening, in order: the goal, the news, an offer of a tour, the tour (one short step per part of the desk), then the
+  // The opening note and each year's news are letters (letters.js); these steps wait until they are read. In order: an offer of a tour, the tour (one short step per part of the desk), then the
   // first year played by hand. Tour steps carry tour:true: the engine ignores what the player does while one is showing
   // (Show me opens things itself), closes whatever Show me opened before the next step, and lets a replay start any year.
   // `or` on a target is the fallback to ring while the thing Show me opens is not on screen yet.
   var steps = [
-    { id: "welcome", year: 1763, target: null, wait: "next",
-      say: function (a) { return "Welcome, young leader! I am " + a.name + ". Your goal: make Virginia the colony history remembers best. In 1776 all thirteen colonies are ranked 1 to 13, and the colonies also decide together whether to declare independence."; } },
-
-    { id: "goal", year: 1763, target: { tut: "card" }, wait: "goal:close", skipIf: noGoalCard,
-      say: "This card is what you are playing for: your colony, your rank, and how to play. Read it, then close it. You can open it again any time from the rank badge." },
-
-    { id: "news", year: 1763, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
-      say: "Each year begins with the news. It tells you what Britain wants this year. Read it, then close the card." },
-
     { id: "tour-offer", year: 1763, target: null, wait: "next",
-      say: "Shall I show you around your desk? It takes about two minutes, and I will point at everything.",
+      say: "Good day to you! Shall I show you around your desk? It takes about two minutes, and I will point at everything.",
       choices: [{ label: "Show me around", go: "next" }, { label: "Skip the tour", go: "first-year" }] },
 
     // ---------------------------------------------------------------- the tour
@@ -143,9 +132,6 @@ var DolAdvisorScript = (function () {
       say: "Here is what happened! Look at your rank: did it go up or down? Close the card to start 1764. From now on I will give you my advice each year." },
 
     // ---------------------------------------------------------------- 1764: the Sugar Act, the Mission, Letters
-    { id: "y64-news", year: 1764, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
-      say: "1764, and Parliament wants money. This is the Sugar Act, a tax on goods our merchants bring in. Read the card, then close it." },
-
     { id: "y64-mission", year: 1764, target: { tut: "tray-slot" }, wait: "next",
       say: "You have a secret Mission: one step a year, and each step uses one of your order slots. Think of it as your one great project." },
 
@@ -160,9 +146,6 @@ var DolAdvisorScript = (function () {
       say: "Here is how the year went. Read it, then close the card." },
 
     // ---------------------------------------------------------------- 1765: the Stamp Act, the big dilemma
-    { id: "y65-news", year: 1765, target: { tut: "news-card" }, wait: "news:close", skipIf: noNewsCard,
-      say: "1765. The Stamp Act. This is a big one, so read the card slowly." },
-
     { id: "y65-boycott", year: 1765, target: { tut: "desk-assembly" }, wait: "policy:set", canSkip: true,
       showMe: { openScreen: "assembly" },
       say: "Now the real puzzle. The Assembly can choose to boycott British goods. A boycott only works if everybody does it, and it costs the colonies that join. So every colony is tempted to stay out and let the others pay. What will you do? Open the Assembly desk and choose." },
@@ -177,6 +160,13 @@ var DolAdvisorScript = (function () {
     { id: "y65-changed", year: 1765, target: { tut: "changed-card" }, wait: "changed:close", skipIf: noChangedCard,
       say: "Let us see how your choices played out. Close the card when you are done." }
   ];
+
+  // What the advisor says at the foot of a year's news letter (instead of a bubble over it).
+  var letterLines = {
+    1763: "Each year begins with the news. It tells you what Britain wants this year.",
+    1764: "Parliament wants money. This is the Sugar Act, a tax on goods our merchants bring in.",
+    1765: "The Stamp Act. This is a big one, so read it slowly."
+  };
 
   // ------------------------------------------------------------------ 1766 to 1775: one short tip a year
   // Each is a nudge for the year's big event or a plain strategy hint. Dates marked "verify" are from memory and wait for the
@@ -202,7 +192,7 @@ var DolAdvisorScript = (function () {
   var generalTip = "Ask me any time. Press Show me when I point at something, and I will do it for you. Press Turn me off if you would rather play alone.";
 
   // Steps that were removed or renamed in earlier versions: a saved game pointing at one resumes at its replacement.
-  var aliases = { storehouse: "resources", "tour-ledger": "desk-trade", coin: "resources", "treasury-open": "treasury", colony: "tour-badges", "council-help": "council" };
+  var aliases = { welcome: "tour-offer", goal: "tour-offer", news: "tour-offer", "y64-news": "y64-mission", "y65-news": "y65-boycott", storehouse: "resources", "tour-ledger": "desk-trade", coin: "resources", "treasury-open": "treasury", colony: "tour-badges", "council-help": "council" };
 
-  return { steps: steps, tips: tips, generalTip: generalTip, aliases: aliases };
+  return { steps: steps, tips: tips, generalTip: generalTip, letterLines: letterLines, aliases: aliases };
 })();

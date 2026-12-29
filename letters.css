@@ -1,0 +1,41 @@
+/* DAWN OF LIBERTY: the mailbox on the right (src/letters.js). Parchment envelopes with wax seals, navy and gold labels. */
+.mailbox { position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.mailbox[hidden] { display: none; }
+.envelope { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 76px; min-height: 58px; padding: 0; background: none; border: 0; box-shadow: none; cursor: pointer; touch-action: manipulation; }
+.envpaper { position: relative; display: block; width: 62px; height: 42px; background: linear-gradient(#f6ebc9, #dcc894); border: 2px solid #8a6a2e; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,0.55); overflow: hidden; }
+.envpaper::before { content: ""; position: absolute; left: 10px; top: -22px; width: 38px; height: 38px; border-right: 2px solid #8a6a2e; border-bottom: 2px solid #8a6a2e; transform: rotate(45deg); }
+.envseal { position: absolute; left: 50%; top: 13px; width: 15px; height: 15px; margin-left: -8px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #e0604a, #8e1f14); box-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+.envelope.trouble .envseal { background: radial-gradient(circle at 35% 30%, #f2b23c, #9c5a08); }
+.envelope.read .envpaper { filter: saturate(0.6) brightness(0.9); }
+.envelope.read .envseal { opacity: 0.25; }
+.envelope.unread .envpaper { animation: envwiggle 3s ease-in-out infinite; }
+.envname { padding: 1px 7px; font-size: 11.5px; line-height: 1.35; white-space: nowrap; color: #f3e6c4; background: rgba(23,32,43,0.94); border: 1px solid #c9a24b; border-radius: 9px; }
+.envelope:hover .envpaper { box-shadow: 0 0 14px rgba(255,214,110,0.9); }
+.envelope:focus-visible { outline: 2px solid #fff3c4; outline-offset: 2px; }
+@keyframes envwiggle { 0%, 82%, 100% { transform: none; } 86% { transform: translateY(-4px) rotate(-6deg); } 90% { transform: translateY(-4px) rotate(6deg); } 94% { transform: rotate(-3deg); } }
+
+.envghost { position: fixed; z-index: 8; pointer-events: none; background: linear-gradient(#f3e6c4, #e3d3a2); border: 2px solid #8a6a2e; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  transition: left 0.32s ease-in-out, top 0.32s ease-in-out, width 0.32s ease-in-out, height 0.32s ease-in-out, opacity 0.12s ease-in 0.22s; }
+.envghost.gone { opacity: 0; }
+
+/* The first moment of a new game: the colony alone, then the note. */
+body[data-phase="opening"] #council, body[data-phase="opening"] #standbadge, body[data-phase="opening"] .badgelayer, body[data-phase="opening"] .matbtn, body[data-phase="opening"] .adv-btn { opacity: 0; pointer-events: none; }
+/* While the year plays out, nothing talks over the towns. */
+body.sweeping .adv-bubble, body.sweeping .adv-dim, body.sweeping .adv-btn, body.sweeping .mailbox { display: none; }
+body[data-state="title"] .mailbox, body.matopen .mailbox { display: none; }
+
+.dolcard .dc-note-words { font-size: 16.5px; line-height: 1.5; }
+.dolcard .dc-note-sign { margin: 10px 0 2px; font-style: italic; }
+.dolcard .dc-note-ps { font-size: 13.5px; font-style: italic; color: #6a5124; }
+.dolcard .dc-begin { margin-top: 10px; text-align: center; font-weight: 700; font-size: 17px; }
+.dolcard .dc-says { margin: 10px 0; padding: 8px 10px; border-left: 4px solid #c9a24b; background: rgba(201,162,75,0.14); font-style: italic; }
+.dolcard .dc-trouble { padding: 8px 0; border-bottom: 1px dotted #b89a52; }
+.dolcard .dc-trouble p { margin: 3px 0; }
+
+@media (max-width: 899px) { .mailbox { right: 6px; } .envelope { min-width: 66px; } .envpaper { width: 54px; height: 37px; } }
+@media (prefers-reduced-motion: reduce) { .envelope.unread .envpaper { animation: none; } }
+
+/* The note is short and its Begin button must be on screen without scrolling: no picture, tighter lines. */
+.dolcard[data-kind="note"] .dc-picwrap { display: none; }
+.dolcard[data-kind="note"] .dc-body { padding-top: 26px; }
+.dolcard[data-kind="note"] .dc-note-words { margin: 8px 0; font-size: 15.5px; line-height: 1.42; }

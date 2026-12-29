@@ -22,6 +22,7 @@
   const TAP_MOVE_PX = 6;                // a press that moves less than this is a click, not a drag
   const BAND_GAP_PX = 10;               // breathing room between the colony's free band and the bars, tray and pop-ups around it
   const BAND_BADGE_PX = 26;            // a town badge reaches about this far from its town; all of it must stay inside the band
+  const OPENING_MS = 1100;              // a new game shows the colony alone for this long (the fly-in) before the note unfolds
   const BAND_SHEET_SHARE = 0.7;        // a pop-up wider than this share of the screen is a bottom sheet (iPad, phones), not a side panel
   const SWEEP_TOTAL_MS = 4000;          // the end-of-year sweep over your towns takes about this long (skippable)
   const SWEEP_MAX_TOWNS = 6;            // it visits the towns that changed most, no more than this many
@@ -54,8 +55,7 @@
     pops: {},              // town id -> people living there now (starts from data.js; DolPlay.allTownPeople() replaces it each year)
     level: 1,
     sweeping: false,       // true while the end-of-year sweep runs
-    goalFirst: false,      // true from a new game until its goal card closes (the news waits behind it)
-    newsOpen: false,       // true while the news card for a year is showing
+    newsOpen: false,       // true while this year has letters not yet read
   };
   T13.TOWNS.forEach(function (t) { state.pops[t.id] = t.pop; });
   // Fog of the map (drawing only for now): how much of each colony the player may see. Everything is "seen" unless the test
@@ -370,45 +370,41 @@
       onTown: function (id) { openTown(id); },
     });
   }
-  // Tell the advisor and everyone else the game began (the advisor was started in boot, so it hears this), then show the news.
+  // Tell the advisor and everyone else the game began (the advisor was started in boot, so it hears this), then bring the post.
   function announceStart(opts, withNews) {
+    DolLetters.clear(); openingDone();
+    state.newsOpen = false;
+    // A brand-new game: the colony alone, then the note unfolds from its envelope; the news arrives when the note is closed.
+    const opening = withNews && !opts.load && (!opts.instant || opts.opening);
+    if (opening) document.body.dataset.phase = "opening";
     bus("game:start", { colony: state.player, loaded: !!opts.load });
-    // A brand-new game opens with the Objectives card (the goal card if that kind is not known yet); the 1763 news follows when it closes (see the goal:close listener in boot).
-    if (withNews && !opts.load && !opts.instant && have("DolCards")) { state.goalFirst = true; bus("year:start", { year: DolPlay.year() }); if (!(DolCards.open({ kind: "objectives", id: "objectives" }) || DolCards.open({ kind: "goal", id: "goal" }))) { state.goalFirst = false; showNews(DolPlay.year()); } return; }
-    if (withNews) showNews(DolPlay.year()); else bus("year:start", { year: DolPlay.year() });
+    if (opening) {
+      bus("year:start", { year: DolPlay.year() });
+      const colonyNow = state.player;
+      setTimeout(function () {
+        if (state.player !== colonyNow || document.body.dataset.phase !== "opening" || DolPlay.year() !== 1763) return;
+        DolLetters.deliver([{ id: "note", kind: "note" }]);
+        DolLetters.open("note");
+      }, opts.instant ? 0 : OPENING_MS);
+      return;
+    }
+    if (withNews) { showNews(DolPlay.year()); if (opts.instant && !opts.post) DolLetters.open("news:" + DolPlay.year()); }
+    else bus("year:start", { year: DolPlay.year() });
   }
+  function openingDone() { delete document.body.dataset.phase; }
 
-  // ---- The news of the year ------------------------------------------------------------------------------------------
-  // The news after the opening Objectives card. It waits one tick (setTimeout 0) so the card that CLOSED the objectives (a town card the
-  // player tapped) has finished opening first; opening the news inside that moment tangled the two cards and the news never closed properly.
-  function afterGoal() { setTimeout(function () { showNews(DolPlay.year()); }, 0); }
-  // Each year opens with a news card. DolCards draws it (the same card design as everything else); if it is missing, a plain card of our own appears.
-  let ownNews = null;
-  function showNews(year) {
+  // ---- The year's post ----------------------------------------------------------------------------------------------
+  // Each year's news (and any trouble) arrives as envelopes on the right (letters.js). The player opens them one at a time.
+  // news:open means "there is post"; news:close means "it has all been read", which is when the advisor may speak.
+  function postLetters(year) {
+    const list = [{ id: "news:" + year, kind: "news", spec: { kind: "news", id: year } }];
+    if (have("DolActions") && DolActions.events && DolActions.events().length) list.push({ id: "trouble:" + year, kind: "trouble" });
     state.newsOpen = true;
+    DolLetters.deliver(list);
     bus("news:open", { year: year });
-    if (have("DolCards") && DolCards.open({ kind: "news", id: year })) { markNewsCard(); }
-    else showOwnNews(year);
-    bus("year:start", { year: year });
   }
-  // The advisor points at the news card by data-tut, but the card layer is shared by every kind of card, so the label is
-  // put on when a news card opens and taken off for any other.
-  function markNewsCard() {
-    const layer = document.querySelector(".dolcard");
-    if (layer) { if (layer.dataset.kind === "news") layer.setAttribute("data-tut", "news-card"); else layer.setAttribute("data-tut", "card"); }
-  }
-  function showOwnNews(year) {
-    closeOwnNews();
-    const br = DolPlay.britain();
-    const card = el("section", "ownnews"); card.setAttribute("data-tut", "news-card"); card.setAttribute("role", "dialog");
-    card.appendChild(el("small", null, "The news of " + year));
-    card.appendChild(el("h2", null, br.headline));
-    (br.lines || []).forEach(function (l) { card.appendChild(el("p", null, l)); });
-    card.appendChild(btn("Begin the year", function () { closeOwnNews(); closeNews(year); }));
-    document.body.appendChild(card); ownNews = card;
-  }
-  function closeOwnNews() { if (ownNews) { ownNews.remove(); ownNews = null; } }
-  function closeNews(year) { if (!state.newsOpen) return; state.newsOpen = false; bus("news:close", { year: year == null ? DolPlay.year() : year }); }
+  function showNews(year) { postLetters(year); bus("year:start", { year: year }); }
+  function closeNews() { if (!state.newsOpen) return; state.newsOpen = false; bus("news:close", { year: DolPlay.year() }); }
 
   // ---- End the year: the sweep over your towns ----------------------------------------------------------------------------------
   let sweepRun = null;   // { timers: [], done: fn }
@@ -420,6 +416,7 @@
     const popsBefore = Object.assign({}, state.pops), builtBefore = Object.assign({}, map.view.built || {});
     const r = DolPlay.done();
     if (!r || r.ok === false) { DolPanels.showDecisions("trade"); return; }
+    openingDone(); DolLetters.clear(); state.newsOpen = false;   // unread letters are old news once the year is over
     if (have("DolCards") && DolCards.isOpen()) DolCards.close();
     DolPanels.hide();
     // keep the old numbers on the map until the sweep reaches each town
@@ -429,7 +426,7 @@
     startSweep(r, builtNow);
   }
   function startSweep(r, builtNow) {
-    state.sweeping = true;
+    state.sweeping = true; document.body.classList.add("sweeping");
     DolPanels.setTrayHidden(true);
     if (have("DolMarkers")) DolMarkers.setHidden(true);
     const skip = btn("Skip", skipSweep); skip.id = "sweepSkip"; skip.title = "Skip the animation (or press Space)";
@@ -473,7 +470,7 @@
     if (!sweepRun) return;
     const run = sweepRun; sweepRun = null; run.timers.forEach(clearTimeout);
     if (run.skip) run.skip.remove();
-    state.sweeping = false;
+    state.sweeping = false; document.body.classList.remove("sweeping");
     DolPanels.setTrayHidden(false);
     if (have("DolMarkers")) DolMarkers.setHidden(false);
     map.stopMotion();
@@ -662,6 +659,8 @@
       else if (x + w / 2 < W / 2) band.l = Math.max(band.l, x + w + g);
       else band.r = Math.max(band.r, W - x + g);
     });
+    const mail = document.getElementById("mailbox");
+    if (shown(mail)) band.r = Math.max(band.r, W - mail.getBoundingClientRect().left + g);
     return band;
   }
   // Is every town of your colony (badge included) inside the band at the current camera?
@@ -735,6 +734,7 @@
 
   // ---- 8. Helpers and start-up ----------------------------------------------------------------------------------------------------
   // URL options let screenshots and tests skip the title: ?colony=virginia&level=3&town=williamsburg&years=2
+  // Letters: news=1 opens this year's news, post=1 leaves it sealed in the mailbox, opening=1 plays a new game's opening note.
   // Extra options: seed=N (fixed game), years=N (play N years with empty orders), decide=1 (open the decisions panel; add tab=orders or tab=britain),
   // changed=1 (show the "what changed" card for the last year played), ending=1 (open the vote screen; add vote=yes to vote yes and see the ending).
   let lastResultForTests = null;
@@ -747,27 +747,24 @@
       onPerson: function (id) { openPerson(id); },
       onEmptySlot: function () { if (map.level() !== 2) goLevel(2); if (have("DolMarkers")) DolMarkers.pulse(); },
     });
-    // The goal card is shown once, before the first news. When it closes, the 1763 news follows. The flag is cleared first so a
-    // card that replaces the goal card (the news itself) cannot start this twice.
-    DolBus.on("goal:close", function () { if (!state.goalFirst) return; state.goalFirst = false; afterGoal(); });
-    // The Objectives card replaces the goal card at the start; DolCards says card:close (not goal:close) when it closes.
-    DolBus.on("card:close", function (p) { if (p && p.kind === "objectives" && state.goalFirst) { state.goalFirst = false; afterGoal(); } });
+    // The post: when the opening note is closed the year's letters arrive; when all are read the advisor may speak.
+    DolLetters.on("changed", function () { checkBand(); setTimeout(checkBand, 60); });
+    DolLetters.on("allRead", function () {
+      if (document.body.dataset.phase === "opening") { openingDone(); postLetters(DolPlay.year()); return; }
+      closeNews();
+    });
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
-    DolBus.on("card:open", function (d) { if (d.kind === "news") markNewsCard(); else { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); } });
-    // The shared card layer must not keep the "news-card" label once the card is closed (the advisor would think the news
-    // is still open). A card that replaces another opens AFTER this fires, and card:open puts the right label back.
+    DolBus.on("card:open", function () { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); });
     ["card:open", "screen:open", "screen:close"].forEach(function (n) { DolBus.on(n, function () { checkBand(); setTimeout(checkBand, 60); }); });
-    DolBus.on("card:close", function (d) {
-      const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card");
-      if (d.kind === "news") { closeNews(); }
+    DolBus.on("card:close", function () {
       refreshAll();
     });
     // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
     // player's own save. So they switch autosave off first: URL tricks never touch the real save. This comes BEFORE the
     // advisor starts, because the advisor's own progress is a save too: a test link must not reset or overwrite it.
     if (["years", "changed", "ending", "vote", "order", "built"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
-    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "screen", "built"].some(function (k) { return q.get(k) !== null; });
+    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "post", "opening", "screen", "built"].some(function (k) { return q.get(k) !== null; });
     testMode = testLink;
     if (have("DolAdvisor")) { if (testLink) DolAdvisor.setSaving(false); DolAdvisor.init(); }   // before game:start, so it hears it
     buildCards(); buildJumpList();
@@ -777,7 +774,7 @@
     const colony = q.get("colony");
     if (colony && T13.colonyById[colony] && q.get("title") !== "1") {
       state.screen = "map";
-      startGame(colony, { instant: true, news: q.get("news") === "1", noTray: q.get("tray") === "0", seed: q.get("seed") ? parseInt(q.get("seed"), 10) : undefined });
+      startGame(colony, { instant: true, news: q.get("news") === "1" || q.get("post") === "1" || q.get("opening") === "1", post: q.get("post") === "1", opening: q.get("opening") === "1", noTray: q.get("tray") === "0", seed: q.get("seed") ? parseInt(q.get("seed"), 10) : undefined });
       // &order=fisheries@norfolk,militia@winchester puts those building orders in the draft before any years are played
       (q.get("order") || "").split(",").forEach(function (o) {
         const parts = o.split("@"); if (parts.length === 2 && DolPlay.addOrder) DolPlay.addOrder({ type: "invest", sector: parts[0], town: parts[1] });
