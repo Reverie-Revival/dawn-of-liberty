@@ -514,3 +514,43 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 #decide .cctally .cflags { display: flex; gap: 4px; margin: 2px 0 4px; }
 #decide .cctally .cflags i { width: 14px; height: 18px; border-radius: 2px 2px 7px 7px; background: rgba(255,255,255,0.14); border: 1px solid var(--gold2); }
 #decide .cctally .cflags i.on { background: var(--gold); }
+
+/* Chunk K: town milestones (bar on the town card and badge), Growth line, Frontier chain */
+.dc-mile { margin: 6px 0 8px; padding: 6px 8px; border: 1px solid #c9a95a; border-radius: 6px; background: rgba(224,189,101,0.18); }
+.dc-mile b { display: block; font-size: 13px; }
+.dc-milebar { display: block; height: 9px; margin: 4px 0; border-radius: 5px; background: rgba(60,40,10,0.18); overflow: hidden; }
+.dc-milebar i { display: block; height: 100%; background: linear-gradient(90deg, #b9892b, #e0bd65); border-radius: 5px; }
+.dc-miletext { display: block; font-size: 13px; font-weight: 600; }
+.dc-mile small { display: block; margin-top: 3px; opacity: 0.8; }
+.tbadge.hasmile { padding-bottom: 7px; }
+.tbadge .bmile { position: absolute; left: 4px; right: 4px; bottom: 2px; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.22); overflow: hidden; }
+.tbadge .bmile i { display: block; height: 100%; background: #e0bd65; }
+.growthcard { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 8px; background: rgba(23,32,43,0.55); }
+.growthcard .ghead { display: flex; justify-content: space-between; align-items: baseline; }
+.growthcard .glabel { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.8; }
+.growthcard .gnum { font-size: 22px; color: #e0bd65; }
+.growthcard .gnum.neg { color: #ff9b8a; }
+.growthcard .gwords { margin: 2px 0 6px; font-size: 13px; }
+.growthcard ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 13px; }
+.growthcard li { display: contents; }
+.growthcard li .up { color: #9fe2a0; text-align: right; } .growthcard li .dn { color: #ff9b8a; text-align: right; }
+.growthcard .gtips p { margin: 4px 0 0; font-size: 12px; opacity: 0.9; }
+.growthcard .gengine { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; }
+.growthcard .gengine span { flex: 1; }
+.growthcard .gmini { display: block; height: 6px; margin-top: 3px; border-radius: 4px; background: rgba(255,255,255,0.15); overflow: hidden; position: relative; }
+.growthcard .gmini i { display: block; height: 100%; background: #6fb36f; }
+.growthcard .gmini u { position: absolute; top: -1px; bottom: -1px; width: 2px; background: #e0bd65; }
+.fchain { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 8px; background: rgba(23,32,43,0.55); }
+.fchain .fhead { display: flex; justify-content: space-between; align-items: baseline; }
+.fchain ol { list-style: none; counter-reset: lk; margin: 6px 0 0; padding: 0; }
+.fchain li { counter-increment: lk; position: relative; padding: 4px 0 4px 30px; font-size: 13px; }
+.fchain li::before { content: counter(lk); position: absolute; left: 0; top: 4px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--gold); text-align: center; line-height: 22px; font-size: 12px; }
+.fchain li.done::before { content: "\2713"; background: #3e6b3e; }
+.fchain li.next::before { background: #8a6a1f; }
+.fchain li b { display: block; } .fchain li small { opacity: 0.85; }
+.fchain .ftrust { display: block; height: 7px; margin: 4px 0; border-radius: 4px; background: rgba(255,255,255,0.15); overflow: hidden; }
+.fchain .ftrust i { display: block; height: 100%; background: #6fb36f; }
+.fchain .fnote { margin: 6px 0 0; font-size: 12px; opacity: 0.9; }
+.milenote { margin: 6px 0; padding: 5px 8px; border-radius: 6px; background: rgba(224,189,101,0.25); border-left: 4px solid #e0bd65; font-weight: 600; }
+.growthcard small, .fchain small { text-transform: none; letter-spacing: 0; font-variant: normal; }
+.growthcard small.glabel, .fchain small.glabel { text-transform: uppercase; letter-spacing: 0.05em; }

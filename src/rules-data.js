@@ -120,12 +120,12 @@ var DolRules = (function () {
     trading: [
       { name: "Store", build: "a store", what: "A shop that sells goods from far away.", levels: [1, 2], needs: [{ harbour: true }] },
       { name: "Trading house and warehouse", build: "a trading house and warehouse", what: "A warehouse for ships' cargoes: more Coin and Imported Goods.", levels: [3, 4], needs: [{ sector: "shipyards", level: 1 }] },
-      { name: "Merchant house with ships at sea", build: "a merchant house with ships at sea", what: "Your own ships carry cargo overseas: the most Coin and Influence.", levels: [5, 5], needs: [{ sector: "shipyards", level: 3 }] }
+      { name: "Merchant house with ships at sea", build: "a merchant house with ships at sea", what: "Your own ships carry cargo overseas: the most Coin and Influence.", levels: [5, 5], needs: [{ sector: "shipyards", level: 3 }, { townMin: 6000 }] }
     ],
     schools: [
       { name: "Dame school", build: "a dame school", what: "Children learn their letters at a neighbour's kitchen table.", levels: [1, 2], needs: [] },
-      { name: "Grammar school", build: "a grammar school", what: "A real schoolroom and books: people grow faster and Patriot feeling spreads.", levels: [3, 4], needs: [{ act: "printer" }] },
-      { name: "Academy", build: "an academy", what: "Advanced lessons in law, maps and sums: more growth and Influence.", levels: [5, 5], needs: [{ sector: "trading", level: 3 }] },
+      { name: "Grammar school", build: "a grammar school", what: "A real schoolroom and books: people grow faster and Patriot feeling spreads.", levels: [3, 4], needs: [{ act: "printer" }, { townMin: 1500 }] },
+      { name: "Academy", build: "an academy", what: "Advanced lessons in law, maps and sums: more growth and Influence.", levels: [5, 5], needs: [{ sector: "trading", level: 3 }, { townMin: 6000 }] },
       { name: "College charter", build: "a college", what: "A college of your own: the greatest gain in learning and Influence.", levels: [6, 6], needs: [{ sector: "schools", level: 5 }, { year: 1764 }] }
     ],
     militia: [
@@ -209,9 +209,9 @@ var DolRules = (function () {
   R.DEAL_MAX_PER_YEAR = 2;
   R.DEAL_SURPLUS_SHARE = 0.7;      // a deal may promise this share of a colony's expected surplus (the rest is a cushion for bad luck)
   R.DEAL_ENUM_HOLDBACK = 0.2;      // ...and of enumerated goods a further share is set aside for the Crown's duties and customs
-  R.AID_SERVICE = 0.09;             // Service per Coin sent to the common cause, divided by the colony's labour (chunk J: was 0.07, which lost points at any amount; now it beats the Wealth it costs up to the 20 Coin an order allows)
+  R.AID_SERVICE = 0.08;             // Service per Coin sent to the common cause, divided by the colony's labour (chunk J: was 0.07, which lost points at any amount; now it beats the Wealth it costs up to the 20 Coin an order allows)
   R.AID_UNITY = 0.05;              // Unity per Coin sent
-  R.AID_INFLUENCE = 0.004;          // Influence per Coin sent, divided by labour (chunk J: the common cause remembers who paid)
+  R.AID_INFLUENCE = 0.0035;          // Influence per Coin sent, divided by labour (chunk J: the common cause remembers who paid)
   R.SYMPATHY_SERVICE = 0.1;       // Service per Coin of Sympathy Aid (better than common aid)
   R.SYMPATHY_CAP = 20;             // a suspended colony can use at most this much Sympathy Aid a year (no windfalls)
   R.SYMPATHY_EFFECT = 0.8;         // the suspended colony gets 80% of the Coin
@@ -402,11 +402,11 @@ var DolRules = (function () {
   // missions: two draft secret Missions (the seed picks one). check = what must be true at the end:
   //   ["sector", id, level] | ["leaders", n] | ["service", points] | ["popGrowth", ratio] | ["defense", n] | ["boycott", years]
   R.COLONIES = [
-    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 0.925, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
+    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 0.921, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
       sectors: [1, 0, 1, 2, 1, 0, 0, 0, 1], pat: 32, con: 58, sus: 8, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Supply the masts and spars of the fleet", check: ["sector", "lumber", 3] },
                  { text: "Found a school the whole colony can use", check: ["sector", "schools", 2] }] },
-    { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.145, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
+    { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.14, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
       sectors: [1, 0, 2, 1, 2, 2, 2, 1, 1], pat: 42, con: 54, sus: 14, faith: "Congregational", faithTight: 2, personality: "Radical",
       missions: [{ text: "Be the voice of the town meetings: gather three leaders", check: ["leaders", 3] },
                  { text: "Lead the Congress with the most Service", check: ["service", 30] }] },
@@ -414,43 +414,43 @@ var DolRules = (function () {
       sectors: [1, 0, 2, 0, 2, 2, 2, 0, 0], pat: 42, con: 56, sus: 14, faith: "Baptist and many faiths", faithTight: 0, personality: "Radical",
       missions: [{ text: "Make Newport the busiest port", check: ["sector", "trading", 3] },
                  { text: "Distill the best rum on the coast", check: ["sector", "mills", 3] }] },
-    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 0.903, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
+    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 0.899, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
       sectors: [3, 0, 1, 1, 1, 1, 1, 1, 1], pat: 34, con: 60, sus: 6, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Fill the valley with farms", check: ["sector", "farms", 4] },
                  { text: "Raise the colony's people by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 1.026, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
+    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 1.017, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
       sectors: [2, 0, 0, 1, 1, 0, 3, 1, 0], pat: 24, con: 56, sus: 6, faith: "Dutch Reformed and Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make New York the hub of the colonies", check: ["sector", "trading", 4] },
                  { text: "Grow the colony by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 0.898, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
+    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 0.896, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
       sectors: [3, 0, 0, 1, 0, 0, 1, 1, 1], pat: 26, con: 60, sus: 4, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Bridge the two big cities: grow trade and farms", check: ["sector", "trading", 3] },
                  { text: "Keep the militia ready", check: ["defense", 55] }] },
-    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 0.888, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
+    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 0.905, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
       sectors: [3, 0, 0, 1, 1, 0, 2, 2, 0], pat: 20, con: 62, sus: 4, faith: "Quaker and many faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Print the news for all colonies", check: ["sector", "schools", 3] },
                  { text: "Welcome the most newcomers", check: ["popGrowth", 1.35] }] },
-    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.837, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
+    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.854, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
       sectors: [2, 0, 0, 0, 0, 1, 1, 0, 1], pat: 22, con: 60, sus: 3, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Be the steady friend of every colony", check: ["service", 28] },
                  { text: "Build a school and a press", check: ["sector", "schools", 2] }] },
-    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.121, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
+    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.151, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
       sectors: [1, 2, 0, 1, 1, 0, 1, 0, 1], pat: 28, con: 58, sus: 6, faith: "Anglican and Catholic", faithTight: 1, personality: "Moderate",
       missions: [{ text: "Keep the tobacco fields growing", check: ["sector", "plantations", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.04, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
+    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.02, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
       sectors: [1, 3, 0, 1, 1, 0, 1, 1, 1], pat: 40, con: 56, sus: 14, faith: "Anglican", faithTight: 2, personality: "Radical",
       missions: [{ text: "Invite three leaders to your Council", check: ["leaders", 3] },
                  { text: "Give the most Service to the common cause", check: ["service", 28] }] },
-    { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 1.129, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
+    { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 1.135, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
       sectors: [2, 1, 0, 2, 0, 0, 0, 0, 1], pat: 32, con: 56, sus: 8, faith: "Mixed faiths", faithTight: 0, personality: "Moderate",
       missions: [{ text: "Ship pitch, tar and turpentine", check: ["sector", "lumber", 4] },
                  { text: "Settle the backcountry", check: ["popGrowth", 1.35] }] },
-    { id: "southcarolina", name: "South Carolina", pop: 95, coin: 29, goodwill: 3, yardstick: 1.303, crownWatch: 0, land: [2, 4, 3, 1, 0, 0],
+    { id: "southcarolina", name: "South Carolina", pop: 95, coin: 29, goodwill: 3, yardstick: 1.332, crownWatch: 0, land: [2, 4, 3, 1, 0, 0],
       sectors: [1, 2, 0, 1, 0, 0, 1, 1, 0], pat: 30, con: 58, sus: 6, faith: "Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make Charles Town a rich port", check: ["sector", "trading", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.83, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
+    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.826, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
       sectors: [1, 1, 0, 1, 0, 0, 0, 0, 1], pat: 12, con: 56, sus: 2, faith: "Anglican", faithTight: 1, personality: "Loyal-leaning",
       missions: [{ text: "Grow the youngest colony", check: ["popGrowth", 1.6] },
                  { text: "Build up the militia on the frontier", check: ["defense", 50] }] }
@@ -530,7 +530,7 @@ var DolRules = (function () {
     { id: "resolves", name: "Pass resolves against the Acts", kind: "once", desk: "assembly", coin: 3, from: 1764, now: { pat: 3.5, un: 0.8, sus: 3, fav: -1, inf: 0.6 } },
     { id: "printer", name: "Appoint a public printer", kind: "standing", desk: "people", coin: 7, yearly: { coin: -0.3, pat: 0.6, inf: 0.25 }, now: { sus: 2, fav: -1 } },
     { id: "rangers", name: "Raise frontier rangers", kind: "standing", desk: "frontier", coin: 9, yearly: { coin: -0.6, def: 1.2 }, ev: [2, 2] },
-    { id: "envoys", name: "Send envoys to the Native nations", kind: "once", desk: "frontier", coin: 6, now: { fp: 8, gw: 0.5, inf: 0.3, un: 0.3 }, ev: [2, 2] },
+    { id: "envoys", name: "Send envoys to the Native nations", kind: "once", desk: "frontier", coin: 6, now: { fp: 8, gw: 0.5, inf: 0.3, un: 0.3, nt: 8 }, ev: [2, 2] },
     { id: "pullback", name: "Pull settlers back from the frontier", kind: "response", desk: "frontier", coin: 0, now: { fp: 6, popPct: -0.5, sus: -1, con: -1 }, ev: [2, 1] },
     { id: "buygrain", name: "Buy grain from other colonies", kind: "response", desk: "trade", coin: 9, now: { food: 7 }, ev: [1, 1] },
     { id: "granary", name: "Open a public granary", kind: "standing", desk: "trade", coin: 11, needs: { sector: "farms", level: 2 }, yearly: { coin: -0.3 }, ev: [1, 2] },
@@ -539,9 +539,32 @@ var DolRules = (function () {
     //   pays Coin now and rents each year, and opens the top tier of plantations and lumber. committee: from 1772 (the Boston committee was formed in November 1772 [verify]);
     //   each colony that joins makes every committee worth more (`net`: Influence per OTHER committee each year) and lifts Unity (R.COMMITTEE_UNITY).
     { id: "grant", name: "Ask for a royal land grant", kind: "standing", desk: "letters", coin: 0, gain: 16, favor: 30, now: { gw: -3, fav: -8 }, yearly: { coin: 0.6 }, crown: { from: 1763, sus: 40 } },
-    { id: "committee", name: "Form a Committee of Correspondence", kind: "standing", desk: "assembly", coin: 4, from: 1772, now: { sus: 2.5, un: 0.5 }, yearly: { coin: -0.3, pat: 0.5, inf: 0.15 }, net: { inf: 0.04 } }
+    { id: "committee", name: "Form a Committee of Correspondence", kind: "standing", desk: "assembly", coin: 4, from: 1772, now: { sus: 2.5, un: 0.5 }, yearly: { coin: -0.3, pat: 0.5, inf: 0.15 }, net: { inf: 0.04 } },
+    // Chunk K (the Grower): fair market days. Stall fees bring in Coin and a fair day out lifts spirits; the upkeep of the ground and the watch costs Coin every year.
+    //   yearly.coin is the NET (stall fees R.MARKET_DAYS.fees less upkeep R.MARKET_DAYS.upkeep, both per labour unit); popPct is extra growth, as with relief.
+    { id: "market", name: "Hold fair market days", kind: "standing", desk: "people", coin: 5, yearly: { coin: 0.2, con: 1.0, popPct: 0.1 } },
+    // Chunk K (the Frontiersman): a chain of western acts. Survey -> (envoys give trust) -> treaty -> fort -> settle west (the existing law).
+    //   needsAct / needsTrust: what must already be true; timber: units of Timber (per labour unit) the fort uses up; nt: Native trust gained now.
+    { id: "survey", name: "Survey the western lands", kind: "standing", desk: "frontier", coin: 6, now: { inf: 0.2, gw: 0.3 } },
+    { id: "treaty", name: "Make a treaty with the Native nations", kind: "standing", desk: "frontier", coin: 10, needsAct: "survey", needsTrust: 20, now: { nt: 20, fp: 6, gw: 0.5, un: 0.3 }, yearly: { coin: -0.35 } },
+    { id: "fort", name: "Build a frontier fort", kind: "standing", desk: "frontier", coin: 12, needs: { sector: "militia", level: 2 }, timber: 5, yearly: { coin: -0.5, def: 1.2 } }
   ];
-  R.COMMITTEE_UNITY = 0.1;        // Unity each year for every colony that has a Committee of Correspondence (so a tally of 6 adds 1.8 a year)
+  // Chunk K: GROWTH. A colony's people grow by the sum of these parts each year (shown in the People desk as "Growth").
+  R.GROWTH_HAPPY = { at: 62, per: 0.0006 };   // extra yearly growth for each Contentment point above this line (happy towns attract and keep people)
+  R.GROWTH_FOOD = 0.008;                      // extra yearly growth when the farms make more than the colony eats (full effect at double the need)
+  R.TAX_GROWTH = [0.004, 0, -0.003];          // light taxes let families keep more and settle; heavy taxes send them away: extra yearly growth ("low", "normal", "high")
+  R.TOL_GROWTH = [0.002, 0];                  // open tolerance brings settlers of other faiths: extra yearly growth ("open", "main")
+  R.WEST_GROWTH = 0.002;                      // settling west of the Line brings families: extra yearly growth
+  R.MARKET_DAYS = { fees: 0.55, upkeep: 0.35 };   // for the card: stall fees earn this per labour unit a year, the upkeep costs this (the act's net is the difference)
+  // TOWN MILESTONES: a town that passes a size opens the next tier of building. The sizes match the `townMin` needs in R.TIERS; what each opens is read from there.
+  R.TOWN_MILESTONES = [{ at: 1500, name: "A busy town" }, { at: 6000, name: "A great port" }];
+  // NATIVE TRUST (0 to 100, kept for each colony as c.nt): earned by envoys and treaties, worn down by settling west. It lowers the raid risk (Frontier Peace)
+  // and, where the colony has a frontier, brings a yearly furs trade. Neutral economics words only; any story text belongs behind HELD_TEXT, which stays empty.
+  R.NATIVE = { start: 0, keep: 0.93, treaty: 5, push: 3, fp: 14, furs: 1.0, envoys: 8, wait: 0 };
+  R.FORT = { fp: 8, westDefenseKept: 0.5 };   // a fort adds to the Frontier Peace target and halves the Defense that settling west costs
+  R.SURVEY = { westCoin: 1.3 };               // a survey makes land sold west of the Line fetch this many times the Coin
+  R.HELD_TEXT = {};                           // story text for the western chain, held until the owner has reviewed the words (empty on purpose)
+  R.COMMITTEE_UNITY = 0.08;        // Unity each year for every colony that has a Committee of Correspondence (so a tally of 6 adds 1.8 a year)
   R.RESOLVE_FADE = 0.7;           // each time a colony has passed resolves, the next ones land this much softer on Patriot feeling, Unity and Influence (the Crown remembers, the crowds tire)
 
   // ==========================================================================================================
@@ -577,12 +600,12 @@ var DolRules = (function () {
     connecticut: ["massachusetts", "rhodeisland", "newyork"], newyork: ["massachusetts", "connecticut", "newjersey", "pennsylvania"], newjersey: ["newyork", "pennsylvania", "delaware"],
     pennsylvania: ["newyork", "newjersey", "delaware", "maryland"], delaware: ["pennsylvania", "newjersey", "maryland"], maryland: ["pennsylvania", "delaware", "virginia"],
     virginia: ["maryland", "northcarolina"], northcarolina: ["virginia", "southcarolina"], southcarolina: ["northcarolina", "georgia"], georgia: ["southcarolina"] };
-  R.VENTURE = { coin: 8, good: "timber", units: 3, max: 2, spare: 10, gw: 1, inf: 0.25, un: 0.25, yearlyCoin: 0.12, yearlyInf: 0.05, yearlyUn: 0.04 };
+  R.VENTURE = { coin: 8, good: "timber", units: 3, max: 2, spare: 10, gw: 1, inf: 0.2, un: 0.25, yearlyCoin: 0.1, yearlyInf: 0.04, yearlyUn: 0.04 };
   // coin and units are per labour unit like other orders (a big colony pays and gains more); the good is what each side puts in.
 
   // MERCHANTS (chunk J): trading houses get better prices. Each step of Trading Houses adds this share to what a colony's goods sell for at market, up to the cap.
-  R.TRADE_MARGIN = 0.02; R.TRADE_MARGIN_MAX = 0.08;
-  R.TRADE_INFLUENCE = 0.025;       // and Influence each year per step of Trading Houses (the great ports speak loudest among the colonies)
+  R.TRADE_MARGIN = 0.02; R.TRADE_MARGIN_MAX = 0.045;      // chunk K: cap 0.08 to 0.045 (the Merchant was still two points ahead of everyone)
+  R.TRADE_INFLUENCE = 0.01;       // and Influence each year per step of Trading Houses (the great ports speak loudest among the colonies)
 
   R.NEWS_CARDS = [
     { id: "bumper", name: "A bumper harvest", region: "middle", goodMult: ["provisions", 1.3] },

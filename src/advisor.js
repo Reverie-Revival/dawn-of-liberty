@@ -563,6 +563,13 @@ var DolAdvisor = (function () {
         return { text: "Your people will eat more Food than you make. Build farms or fisheries so nobody goes hungry.", act: buildAct(b) };
       }
     },
+    function milestone(c) {
+      var ms = dol(function () { return DolPlay.milestones ? DolPlay.milestones() : []; }, []);
+      var m = ms.filter(function (x) { return x.next && x.next.gap / x.next.at <= 0.2; })[0];
+      if (!m) return null;
+      var help = findColonyEntry(function (x) { return (x.id === "act:relief" || x.id === "act:market") && x.legal; });
+      return { text: m.text + ". Only " + Math.round(m.next.gap).toLocaleString("en-US") + " more people. Contented, well-fed people grow faster: see Growth on the People desk.", act: help ? { entry: help, said: "I would " + help.label.charAt(0).toLowerCase() + help.label.slice(1) + "." } : null };
+    },
     function rank(c) {
       if (!c.st || !snapPrev || !snapPrev.mine || c.st.rank <= snapPrev.rank) return null;
       var worst = null, drop = 0;

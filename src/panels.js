@@ -379,6 +379,44 @@
     box.appendChild(el("p", "fhow", t.mine ? "Yours is in place. Each committee adds Unity, and every one makes the others worth more Influence." : DolPlay.year() < 1772 ? "" : "Each colony that forms one adds Unity and makes every committee worth more Influence. Form yours on this desk."));
     return box;
   }
+  // GROWTH (chunk K, the Grower): how fast your people grow each year, what pushes and what holds back, and the towns' next milestones. Numbers come from the rules.
+  function growthPanel(legal) {
+    const g = legal.growth; if (!g) return null;
+    const box = el("div", "growthcard"); box.setAttribute("data-tut", "growth-card");
+    const head = el("div", "ghead"); head.appendChild(el("small", "glabel", "Growth"));
+    head.appendChild(el("b", "gnum" + (g.total < 0 ? " neg" : ""), (g.total >= 0 ? "+" : "\u2212") + Math.abs(g.total).toFixed(1) + "% a year")); box.appendChild(head);
+    box.appendChild(el("p", "gwords", g.words));
+    const ul = el("ul");
+    const row = function (label, pct) { const li = el("li"); li.appendChild(el("span", null, label)); li.appendChild(el("span", pct >= 0 ? "up" : "dn", (pct >= 0 ? "+" : "\u2212") + Math.abs(pct).toFixed(2) + "%")); ul.appendChild(li); };
+    row("Families and births", g.base);
+    g.parts.forEach(function (p) { if (p.id !== "base" && Math.abs(p.pct) >= 0.005) row(p.label.charAt(0).toUpperCase() + p.label.slice(1), p.pct); });
+    box.appendChild(ul);
+    const eng = el("div", "gengine");
+    const mini = function (name, val, text, mark, max) { const s = el("span"); s.appendChild(el("b", null, name + ": " + text)); const b = el("span", "gmini"); const f = el("i"); f.style.width = Math.max(2, Math.min(100, 100 * val / max)) + "%"; b.appendChild(f); if (mark != null) { const u = el("u"); u.style.left = Math.min(98, 100 * mark / max) + "%"; b.appendChild(u); } s.appendChild(b); return s; };
+    eng.appendChild(mini("Contentment", g.contentment, Math.round(g.contentment) + " (bonus above " + g.happyAt + ")", g.happyAt, 100));
+    eng.appendChild(mini("Food", Math.min(g.foodRatio, 2), "farms make " + Math.round(g.foodRatio * 100) + "% of what people eat", 1.2, 2));
+    box.appendChild(eng);
+    if (g.tips.length) { const t = el("div", "gtips"); g.tips.forEach(function (x) { t.appendChild(el("p", null, x)); }); box.appendChild(t); }
+    let ms = []; try { ms = DolPlay.milestones ? DolPlay.milestones().slice(0, 3) : []; } catch (x) { ms = []; }
+    if (ms.length) { const t = el("div", "gtips"); t.appendChild(el("p", null, "Next town milestones:")); ms.forEach(function (m) { t.appendChild(el("p", null, m.text)); }); box.appendChild(t); }
+    return box;
+  }
+  // THE WESTERN CHAIN (chunk K, the Frontiersman): Native trust, the furs trade, and the five steps with what each one pays.
+  function frontierPanel(legal) {
+    const f = legal.frontierInfo; if (!f) return null;
+    const box = el("div", "fchain"); box.setAttribute("data-tut", "frontier-chain");
+    const head = el("div", "fhead"); head.appendChild(el("small", "glabel", "Native trust and the furs trade")); head.appendChild(el("b", "gnum", Math.round(f.trust) + " of 100")); box.appendChild(head);
+    const bar = el("span", "ftrust"); const fill = el("i"); fill.style.width = Math.max(2, f.trust) + "%"; bar.appendChild(fill); box.appendChild(bar);
+    box.appendChild(el("p", "fnote", f.exposure > 0 ? "Trust lowers the raid risk and brings furs to trade: about " + f.furs.toFixed(1) + " Furs (" + f.fursPerYear.toFixed(1) + " Coin) a year at this trust. A treaty adds trust every year; settling west wears it down."
+      : "This colony has no open frontier, so there is no furs trade here, but trust still lowers the raid risk."));
+    const ol = el("ol"); let nextMarked = false;
+    f.chain.forEach(function (st) {
+      const li = el("li", st.done ? "done" : !nextMarked ? "next" : ""); if (!st.done) nextMarked = true;
+      li.appendChild(el("b", null, st.name + (st.done ? " (in place)" : ""))); li.appendChild(el("small", null, st.note)); ol.appendChild(li);
+    });
+    box.appendChild(ol);
+    return box;
+  }
   // A trouble that is happening: what it does this year, what happens if you ignore it, and the answers (the same cards as any order).
   function eventCard(t, colonyEntries) {
     const box = el("div", "evcard"); box.setAttribute("data-tut", "event-" + t.id);
@@ -398,6 +436,8 @@
     trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
     if (D.key === "treasury") body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more while they are high.", m.prices > 100.5, 150));
     if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40, 100));
+    if (D.key === "people") { const gp = growthPanel(legal); if (gp) body.appendChild(gp); }
+    if (D.key === "frontier") { const fp = frontierPanel(legal); if (fp) body.appendChild(fp); }
     if (D.key === "assembly") { body.appendChild(favorPanel()); const tl = committeeTallyBox(legal); if (tl) body.appendChild(tl); }
     body.appendChild(pickBox(D, ents, draft, legal, m));
     renderChosen(body, legal, chk, used, draft);
@@ -656,6 +696,7 @@
     (r.goodLines || []).forEach(function (t) { events.push(t); });
     if (events.length) { const ul = el("ul", "events"); events.forEach(function (e) { ul.appendChild(el("li", null, e)); }); c.appendChild(ul); }
     else c.appendChild(el("p", "empty", "A quiet year."));
+    (r.milestones || []).forEach(function (m) { c.appendChild(el("p", "milenote", "\u2605 " + m.text)); });
     const grew = (r.towns || []).filter(function (t) { return t.after !== t.before; });
     if (grew.length) {
       c.appendChild(el("h3", null, "Your towns"));

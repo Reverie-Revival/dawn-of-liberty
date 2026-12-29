@@ -637,12 +637,14 @@ function planOrdersFor(plan, state, id) {
       buildBest(state, id, list, pol, reserve + 2);
       break;
     case "grower":
-      pol.tax = "low"; pol.land = "cheap"; pol.tol = "open"; act("relief"); act("inoculate"); act("granary"); add({ type: "mission" });
-      buildBest(state, id, list, pol, reserve, ["farms", "schools", "fisheries", "plantations"]);
+      { const V = (typeof PV !== "undefined") ? PV : {};
+      pol.tax = V.tax || "low"; pol.land = V.land || "normal"; pol.tol = "open"; act("relief"); act("inoculate"); act("granary"); act("market"); add({ type: "mission" });
+      buildBest(state, id, list, pol, reserve, V.order || ["farms", "schools", "fisheries", "plantations", "lumber", "trading", "mills", "shipyards"]); }
       break;
     case "frontiersman":
-      pol.west = "push"; pol.land = "cheap"; act("rangers"); act("envoys"); add({ type: "muster" }); add({ type: "mission" });
-      buildBest(state, id, list, pol, reserve, ["militia", "farms", "lumber", "plantations"]);
+      { const V = (typeof FV !== "undefined") ? FV : {};
+      pol.west = V.west || "push"; pol.land = V.land || "normal"; act("survey"); act("envoys"); act("treaty"); act("fort"); if (V.rangers) act("rangers"); if (V.muster) add({ type: "muster" }); pol.hold_timber = "keep"; add({ type: "mission" });
+      buildBest(state, id, list, pol, reserve, V.order || ["militia", "lumber", "farms", "plantations", "fisheries", "trading", "mills", "shipyards", "schools"]); }
       break;
     case "aid only": add({ type: "aid", to: "common", amount: 10 }); break;
     case "venture only": ventures(2); break;
@@ -704,7 +706,7 @@ function sevenPlans(seedCount) {
   print("THE PLANS (" + seedCount + " seeds x " + seats.length + " seats = " + seedCount * seats.length + " games each, one human-like seat against twelve computers)");
   print("plan              points   avg rank   top half   wins     | wealth people service influence mission favor");
   const out = {};
-  SEVEN.forEach((plan) => {
+  (typeof ONLY !== "undefined" ? SEVEN.filter((p) => ONLY.indexOf(p) >= 0) : SEVEN).forEach((plan) => {
     let n = 0, pts = 0, rk = 0, top = 0, win = 0, comp = 0; const bySeat = {}; const part = { wealth: 0, people: 0, service: 0, influence: 0, mission: 0, favor: 0 };
     for (let sd = 1; sd <= seedCount; sd++) seats.forEach((seat) => {
       let state = S.newGame(sd, { humans: [seat] });
@@ -720,9 +722,9 @@ function sevenPlans(seedCount) {
     if (process_flags.seats) print("      rank by seat: " + seats.map((x) => x.slice(0, 5) + " " + bySeat[x].toFixed(1)).join(", "));
   });
   const flags = [];
-  SEVEN.forEach((p) => { if (p !== "do-nothing" && out[p].win > 35) flags.push(p + " wins " + out[p].win.toFixed(0) + "% of its games (target: 35% or less)"); });
-  ["builder", "merchant", "courtier", "patriot", "statesman"].forEach((p) => { if (out[p].rank > 6.5) flags.push(p + " averages rank " + out[p].rank.toFixed(1) + " (target: 6.5 or better, the top half)"); });
-  if (out.merchant.pts <= out.builder.pts) flags.push("merchant does not beat builder (" + out.merchant.pts.toFixed(1) + " against " + out.builder.pts.toFixed(1) + ")");
+  SEVEN.forEach((p) => { if (out[p] && p !== "do-nothing" && out[p].win > 35) flags.push(p + " wins " + out[p].win.toFixed(0) + "% of its games (target: 35% or less)"); });
+  ["builder", "merchant", "courtier", "patriot", "statesman"].forEach((p) => { if (out[p] && out[p].rank > 6.5) flags.push(p + " averages rank " + out[p].rank.toFixed(1) + " (target: 6.5 or better, the top half)"); });
+  if (out.merchant && out.builder && out.merchant.pts <= out.builder.pts) flags.push("merchant does not beat builder (" + out.merchant.pts.toFixed(1) + " against " + out.builder.pts.toFixed(1) + ")");
   print(flags.length ? "PLAN FLAGS:\n  " + flags.join("\n  ") : "PLAN FLAGS: none");
 }
 const process_flags = { seats: arguments[4] === "seats" };
@@ -751,7 +753,7 @@ if (MODE === "detail") { // debugging aid: detail <plan> "" <seat>: one game, ye
   const si = IDS.indexOf(seat);
   for (let y = 0; y < 13; y++) {
     const c = state.c[si];
-    print(state.year + " coin " + c.coin.toFixed(0) + " fav " + c.fav.toFixed(0) + " sus " + c.sus.toFixed(0) + " pat " + c.pat.toFixed(0) + " def " + c.def.toFixed(0) + " levels " + c.s.join("") + " jv " + c.jv.length + " svc " + c.svc.toFixed(1) + " inf " + c.inf.toFixed(1) + " gw " + c.gw.toFixed(0) + (c.st ? " SUSPENDED" : ""));
+    print(state.year + " coin " + c.coin.toFixed(0) + " fav " + c.fav.toFixed(0) + " sus " + c.sus.toFixed(0) + " pat " + c.pat.toFixed(0) + " def " + c.def.toFixed(0) + " levels " + c.s.join("") + " jv " + c.jv.length + " svc " + c.svc.toFixed(1) + " inf " + c.inf.toFixed(1) + " gw " + c.gw.toFixed(0) + " nt " + (c.nt || 0).toFixed(0) + " fp " + c.fp.toFixed(0) + " con " + c.con.toFixed(0) + " pop " + c.pop.toFixed(0) + " ev " + c.ev.join("") + " sa " + c.sa.join("") + (c.st ? " SUSPENDED" : ""));
     const o = {}; IDS.forEach((id) => { o[id] = id === seat ? planOrdersFor(plan, state, id) : S.computerOrders(state, id); }); state = S.resolveYear(state, o).state;
   }
   const fs = S.finalScores(S.finalVote(state, null).state), r = fs.scores.filter((x) => x.id === seat)[0];

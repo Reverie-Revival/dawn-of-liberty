@@ -827,8 +827,10 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   const fx = JSON.parse(BOX[KEY]); check(fx.rep.bySector && fx.rep.bySector.length > 0, "the saved ledger keeps bySector");
   delete fx.rep.bySector; BOX[KEY] = JSON.stringify(fx); P.load(); check(P.earnings().rows.length >= 0, "an old save without bySector still gives earnings (from the plan)");
   // goods: Virginia can never have Furs; every good can be asked
-  check(P.canHave("furs") === false && P.canHave("food") && P.canHave("cash"), "Virginia can never have furs");
-  check(P.goods().filter((g) => g.key === "furs")[0].possible === false, "goods() marks furs as impossible for Virginia");
+  check(P.canHave("furs") === true && P.canHave("food") && P.canHave("cash"), "Virginia can have furs (the furs trade with the Native nations, chunk K)");
+  check(P.goods().filter((g) => g.key === "furs")[0].possible === true, "goods() marks furs as possible for Virginia (furs trade)");
+  P.start("delaware", 7); check(!P.canHave("furs") && !P.goods().filter((g) => g.key === "furs")[0].possible, "Delaware has no frontier, so furs are impossible there");
+  P.start("virginia", 7);
   P.start("massachusetts", 7); check(P.canHave("furs") !== undefined, "canHave answers for other colonies");
 }
 

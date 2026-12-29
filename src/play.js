@@ -452,6 +452,39 @@ var DolPlay = (function () {
   }
   function allTownPeople() { need(); return copy(G.towns); }
 
+  // TOWN MILESTONES (chunk K): a town that passes a size opens the next tier of building. R.TOWN_MILESTONES gives the sizes; what each opens is read
+  // from the `townMin` needs in R.TIERS, so the bar, the card and the build buttons always agree.
+  function opensAt(at) {
+    var out = [], R = rules();
+    Object.keys(R.TIERS).forEach(function (sec) {
+      R.TIERS[sec].forEach(function (t) { if ((t.needs || []).some(function (n) { return n.townMin === at; })) out.push(t.build.replace(/^an? /, "")); });
+    });
+    return out;
+  }
+  function aOpens(list) { return list.length ? list.slice(0, 2).map(function (x) { return /^[aeiou]/i.test(x) ? "an " + x : "a " + x; }).join(" and ") + (list.length > 2 ? " and more" : "") + " open" + (list.length === 1 && !/s$/.test(list[0]) ? "s" : "") : "bigger buildings open"; }
+  // One town's progress: its people, the milestones behind it, the next one with how far it is, and the words for the bar.
+  function milestoneOf(people, name) {
+    var ms = rules().TOWN_MILESTONES, passed = [], next = null;
+    ms.forEach(function (m) { if (people >= m.at) passed.push({ at: m.at, name: m.name, opens: opensAt(m.at) }); else if (!next) next = { at: m.at, name: m.name, opens: opensAt(m.at), gap: m.at - people }; });
+    var prev = passed.length ? passed[passed.length - 1].at : 0;
+    var out = { people: people, passed: passed, next: next, pct: next ? Math.max(0, Math.min(100, Math.round(100 * (people - prev) / (next.at - prev)))) : 100 };
+    if (next) out.text = (name || "The town") + " " + NUM.format(people) + " / " + NUM.format(next.at) + ": " + aOpens(next.opens);
+    else out.text = (name || "The town") + " " + NUM.format(people) + ": the biggest buildings are open.";
+    return out;
+  }
+  var NUM = typeof Intl !== "undefined" && Intl.NumberFormat ? new Intl.NumberFormat("en-US") : { format: function (n) { return String(n); } };
+  function townMilestone(townId) {
+    need();
+    var t = townRow(townId); if (!t || !Object.prototype.hasOwnProperty.call(G.towns, townId)) return null;
+    return milestoneOf(G.towns[townId], t.name);
+  }
+  // Your colony's towns that are closest to their next milestone (for Randolph's advice): [{ id, name, ...milestone }], nearest first.
+  function milestones() {
+    need();
+    return townsOfColony(G.eid).map(function (t) { var m = milestoneOf(G.towns[t.id], t.name); m.id = t.id; m.name = t.name; return m; })
+      .filter(function (m) { return m.next; }).sort(function (a, b) { return (a.next.gap / a.next.at) - (b.next.gap / b.next.at); });
+  }
+
   // ---------------------------------------------------------------------------------------------------------
   // TOWNS: what each town can do, and what has been built there
   // ---------------------------------------------------------------------------------------------------------
@@ -653,6 +686,8 @@ var DolPlay = (function () {
     pc = null; compOrders = null;
     var after = { coin: G.state.c[ids.indexOf(G.eid)].coin, people: colonyPeople(G.state, G.eid) };
     var towns = townsOfColony(G.eid).map(function (t) { return { id: t.id, name: t.name, before: townsBefore[t.id], after: G.towns[t.id] }; });
+    var crossed = [];
+    townsOfColony(G.eid).forEach(function (t) { rules().TOWN_MILESTONES.forEach(function (m) { if (townsBefore[t.id] < m.at && G.towns[t.id] >= m.at) crossed.push({ town: t.id, name: t.name, at: m.at, title: m.name, opens: opensAt(m.at), text: t.name + " passed " + NUM.format(m.at) + " people: " + aOpens(opensAt(m.at)) + "." }); }); });
     stCache = null;
     var st = standings();
     // WHAT YOUR NEW BUILDINGS MADE, and why the goods moved (the "What happened" card): plain lines, worked out from the engine's own report.
@@ -677,7 +712,7 @@ var DolPlay = (function () {
     });
     var ptsAfter = st.mine.total;
     var result = { ok: true, year: played, gains: gains, goodLines: goodLines, points: { before: ptsBefore, after: ptsAfter }, gapUp: st.gapUp, buildingWorth: st.buildingWorth, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).slice(), before: before, after: after, towns: towns, over: isOver(),
-      built: builtList, joined: joined };
+      built: builtList, joined: joined, milestones: crossed };
     G.last = copy(result);      // kept in the save, so a reload can still show "What happened"
     persist();
     return result;
@@ -761,7 +796,7 @@ var DolPlay = (function () {
     var gi = rules().GOODS.map(function (gd) { return GOOD_KEYS[gd.id]; }).indexOf(key);
     if (gi < 0) return true;
     var ci = sim().ids.indexOf(G.eid), c = G.state.c[ci];
-    return rules().COLONIES[ci].land[gi] > 0 || rules().SECTORS.some(function (sd) { return sd.out[gi] > 0; }) || c.g[gi] > 0.01 || (G.lastRep && G.lastRep.goods && G.lastRep.goods[rules().GOODS[gi].id].made > 0.01);
+    return rules().COLONIES[ci].land[gi] > 0 || (gi === 3 && (rules().FRONTIER_EXPOSURE[rules().COLONIES[ci].id] || 0) > 0) || rules().SECTORS.some(function (sd) { return sd.out[gi] > 0; }) || c.g[gi] > 0.01 || (G.lastRep && G.lastRep.goods && G.lastRep.goods[rules().GOODS[gi].id].made > 0.01);
   }
   // Last year's real ledger for your colony ({ year, coinStart, coinEnd, lines: [{ key, label, amount, coin }], goods }), or null in the first year.
   function lastLedger() { need(); return G.lastRep ? copy(G.lastRep) : null; }
@@ -991,7 +1026,7 @@ var DolPlay = (function () {
   return {
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
-    check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople,
+    check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, mission: mission

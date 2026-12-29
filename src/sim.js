@@ -116,16 +116,71 @@ var DolSim = (function () {
       if (!c.sa) { c.sa = R.ACTS.map(function () { return 0; }); c.ev = [0, 0, 0]; c.ea = [0, 0, 0]; c.ec = [0, 0, 0]; c.er = [0, 0, 0]; c.pl = R.PRICE_LEVEL_REST; c.qt = 0; c.rn = 0; c.fp = frontierTarget(c, i); }
       while (c.sa.length < R.ACTS.length) c.sa.push(0);          // acts added later (chunk J: the royal grant and the Committee) start not in place
       if (!c.jv) c.jv = [];                                       // joint ventures (chunk J): the neighbours this colony shares a road or bridge with
+      if (c.nt === undefined) c.nt = R.NATIVE.start;               // Native trust (chunk K)
+      if (c.fr === undefined) c.fr = 1;                            // last year's Food grown as a share of what the colony eats (chunk K)
       if (!c.rv) c.rv = 0;                                        // how many times this colony has passed resolves (they land softer each time)
     });
     return state;
   }
+  function westCoin(c) { return R.WEST_COIN * (c.sa[ACT_IDX.survey] ? R.SURVEY.westCoin : 1); }
+  // The yearly furs trade (chunk K): where trust has been built and the colony has a frontier, the nations bring furs to trade.
+  function fursTrade(c, i) { return R.NATIVE.furs * (c.nt / 100) * (R.FRONTIER_EXPOSURE[R.COLONIES[i].id] || 0) * labour(c); }
+  // GROWTH (chunk K). One place that adds up what makes a colony's people grow, so the game and the People desk read the same numbers.
+  // Each part is a share of the people per year (0.019 = 1.9%). `direct` is what the yearly growth step adds; `acts` are standing acts whose people gain is
+  // applied separately at the year's end (relief, inoculation, market days, the granary), listed here so the line shows everything.
+  var GROWTH_ACTS = [["relief", "poor relief"], ["inoculate", "inoculation"], ["market", "market days"], ["granary", "the granary"]];
+  function growthParts(c) {
+    var P = [], H = R.GROWTH_HAPPY, plenty = clamp((c.fr === undefined ? 1 : c.fr) - 1, 0, 1), add = function (id, label, v, outside) { P.push({ id: id, label: label, v: v, outside: !!outside }); };
+    add("base", "families and births", R.GROWTH_BASE);
+    add("content", "Contentment", R.GROWTH_CONTENT * (c.con - 50));
+    add("happy", "happy towns", H.per * Math.max(0, c.con - H.at));
+    add("food", "plenty of Food", R.GROWTH_FOOD * plenty);
+    add("schools", "schools", R.SCHOOL_GROWTH * CURVE[c.s[F_SCHOOL]]);
+    add("tax", c.pol[P_TAX] === 0 ? "light taxes" : "heavy taxes", R.TAX_GROWTH[c.pol[P_TAX]] || 0);
+    add("tol", "open tolerance", R.TOL_GROWTH[c.pol[P_TOL]] || 0);
+    add("west", "open land in the west", c.pol[P_WEST] ? R.WEST_GROWTH : 0);
+    add("hunger", "hunger", -R.GROWTH_HUNGER * c.hg);
+    add("rebuild", "rebuilding help", rebuilding(c) ? R.RELIEF_GROWTH : 0);
+    var direct = 0, total = 0;
+    P.forEach(function (p) { direct += p.v; });
+    total = direct;
+    GROWTH_ACTS.forEach(function (g) { var a = R.ACTS[ACT_IDX[g[0]]]; if (c.sa[ACT_IDX[g[0]]] && a.yearly && a.yearly.popPct) { var v = a.yearly.popPct / 100; add(g[0], g[1], v, true); total += v; } });
+    return { parts: P, direct: direct, total: total };
+  }
+  // What the People desk shows: the growth per year, split into what pushes and what holds back, plus a note on the biggest drag (and the biggest lift).
+  function growthReport(s, i) {
+    var c = s.c[i], g = growthParts(c), pushes = [], holds = [];
+    g.parts.forEach(function (p) { if (p.id === "base") return; var pct = r2(p.v * 100); if (pct >= 0.05) pushes.push({ id: p.id, label: p.label, pct: pct }); else if (pct <= -0.05) holds.push({ id: p.id, label: p.label, pct: pct }); });
+    pushes.sort(function (a, b) { return b.pct - a.pct; }); holds.sort(function (a, b) { return a.pct - b.pct; });
+    var words = (g.total >= 0 ? "+" : "") + r2(g.total * 100) + "%" + (pushes.length || holds.length ? ": " : "") + pushes.slice(0, 3).map(function (p) { return p.label.replace(/^plenty of /, "") === p.label ? p.label : p.label; }).join(", ") +
+      holds.map(function (p) { return (pushes.length ? "; " : "") + p.pct + "% " + p.label; }).join("");
+    var tips = [];
+    if (c.hg > 0.05) tips.push("Debt is making people go hungry: clear it.");
+    if (c.con < R.GROWTH_HAPPY.at) tips.push("Contentment " + Math.round(c.con) + " is under " + R.GROWTH_HAPPY.at + ": above it every point adds growth (poor relief, market days and low taxes lift it).");
+    if ((c.fr === undefined ? 1 : c.fr) < 1.2) tips.push("Farms make little more than people eat: more Food adds growth.");
+    return { total: r2(g.total * 100), base: r2(R.GROWTH_BASE * 100), parts: g.parts.map(function (p) { return { id: p.id, label: p.label, pct: r2(p.v * 100), outside: p.outside }; }), pushes: pushes, holds: holds, words: words, tips: tips,
+      contentment: r2(c.con), foodRatio: r2(c.fr === undefined ? 1 : c.fr), happyAt: R.GROWTH_HAPPY.at };
+  }
+  // NATIVE TRUST and the western chain, for the Frontier desk: each link with whether it is in place, what it needs and what it pays.
+  function frontierReport(s, i) {
+    var c = s.c[i], ex = R.FRONTIER_EXPOSURE[R.COLONIES[i].id] || 0, has = function (id) { return !!c.sa[ACT_IDX[id]]; };
+    var surveyed = has("survey"), treaty = has("treaty"), fort = has("fort"), west = c.pol[P_WEST] === 1;
+    return { trust: r2(c.nt), exposure: ex, peace: r2(c.fp), furs: r2(fursTrade(c, i)), fursPerYear: r2(fursTrade(c, i) * R.GOODS[FURS].basePrice), raidsBelow: R.FRONTIER.raidsBelow,
+      chain: [
+        { id: "envoys", name: "Send envoys", done: c.nt >= R.NATIVE.start + 8, note: "Each visit adds trust (" + R.ACTS[ACT_IDX.envoys].now.nt + ") and Frontier Peace." },
+        { id: "survey", name: "Survey the west", done: surveyed, note: "Land sold west of the Line fetches " + Math.round((R.SURVEY.westCoin - 1) * 100) + "% more Coin." },
+        { id: "treaty", name: "Make a treaty", done: treaty, note: "Needs the survey and trust " + R.ACTS[ACT_IDX.treaty].needsTrust + ". Adds trust every year, and the furs trade grows with trust." },
+        { id: "fort", name: "Build a fort", done: fort, note: "Needs Militia 2 and Timber. Frontier Peace and Defense up; settling west costs half the Defense." },
+        { id: "west", name: "Settle west of the Line", done: west, note: "Land Coin and new families, but Crown Suspicion rises, raids risk grows and trust wears down " + R.NATIVE.push + " a year." }
+      ], hasTreaty: treaty, trustWears: west };
+  }
   // The level Frontier Peace moves toward (see R.FRONTIER).
   function frontierTarget(c, i) {
     var F = R.FRONTIER, ex = R.FRONTIER_EXPOSURE[R.COLONIES[i].id] || 0;
-    return clamp(F.rest - F.exposure * ex - (c.pol[P_WEST] ? F.push : 0) + F.defense * (c.def - 30) + (c.sa[ACT_IDX.rangers] ? F.rangers : 0) + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsFp : 0), 0, 100);
+    return clamp(F.rest - F.exposure * ex - (c.pol[P_WEST] ? F.push : 0) + F.defense * (c.def - 30) + (c.sa[ACT_IDX.rangers] ? F.rangers : 0) + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsFp : 0) + R.NATIVE.fp * (c.nt === undefined ? R.NATIVE.start : c.nt) / 100 + (c.sa[ACT_IDX.fort] ? R.FORT.fp : 0), 0, 100);
   }
   // Why an act cannot be ordered now ("" when it can). Coin is checked by the whole-draft check, not here.
+  function actTimber(c, a) { return a.timber ? Math.max(1, Math.ceil(a.timber * labour(c) - 1e-9)) : 0; }
   function actWhy(s, c, a) {
     if (a.from && s.year < a.from) return "Opens in " + a.from;
     if (a.kind === "standing" && c.sa[ACT_IDX[a.id]]) return "already in place";
@@ -133,6 +188,9 @@ var DolSim = (function () {
     if (a.favor && c.fav < a.favor) return "needs Crown Favor " + a.favor + " (you have " + Math.round(c.fav) + ")";
     if (a.now && a.now.gw < 0 && c.gw < -a.now.gw) return "needs " + (-a.now.gw) + " Goodwill (you have " + Math.round(c.gw) + ")";
     if (a.needs && c.s[SECTOR_IDX[a.needs.sector]] < a.needs.level) return "needs " + R.SECTORS[SECTOR_IDX[a.needs.sector]].name.toLowerCase() + " at level " + a.needs.level;
+    if (a.needsAct && !c.sa[ACT_IDX[a.needsAct]]) return "needs " + R.ACTS[ACT_IDX[a.needsAct]].name.toLowerCase() + " first";
+    if (a.needsTrust && c.nt < a.needsTrust) return "needs Native trust " + a.needsTrust + " (you have " + Math.round(c.nt) + "): send envoys";
+    if (a.timber && c.g[TIMB] < actTimber(c, a)) return "needs " + actTimber(c, a) + " Timber in the storehouse (you have " + Math.floor(c.g[TIMB]) + ")";
     return "";
   }
   // Plantations only where cash crops grow (Maryland southward): the same rule the screens already apply to a player.
@@ -218,7 +276,7 @@ var DolSim = (function () {
       var c = { pop: d.pop, coin: d.coin, gw: d.goodwill, g: [0, 0, 0, 0, 0, 0], s: d.sectors.slice(), pat: clamp(d.pat + nationalMood + (rnd() - 0.5) * 2 * R.START_MOOD_SPREAD, 2, 98), con: d.con,
         def: 0, sus: d.sus, fav: 8, pol: pol, ldr: 0, svc: 0, inf: 0, ms: 0, md: 0, mi: rnd() < 0.5 ? 0 : 1,
         st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0,
-        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0 };
+        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, nt: R.NATIVE.start, fr: 1 };
       c.def = Math.max(R.DEFENSE_START_MIN, 8 + 6 * CURVE[c.s[F_MIL]]);
       c.fp = r2(frontierTarget(c, R.COLONIES.indexOf(d)));
       c.g[PROV] = Math.ceil(c.pop * R.FOOD_NEED * 1.5);
@@ -520,7 +578,7 @@ var DolSim = (function () {
     var blocked = boycottBlocks(s, c, year), over = s.year > R.YEAR_END;
     var out = { colony: colonyId, year: year, slots: null, missionSlot: R.MISSION_SLOT, coin: r2(c.coin), goodwill: c.gw,
       status: c.st ? "suspended" : "ok", path: c.path, boycottCalled: isBoycottYear(year), policies: {}, invest: [], recruit: null,
-      aid: [], sympathy: [], muster: null, petition: null, deals: [], ventures: [], mission: null, paths: [], gameOver: over, acts: [], events: [], frontier: r2(c.fp), prices: r2(c.pl), favorInfo: favorReport(s, i), committees: { count: committeeCount(s), of: N, mine: !!c.sa[ACT_IDX.committee] }, resolveStrength: r2(Math.pow(R.RESOLVE_FADE, c.rv || 0)) };
+      aid: [], sympathy: [], muster: null, petition: null, deals: [], ventures: [], mission: null, paths: [], gameOver: over, acts: [], events: [], frontier: r2(c.fp), prices: r2(c.pl), favorInfo: favorReport(s, i), committees: { count: committeeCount(s), of: N, mine: !!c.sa[ACT_IDX.committee] }, resolveStrength: r2(Math.pow(R.RESOLVE_FADE, c.rv || 0)), growth: growthReport(s, i), frontierInfo: frontierReport(s, i) };
     PK.forEach(function (key) { out.policies[key] = { options: R.POLICY_NAMES[key].slice(), current: R.POLICY_NAMES[key][c.pol[PK.indexOf(key)]] }; });
     var k;
     for (k = 0; k < SN; k++) {
@@ -1039,6 +1097,7 @@ var DolSim = (function () {
       var veto = crownWhy(s, c, a, susAtStart[ci]);
       if (veto) { c.gw = Math.max(0, c.gw - R.VETO_GOODWILL); note(ev, ci, a.name + ": the Crown strikes it down. " + veto.replace("The Crown will probably strike this down: ", "") + " It cost you a year and some Goodwill."); return; }
       REP[ci].orders += cost; c.coin -= cost;
+      if (a.timber) c.g[TIMB] -= actTimber(c, a);
       var fade = 1;
       if (a.id === "resolves") { fade = Math.pow(R.RESOLVE_FADE, c.rv || 0); c.rv = (c.rv || 0) + 1; }      // resolves land softer each time they are passed
       if (a.gain) { var gn = orderCoin(c, a.gain); c.coin += gn; REP[ci].acts += gn; }
@@ -1049,6 +1108,7 @@ var DolSim = (function () {
       if (fx.fav) c.fav = clamp(c.fav + fx.fav, 0, 100);
       if (fx.gw) c.gw += fx.gw;
       if (fx.fp) c.fp = clamp(c.fp + fx.fp, 0, 100);
+      if (fx.nt) c.nt = clamp(c.nt + fx.nt, 0, 100);
       if (fx.pl) c.pl += fx.pl;
       if (fx.un) s.un = clamp(s.un + fx.un * fade, 0, 100);
       if (fx.inf) addInfluence(c, fx.inf * fade);
@@ -1072,6 +1132,7 @@ var DolSim = (function () {
       var coinBefore = c.coin, conF = 0.6 + 0.4 * c.con / 100, prod = [0, 0, 0, 0, 0, 0], coinIn = 0, tradeCoin = 0, joined = called && c.pol[P_BOYCOTT] === 1;
       t.joined = joined ? 1 : 0;
       for (g = 0; g < GN; g++) prod[g] = d.land[g] * L * R.LAND_YIELD * conF;
+      prod[FURS] += fursTrade(c, ci); rp.fursTrade = fursTrade(c, ci);
       var upkeep = 0, evs = c.ev, fxE = R.EVENT_FX, inocF = c.sa[ACT_IDX.inoculate] ? fxE.smallpox.inoc : 1, granF = c.sa[ACT_IDX.granary] ? fxE.harvest.granary : 1;
       for (k = 0; k < SN; k++) {
         var lvl = c.s[k]; if (!lvl) continue;
@@ -1116,8 +1177,8 @@ var DolSim = (function () {
       if (c.fav >= R.CROWN.bountyAt) bounty += R.CROWN.bountyTimber * rp.made[TIMB];
       if (c.fav >= R.CROWN.cashAt && R.CROWN.cashColonies.indexOf(d.id) >= 0) bounty += R.CROWN.bountyCash * rp.made[CASH];
       coinIn += bounty; rp.bounty = bounty;
-      rp.taxes = L * R.TAX_RATE[c.pol[P_TAX]]; rp.land = L * R.LAND_INCOME[c.pol[P_LAND]]; rp.frontier = c.pol[P_WEST] ? L * R.WEST_COIN : 0;
-      coinIn += L * (R.TAX_RATE[c.pol[P_TAX]] + R.LAND_INCOME[c.pol[P_LAND]] + (c.pol[P_WEST] ? R.WEST_COIN : 0));
+      rp.taxes = L * R.TAX_RATE[c.pol[P_TAX]]; rp.land = L * R.LAND_INCOME[c.pol[P_LAND]]; rp.frontier = c.pol[P_WEST] ? L * westCoin(c) : 0;
+      coinIn += L * (R.TAX_RATE[c.pol[P_TAX]] + R.LAND_INCOME[c.pol[P_LAND]] + (c.pol[P_WEST] ? westCoin(c) : 0));
       // the Crown's burdens
       var burden = 0;
       if (stampOn) { burden += L * R.STAMP_RATE * m; rp.stamp = L * R.STAMP_RATE * m; }
@@ -1157,7 +1218,8 @@ var DolSim = (function () {
       for (k = 0; k < SN; k++) rp.sec[k].upkeep = R.SECTORS[k].upkeep * c.s[k] * c.pl / R.PRICE_LEVEL_REST;
       coinIn -= upkeep; rp.upkeep = upkeep;
       // eat
-      var foodNeed = c.pop * R.FOOD_NEED * (c.rn ? 0.9 : 1), eat = Math.min(foodNeed, c.g[PROV] + prod[PROV]);
+      var foodNeed = c.pop * R.FOOD_NEED * (c.rn ? 0.9 : 1); c.fr = foodNeed > 1e-9 ? clamp(prod[PROV] / foodNeed, 0, 3) : 1;
+      var eat = Math.min(foodNeed, c.g[PROV] + prod[PROV]);
       var fromS = Math.min(c.g[PROV], eat); c.g[PROV] -= fromS; prod[PROV] -= (eat - fromS);
       rp.used[PROV] += eat;
       var foodShort = foodNeed - eat;
@@ -1216,7 +1278,7 @@ var DolSim = (function () {
     for (i = 0; i < N; i++) { var w = s.c[i].pop * (rebuilding(s.c[i]) ? R.RELIEF_IMMIGRANTS : 1) * Math.pow(Math.max(1, s.c[i].ap - 25), R.IMMIGRANT_POWER); imm.push(w); sumImm += w; }   // newcomers go where Appeal is high, in proportion to room
     for (i = 0; i < N; i++) {
       c = s.c[i];
-      var growth = R.GROWTH_BASE + R.GROWTH_CONTENT * (c.con - 50) + R.SCHOOL_GROWTH * CURVE[c.s[F_SCHOOL]] - R.GROWTH_HUNGER * c.hg + (rebuilding(c) ? R.RELIEF_GROWTH : 0);
+      var growth = growthParts(c).direct;
       var np = c.pop * (1 + growth) + (flows[i] - flowSum * c.pop / totPop) + R.IMMIGRANTS * imm[i] / sumImm;
       if (hasWar && c.def < R.WAR_DEFENSE_LINE) np *= 1 - R.WAR_POP_LOSS;
       newPop.push(Math.max(c.p0 * R.POP_FLOOR, np));
@@ -1264,7 +1326,7 @@ var DolSim = (function () {
       if (hasWar && c.def < R.WAR_DEFENSE_LINE) target -= R.WAR_CONTENT_LOSS;
       c.con = clamp(c.con + (target - c.con) * R.CONTENT_SPEED, 0, 100);
       // Defense
-      c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsDef : 0) - (c.pol[P_WEST] ? R.WEST_DEFENSE : 0) - R.EVENT_FX.raids.def * c.ev[2], 0, 100);
+      c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsDef : 0) - (c.pol[P_WEST] ? R.WEST_DEFENSE * (c.sa[ACT_IDX.fort] ? R.FORT.westDefenseKept : 1) : 0) - R.EVENT_FX.raids.def * c.ev[2], 0, 100);
       // Legacy from boycott and congress
       if (t2.joined) { addService(c, R.BOYCOTT_SERVICE); c.gw += R.BOYCOTT_GOODWILL; c.ys++; note(ev, i, "You joined the boycott (" + joinCount + " of " + N + " joined)."); }
       if (congress) { addService(c, R.CONGRESS_SERVICE); addInfluence(c, R.CONGRESS_INFLUENCE); c.cn++; }
@@ -1292,6 +1354,8 @@ var DolSim = (function () {
         if (y.inf) addInfluence(c, y.inf);
         if (y.popPct) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 + y.popPct / 100));
       });
+      // Native trust: it wears down on its own, a treaty tends it, and settling west erodes it
+      c.nt = clamp(c.nt * R.NATIVE.keep + (c.sa[ACT_IDX.treaty] ? R.NATIVE.treaty : 0) - (c.pol[P_WEST] ? R.NATIVE.push : 0), 0, 100);
       // Frontier Peace and prices
       c.fp = clamp(c.fp + (frontierTarget(c, i) - c.fp) * R.FRONTIER.speed, 0, 100);
       if (c.pl > R.PRICE_LEVEL_REST) c.pl = Math.max(R.PRICE_LEVEL_REST, c.pl - R.PRICE_LEVEL_DRIFT);
@@ -1502,7 +1566,7 @@ var DolSim = (function () {
   return {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
-    validateOrders: validateOrders, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
+    validateOrders: validateOrders, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     slotsFor: slotsFor, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
   };

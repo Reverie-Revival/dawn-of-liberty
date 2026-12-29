@@ -270,6 +270,8 @@ var DolCards = (function () {
     // how the people feel, with the reasons (DolPlay.townMood); drawn as a face under the card's title
     const mood = has(D, "townMood") ? safe(function () { return D.townMood(id); }, null) : null;
     if (mood && mood.face) card.mood = mood;
+    const mile = has(D, "townMilestone") ? safe(function () { return D.townMilestone(id); }, null) : null;
+    if (mile) card.milestone = mile;
     return card;
   }
 
@@ -882,6 +884,7 @@ var DolCards = (function () {
     const body = el("div", "dc-body");
     body.appendChild(el("h3", "dc-name", card.name)); body.appendChild(el("p", "dc-role", card.role));
     if (card.mood) body.appendChild(moodNode(card.mood));
+    if (card.milestone) body.appendChild(milestoneNode(card.milestone));
     card.story.forEach(function (s) { body.appendChild(el("p", "dc-story", s)); });
     // The actions come right after the short story, so "what can I do here?" is on screen without scrolling (the advisor
     // points at them); the extras and the "Did you know?" follow for anyone who wants more.
@@ -897,6 +900,17 @@ var DolCards = (function () {
     L.appendChild(body);
     L.hidden = false;
     return true;
+  }
+
+  // Town milestones (chunk K): a bar toward the next size that opens better buildings, with the words ("Richmond 1,380 / 1,500: a grammar school opens").
+  function milestoneNode(m) {
+    const box = el("div", "dc-mile"); box.dataset.tut = "town-milestone";
+    box.appendChild(el("b", null, m.next ? "Growing toward " + m.next.name.toLowerCase() : "A great town"));
+    const bar = el("span", "dc-milebar"); const fill = el("i"); fill.style.width = Math.max(3, m.pct) + "%"; bar.appendChild(fill);
+    (m.next ? [] : []).forEach(function () {}); box.appendChild(bar);
+    box.appendChild(el("span", "dc-miletext", m.text));
+    if (m.passed.length) box.appendChild(el("small", null, "Passed: " + m.passed.map(function (p) { return NUM_FMT.format(p.at) + " people"; }).join(", ") + ". Growing needs happy, well-fed people: see the People desk."));
+    return box;
   }
 
   // How the people of a town feel: a face and the reasons, in plain words.

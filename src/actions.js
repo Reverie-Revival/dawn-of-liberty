@@ -111,12 +111,16 @@ var DolActions = (function () {
     resolves:  { what: "Have the Assembly pass bold resolves against the Acts of Parliament.", pros: ["Patriot feeling grows.", "Unity and a little Influence rise. {fade}"], cons: ["Crown Suspicion rises.", "Costs a little Coin.", "Each time you pass them they land softer: the crowds tire."], touches: { unity: 1, britain: -1, coin: -1 } },
     printer:   { what: "Name a public printer to print the laws and the news.", pros: ["Your news spreads: Patriot feeling and Influence rise every year.", "Opens grammar schools."], cons: ["The governor is annoyed: Crown Suspicion rises.", "Costs about {yearly} Coin every year."], touches: { unity: 1, britain: -1, coin: -1 } },
     rangers:   { what: "Hire a company of rangers to watch the frontier.", pros: ["Frontier Peace and Defense rise every year.", "Eases frontier raids."], cons: ["Costs about {yearly} Coin every year."], touches: { frontier: 1, people: 1, coin: -1 } },
-    envoys:    { what: "Send envoys with gifts to the Native nations.", pros: ["Frontier Peace rises.", "A little Goodwill, Unity and Influence.", "Eases frontier raids."], cons: ["Costs Coin.", "Peace fades again unless you keep at it."], touches: { frontier: 1, unity: 1, coin: -1 } },
+    envoys:    { what: "Send envoys with gifts to the Native nations.", pros: ["Frontier Peace rises.", "Native trust rises, which opens the way to a treaty and the furs trade.", "A little Goodwill, Unity and Influence.", "Eases frontier raids."], cons: ["Costs Coin.", "Peace and trust fade again unless you keep at it."], touches: { frontier: 1, unity: 1, coin: -1 } },
     pullback:  { what: "Call settlers back from the most exposed farms.", pros: ["Raids ease.", "Crown Suspicion falls."], cons: ["Some settlers leave the colony.", "People are unhappy."], touches: { frontier: 1, britain: 1, people: -1, mood: -1 } },
     buygrain:  { what: "Buy grain from the other colonies.", pros: ["Food arrives now.", "A poor harvest eases by one stage."], cons: ["Costs Coin."], touches: { goods: 1, mood: 1, coin: -1 } },
     granary:   { what: "Store grain in a public granary.", pros: ["A poor harvest hurts half as much, every year.", "Eases a poor harvest now."], cons: ["Costs Coin to build and about {yearly} a year to keep.", "Needs bigger farms."], touches: { goods: 1, mood: 1, coin: -1 } },
     grant:     { what: "Write to the Crown for a grant of western land, in return for your loyal service.", pros: ["Rents of about {yearly} Coin a year, for the rest of the game.", "Opens the top buildings: royal estates on plantations and a Crown timber reserve."], cons: ["Spends the Crown's patience: your Crown Favor drops.", "Needs Crown Favor {favneed} first, and Britain may strike it down if you are under suspicion."], touches: { coin: 1, britain: -1, goods: 1 } },
     committee: { what: "Form a Committee of Correspondence to swap news and plans with the other colonies.", pros: ["Influence and Patriot feeling every year, and more Influence for each other colony that joins.", "Every committee adds a little Unity. {tally}"], cons: ["Crown Suspicion rises.", "Costs about {yearly} Coin a year."], touches: { unity: 1, britain: -1, coin: -1 } },
+    market:    { what: "Open the town greens for fair market days each season.", pros: ["Contentment rises every year.", "People grow a little faster.", "Stall fees bring in a little Coin."], cons: ["The upkeep of the ground and the watch costs Coin every year, which the fees only just cover."], touches: { mood: 1, people: 1, coin: -1 } },
+    survey:    { what: "Send surveyors to map the land beyond the Line.", pros: ["Land you sell west of the Line fetches more Coin.", "Opens the way to a treaty.", "A little Influence and Goodwill."], cons: ["Costs Coin.", "It does nothing for you until you settle west or make a treaty."], touches: { coin: -1, people: 1, unity: 1 } },
+    treaty:    { what: "Agree a treaty with the Native nations on trade and boundaries.", pros: ["Native trust rises now and every year.", "Frontier Peace rises, so raids are less likely.", "The furs trade grows with trust, so Furs come in each year.", "A little Goodwill and Unity."], cons: ["Needs a survey and trust {trustneed} first (send envoys).", "Costs about {yearly} Coin every year to keep.", "Settling west of the Line wears the trust down again."], touches: { frontier: 1, unity: 1, coin: -1 } },
+    fort:      { what: "Raise a frontier fort of logs with a garrison.", pros: ["Defense and Frontier Peace rise every year.", "Settling west costs half the Defense.", "Eases frontier raids."], cons: ["Uses {timber} Timber from the storehouse.", "Needs Militia at level 2.", "Costs about {yearly} Coin every year."], touches: { frontier: 1, goods: -1, coin: -1 } },
     ration:    { what: "Share out the Food in small portions.", pros: ["Costs no Coin.", "The poor harvest eases by one stage.", "Your people eat 10% less this year."], cons: ["People are unhappy: Contentment falls."], touches: { goods: 1, mood: -1 } }
   };
 
@@ -153,7 +157,7 @@ var DolActions = (function () {
     aidCommon: ["statesman", "patriot"], aidSympathy: ["statesman"], muster: ["frontiersman", "patriot"], petition: ["courtier"], mission: ["statesman"],
     invite: ["statesman"], leader: ["statesman"], deal: ["merchant", "statesman"],
     paper: ["merchant"], loan: ["merchant", "grower"], relief: ["grower"], inoculate: ["grower"], quarantine: ["grower"], resolves: ["patriot"], printer: ["patriot", "statesman"],
-    rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"],
+    rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"], market: ["grower", "merchant"], survey: ["frontiersman"], treaty: ["frontiersman", "statesman"], fort: ["frontiersman"],
     grant: ["courtier"], committee: ["patriot", "statesman"], venture: ["statesman"]
   };
   HOLD_GOODS.forEach(function (h) {
@@ -162,7 +166,7 @@ var DolActions = (function () {
   });
   // What each "touch" means in words, for the "Not for Coin: ..." line.
   // Cards whose effect the general words get wrong say it in their own words (what the engine really changes).
-  var OWN_TOUCH_WORDS = { resolves: "Patriot feeling, Unity and Influence", envoys: "Frontier Peace, with a little Goodwill and Influence",
+  var OWN_TOUCH_WORDS = { resolves: "Patriot feeling, Unity and Influence", envoys: "Frontier Peace and Native trust, with a little Goodwill and Influence", treaty: "Native trust, Frontier Peace and the furs trade", survey: "land sales and the way to a treaty", market: "Contentment and growth",
     mission: "Mission points at the end", aidCommon: "Service, Unity and a little Goodwill (the Coin itself is gone)",
     grant: "Coin now, yearly rents and the top buildings", committee: "Influence and Unity (more as other colonies join)", venture: "Goodwill, Influence and Unity, with a little Coin each year", aidSympathy: "Service and Goodwill (the Coin helps another colony)" };
   var TOUCH_WORDS = { goods: "your goods", people: "your people", mood: "Contentment", britain: "the Crown's goodwill", unity: "Goodwill and Service", frontier: "Frontier Peace and Defense" };
@@ -349,13 +353,14 @@ var DolActions = (function () {
       var gain = a.gain ? num(a.gain * lab) : "", yearly = a.yearly && a.yearly.coin ? num(Math.abs(a.yearly.coin) * lab) : "";
       var nowFx = a.now || {}, tallyC = L.committees || { count: 0, of: 13 }, rs = L.resolveStrength === undefined ? 1 : L.resolveStrength;
       var fillN = function (x) {
-        return fill(x).replace("{gain}", gain).replace("{yearly}", yearly).replace("{gw}", nowFx.gw < 0 ? String(-nowFx.gw) : "0").replace("{fav}", nowFx.fav < 0 ? String(-nowFx.fav) : "0").replace("{favneed}", String(a.favor || 0))
+        return fill(x).replace("{gain}", gain).replace("{yearly}", yearly).replace("{gw}", nowFx.gw < 0 ? String(-nowFx.gw) : "0").replace("{fav}", nowFx.fav < 0 ? String(-nowFx.fav) : "0").replace("{favneed}", String(a.favor || 0)).replace("{trustneed}", String(a.needsTrust || 0)).replace("{timber}", a.timber ? String(Math.max(1, Math.ceil(a.timber * lab - 1e-9))) : "0")
           .replace("{tally}", tallyC.count + " of " + tallyC.of + " colonies have one so far.").replace("{fade}", rs < 0.99 ? "You have passed resolves before: now " + Math.round(rs * 100) + "% strength." : "");
       };
       var cons = t.cons.map(fillN);
       if (al.veto) cons.unshift(al.veto);
       var e = withLegal({ id: "act:" + a.id, level: "colony", kind: "act", label: a.name, what: fillN(t.what), cost: { coin: al.cost, goods: {}, total: al.cost }, upkeep: { coin: 0, goods: {} }, gainNow: a.gain ? Math.round(a.gain * lab) : 0,
         pros: t.pros.map(fillN), cons: cons, touches: copy(t.touches), order: { type: "act", act: a.id }, desk: a.desk, event: a.ev ? a.ev[0] : -1, veto: al.veto || "", standing: a.kind === "standing" });
+      if (a.timber) e.cost.goods.timber = Math.max(1, Math.ceil(a.timber * lab - 1e-9));
       if (nowFx.gw < 0) e.cost.goodwill = -nowFx.gw;
       if (nowFx.fav < 0 && a.id === "grant") e.cost.favor = -nowFx.fav;
       if (al.inPlace) { e.legal = false; e.why = "Not now: it is already in place."; e.current = true; }

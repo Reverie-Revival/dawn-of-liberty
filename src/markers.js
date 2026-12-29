@@ -271,7 +271,9 @@ var DolMarkers = (function () {
       // The town's mood face (DolPlay.townMood, from the Foundation builder): shown first on the badge, reasons in the tag.
       var mood = null;
       if (typeof DolPlay.townMood === "function") { try { mood = DolPlay.townMood(id); } catch (e) { mood = null; } }
-      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed + "|" + (mood ? mood.face : "");
+      var mile = null;
+      if (typeof DolPlay.townMilestone === "function") { try { mile = DolPlay.townMilestone(id); } catch (e) { mile = null; } }
+      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed + "|" + (mood ? mood.face : "") + "|" + (mile && mile.next ? mile.pct : "x");
       if (key !== b.key) {
         b.key = key; b.root.textContent = "";
         if (mood && MOODS[mood.face]) { var fc = el("span", "bchip bface"); fc.appendChild(face(mood.face, 20)); b.root.appendChild(fc); }
@@ -279,10 +281,13 @@ var DolMarkers = (function () {
         list.slice(0, MAX_ICONS).forEach(function (a) { var chip = el("span", "bchip" + (a.legal ? "" : " off")); chip.appendChild(icon(a.sector, 20)); b.root.appendChild(chip); });
         if (list.length > MAX_ICONS) b.root.appendChild(el("span", "bmore", "+" + (list.length - MAX_ICONS)));
         if (!list.length && !placed) b.root.appendChild(el("span", "bmore", "-"));
+        b.root.classList.toggle("hasmile", !!(mile && mile.next));
+        if (mile && mile.next) { var mb = el("span", "bmile"); var mf = el("i"); mf.style.width = Math.max(4, mile.pct) + "%"; mb.appendChild(mf); b.root.appendChild(mb); }
       }
       var words = list.map(function (a) { return KIND_NAMES[a.sector] || a.sector; }).join(", ");
       var moodText = mood && MOODS[mood.face] ? moodWord(mood.face) + (mood.reasons && mood.reasons.length ? " (" + mood.reasons.join("; ") + ")" : "") : "";
-      b.root.title = name + (moodText ? ". Mood: " + moodText : "") + (words ? ". Can do: " + words : "") + (placed ? " (order placed)" : "");
+      var mileText = mile ? ". " + mile.text : "";
+      b.root.title = name + mileText + (moodText ? ". Mood: " + moodText : "") + (words ? ". Can do: " + words : "") + (placed ? " (order placed)" : "");
       b.root.setAttribute("aria-label", name + (moodText ? ", mood: " + moodText : "") + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
     });
     update();
