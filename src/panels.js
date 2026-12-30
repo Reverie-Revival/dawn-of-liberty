@@ -74,7 +74,7 @@
   const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier",
     hold_provisions: "trade", hold_cash: "trade", hold_timber: "trade", hold_furs: "trade", hold_rum: "trade", hold_imports: "trade" };
   const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
-  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly" };
+  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly", power: "trade" };
   const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
   // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
   const OLD_NAMES = { policies: "assembly", assembly: "assembly", orders: "trade", ledger: "trade", britain: "letters", letters: "letters" };
@@ -142,6 +142,7 @@
     if (o.type === "job") return personName(o.person) + ": " + (typeof DolActions !== "undefined" ? DolActions.jobName(o.job) : "a job").toLowerCase();
     if (o.type === "mission") return "Work on your mission";
     if (o.type === "slot") return "Open a new order slot";
+    if (o.type === "power") return "Buy a " + (o.road === "trade" ? "Trade" : "new") + " power" + (o.route ? " (" + goodWord(o.route) + " route)" : "");
     if (o.type === "act") { const a = (typeof DolSim !== "undefined" ? DolSim.acts : []).filter(function (x) { return x.id === o.act; })[0]; return a ? a.name : "A new law"; }
     return o.type;
   }
@@ -153,6 +154,7 @@
     if (o.type === "act") return { type: "act", act: o.act };
     if (o.type === "venture") return { type: "venture", with: o.with };
     if (o.type === "job") return { type: "job", job: o.job };
+    if (o.type === "power") return o.route ? { type: "power", road: o.road, route: o.route } : { type: "power", road: o.road };
     return { type: o.type };
   }
 
@@ -349,9 +351,11 @@
     const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) box.appendChild(tn);
     const go = keyed(button(done ? "Done" : (e.policy ? "Set this law" : "Add this order" + (coinCost(e) > 0 ? " (" + price(coinCost(e)) + " Coin)" : "")), "rgo", function () { doEntry(e); }), "pick:" + e.id);
     if (done) go.disabled = true;
-    box.insertBefore(go, sn || tn || null);   // the button sits above the detail chips, so it is on screen without scrolling
+    addToward(box, e);
+    box.insertBefore(go, sn || tn || box.querySelector(".pw-toward") || null);   // the button sits above the detail chips, so it is on screen without scrolling
     return box;
   }
+  function addToward(box, e) { const t = typeof DolPowers !== "undefined" && e && e.order ? DolPowers.line(e.order) : null; if (t) box.appendChild(t); }
   // Do what an entry says: set the law or add the order. Tells the bus (policy:set / order:add) once it worked.
   function doEntry(e) {
     if (e.legal === false) { notice = /^Not now/.test(e.why || "") ? e.why : "Not now: " + (e.why || "this order is not allowed"); renderPanel(); return; }
@@ -520,7 +524,7 @@
     return card;
   }
   // ---- The full-height panel: Expand, and the jump buttons to each part of a desk -------------------------------------
-  const JUMPS = { "Laws": "Laws", "Orders": "Orders", "Joint ventures with your neighbours": "Ventures", "Build in a town": "Build", "People": "People", "The market": "Market", "Your goods: sell or hold": "Goods", "Coming soon": "Soon" };
+  const JUMPS = { "Trade and Works powers": "Powers", "Secret Mission powers": "Powers", "Laws": "Laws", "Orders": "Orders", "Joint ventures with your neighbours": "Ventures", "Build in a town": "Build", "People": "People", "The market": "Market", "Your goods: sell or hold": "Goods", "Coming soon": "Soon" };
   let wide = false;
   function markOpen() {
     const open = !!ui.panel && !ui.panel.hidden;
@@ -543,6 +547,10 @@
     const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
     trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
     body.appendChild(pickBox(D, ents, draft, legal, m));
+    if (typeof DolPowers !== "undefined" && (D.key === "trade" || D.key === "assembly")) {      // the road that belongs to this desk
+      const ladder = DolPowers.ladder(D.key === "trade" ? "trade" : "mission", function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); });
+      if (ladder) body.appendChild(ladder);
+    }
     const haveOrders = draft.list.length > 0 || (chk && chk.ok === false) || legal.status === "suspended" || (legal.paths && legal.paths.length);
     if (haveOrders) renderChosen(body, legal, chk, used, draft);
     if (D.key === "frontier") { const fp = frontierPanel(legal, ents.colony, draft); if (fp) body.appendChild(fp); }
@@ -730,6 +738,7 @@
     keyed(b, "act:" + e.id);
     wrap.appendChild(b);
     if (e.legal !== false && e.what) wrap.appendChild(el("span", "ocost", e.what));
+    addToward(wrap, e);
     const sn = typeof DolCards !== "undefined" && DolCards.slotsNode ? DolCards.slotsNode(e) : null; if (sn) wrap.appendChild(sn);
     if (!sn && e.legal !== false && typeof DolCards !== "undefined" && DolCards.costText) wrap.appendChild(el("span", "ocost", "Costs: " + DolCards.costText(e) + "."));
     const tn = typeof DolCards !== "undefined" && DolCards.touchesNode ? DolCards.touchesNode(e) : null; if (tn) wrap.appendChild(tn);
@@ -909,8 +918,8 @@
   // open the seven desks, and the big End the year button. The Council row (round portraits of
   // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
   // data-tut="..." marks the pieces the advisor can point at.
-  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit" };
-  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", slot: "New order slot" };
+  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit", power: "trading" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "New order slot" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
@@ -1051,6 +1060,7 @@
     if (o.type === "invest") { const f = (legal.invest || []).filter(function (x) { return x.sector === o.sector; })[0]; return f ? f.cost : 0; }
     if (o.type === "act") { const f = (legal.acts || []).filter(function (x) { return x.act === o.act; })[0]; return f ? f.cost : 0; }
     if (o.type === "slot") return legal.slot ? legal.slot.cost : 0;
+    if (o.type === "power") { const f = (legal.powers || []).filter(function (x) { return x.road === o.road; })[0]; return f ? f.cost : 0; }
     if (o.type === "job") { const f = (legal.jobs || []).filter(function (x) { return x.job === o.job; })[0]; return f ? f.cost : 0; }
     const x = legal[o.type === "recruit" ? "recruit" : o.type];
     return x && !Array.isArray(x) && typeof x.cost === "number" ? x.cost : 0;
@@ -1062,6 +1072,7 @@
     if (o.type === "invest") return "Whole colony";
     if (o.type === "aid") return o.to === "common" ? "Common cause" : colonyName(o.to);
     if (o.type === "deal" || o.type === "venture") return colonyName(o.with);
+    if (o.type === "power") return o.route ? goodWord(o.route) + " route" : "Trade";
     return "";
   }
   function iconEl(kind, px) { return typeof DolMarkers !== "undefined" ? DolMarkers.icon(kind, px) : el("span", "dolicon"); }
@@ -1106,7 +1117,7 @@
   // Buildings (no slot) first, then one card per slot: filled, empty or shut.
   function fillSlots(box, draft, legal, used, coinLeft) {
     const builds = [], ones = [];
-    draft.list.forEach(function (o, i) { if (o.type === "invest") builds.push({ o: o, i: i }); else if (o.type !== "slot") ones.push({ o: o, i: i }); });
+    draft.list.forEach(function (o, i) { if (o.type === "invest" || o.type === "power") builds.push({ o: o, i: i }); else if (o.type !== "slot") ones.push({ o: o, i: i }); });
     builds.forEach(function (x) { box.appendChild(slotEl(x.o, x.i, costOf(x.o, legal))); });
     for (let k = 0; k < Math.max(used.slots, ones.length); k++) {
       const e = ones[k] ? slotEl(ones[k].o, ones[k].i, costOf(ones[k].o, legal)) : emptySlot();

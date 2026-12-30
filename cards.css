@@ -193,3 +193,24 @@
 .lotpin span { white-space: nowrap; font-size: 11px; }
 .lotpin .dolicon { display: block; }
 @media (max-width: 899px) { .dolcard[data-kind="town"] .dc-picwrap { display: none; } .dolcard[data-kind="town"] .dc-nav { margin-top: 4px; } }
+
+/* Powers on a parchment card (src/powers.js); the dark desk colours are in style.css. */
+.dolcard .pw-title { color: #3a2610; margin-top: 8px; }
+.dolcard .pw-road { margin-bottom: 8px; }
+.dolcard .pw-rung { color: #2a1d0a; background: rgba(255,255,255,0.45); border-color: #b9a06a; }
+.dolcard .pw-rung.next { border-color: #8a6a2e; box-shadow: 0 0 0 1px #8a6a2e; }
+.dolcard .pw-rung.owned { background: rgba(224,189,101,0.35); border-color: #8a6a2e; }
+.dolcard .pw-rung.later { opacity: 0.8; }
+.dolcard .pw-medal { color: #5a432a; background: rgba(255,255,255,0.55); border-color: #8a6a2e; }
+.dolcard .pw-rung.next .pw-medal { color: #3a2610; border-color: #5a432a; }
+.dolcard .pw-rung.owned .pw-medal { background: linear-gradient(#f5e2a2, #c99f45); }
+.dolcard .pw-head b { color: #2a1d0a; }
+.dolcard .pw-head em { color: #7a5410; font-weight: 700; }
+.dolcard .pw-body .pw-today { color: #2c5a22; }
+.dolcard .pw-body .pw-deed, .dolcard .pw-body .pw-note { color: #6a4f24; }
+.dolcard .pw-body .pw-deed.met { color: #2c6a22; }
+.dolcard .pw-good { color: #2a1d0a; background: rgba(255,255,255,0.5); border-color: #8a6a2e; }
+.dolcard .pw-good.on { background: rgba(224,189,101,0.6); border-color: #5a432a; }
+.dolcard .pw-good small { color: #5a432a; }
+.dolcard .pw-buy:disabled { background: rgba(60,40,10,0.08); border-color: #b9a06a; color: #6a4f24; }
+.dolcard .pw-toward { color: #7a5410; }

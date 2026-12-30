@@ -112,7 +112,7 @@
     head.appendChild(rail);
     head.appendChild(el("span", "mt-next", t.next ? "Next: " + t.next.name + ". " + t.next.gives + "." + (t.next.closed ? " " + t.next.closed + "." : "") : "Every step is done."));
     row.appendChild(head);
-    var medals = el("div", "mt-medals"); medals.dataset.roads = t.roads.join(" "); row.appendChild(medals);      // power medals will sit here (Powers design); empty until then
+    row.appendChild(typeof DolPowers !== "undefined" ? DolPowers.medals(t.roads, goDesk) : el("div", "mt-medals"));      // the Powers earned on this track's roads
     if (isOpen) row.appendChild(trackDetail(t, foc));
     return row;
   }

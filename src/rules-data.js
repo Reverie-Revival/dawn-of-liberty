@@ -279,6 +279,29 @@ var DolRules = (function () {
   // coin is times the colony's size, like every order. A slot already open in a save stays open.
   R.SLOTS = { start: 2, computerSpare: 3,   // a computer opens a slot only when its spare Coin is this many times the price (buying early starves its building)
     steps: [{ name: "Third order slot", steps: 2, coin: 30 }, { name: "Fourth order slot", steps: 4, coin: 60 }, { name: "Fifth order slot", goal: true, coin: 110 }] };
+  // POWERS (docs/decisions/2026-12-28-powers-design.md): permanent abilities earned along roads. Do the deed, then pay the price (Coin, times the
+  // colony's size). Rungs are taken in order, there is no limit, and a Power uses no order slot. Coin spent on one does not count as Wealth.
+  // The Secret Mission road is the order slots (R.SLOTS above). The other six roads are added here later.
+  //   deed parts: kind "swaps" (swaps made so far, a joint venture counting as two: a tiny colony has little to swap), "level" (a building at that level or more), "routeYears" (years your Named route has shipped).
+  //   load: shiploads each route carries from that rung on (1 if not said). routes: how many routes that rung gives; mult: what one shipload on the 1st, 2nd... route sells at, once you hold that rung.
+  R.ROADS = [
+    { id: "mission", name: "Secret Mission", desk: "assembly", slots: true },
+    { id: "trade", name: "Trade and Works", desk: "trade", rungs: [
+      { name: "Price Letters", price: 25, sight: true, sellFirst: true,
+        what: "See next year's price of every good, and sell before the other colonies do.",
+        deed: [{ kind: "swaps", at: 2, word: "swaps (a venture counts as two)" }, { kind: "level", sector: "trading", at: 1, word: "trading house" }] },
+      { name: "Named route", price: 40, routes: 1, mult: [2],
+        what: "Pick one good and its route. One shipload a year of it sells for double.",
+        deed: [{ kind: "level", sector: "trading", at: 3, word: "trading house" }] },
+      { name: "Great route", price: 70, routes: 1, mult: [3, 2], load: 1.5,
+        what: "Bigger ships off your slipway carry half as much again. Your Named route sells at triple, and you open a second route at double.",
+        deed: [{ kind: "routeYears", at: 3, word: "years of your route" }, { kind: "level", sector: "shipyards", at: 3, word: "shipyard with a slipway" }] }] }
+  ];
+  R.SHIPLOAD = 4;                   // units in one shipload, times the colony's size: the cap that keeps double and triple from running away
+  // Where each good's route goes. A route to Britain is closed in a year you join a boycott, and once the fighting starts in 1775.
+  R.ROUTES = { provisions: { to: "the West Indies" }, cash: { to: "Britain", britain: true }, timber: { to: "the West Indies" },
+    furs: { to: "Britain", britain: true }, rum: { to: "the coast" }, imports: { to: "the coast" } };
+
   R.AID_AMOUNTS = [5, 10, 15, 20]; // Coin sizes allowed for aid
   R.AID_MAX_PER_YEAR = 2;
   R.DEAL_MAX_UNITS = 10;
@@ -517,7 +540,7 @@ var DolRules = (function () {
       sectors: [3, 0, 1, 1, 1, 1, 1, 1, 1], pat: 34, con: 60, sus: 6, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Fill the valley with farms", check: ["sector", "farms", 4] },
                  { text: "Raise the colony's people by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 1.067, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
+    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 1.11, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
       sectors: [2, 0, 0, 1, 1, 0, 3, 1, 0], pat: 24, con: 56, sus: 6, faith: "Dutch Reformed and Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make New York the hub of the colonies", check: ["sector", "trading", 4] },
                  { text: "Grow the colony by a third", check: ["popGrowth", 1.35] }] },
@@ -537,7 +560,7 @@ var DolRules = (function () {
       sectors: [1, 2, 0, 1, 1, 0, 1, 0, 1], pat: 28, con: 58, sus: 6, faith: "Anglican and Catholic", faithTight: 1, personality: "Moderate",
       missions: [{ text: "Keep the tobacco fields growing", check: ["sector", "plantations", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.014, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
+    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.045, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
       sectors: [1, 3, 0, 1, 1, 0, 1, 1, 1], pat: 40, con: 56, sus: 14, faith: "Anglican", faithTight: 2, personality: "Radical",
       missions: [{ text: "Invite three leaders to your Council", check: ["leaders", 3] },
                  { text: "Give the most Service to the common cause", check: ["service", 8] }] },

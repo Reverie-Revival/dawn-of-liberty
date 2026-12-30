@@ -78,6 +78,113 @@ var DolSim = (function () {
     for (var n = c.sl; n < R.SLOTS.steps.length; n++) locked.push(slotStep(state, c, n));
     return { open: openSlots(c), max: R.SLOTS.start + R.SLOTS.steps.length, locked: locked };
   }
+  // POWERS (R.ROADS). c.pw = { roadId: rungs owned }, c.rt = the goods of your routes (first = Named route), c.ru = years the Named route has
+  // shipped, c.sw = swaps made. The Mission road is the order slots, so its count is c.sl.
+  var ROAD_IDX = {}; R.ROADS.forEach(function (r, i) { ROAD_IDX[r.id] = i; });
+  function powerCount(c, road) { return road === "mission" ? c.sl || 0 : (c.pw && c.pw[road]) || 0; }
+  function powerHas(c, flag) { return R.ROADS.some(function (r) { return (r.rungs || []).slice(0, powerCount(c, r.id)).some(function (g) { return g[flag]; }); }); }
+  function deedPart(c, d) {
+    var have = d.kind === "swaps" ? c.sw || 0 : d.kind === "routeYears" ? c.ru || 0 : d.kind === "level" ? c.s[SECTOR_IDX[d.sector]] : 0;
+    return { kind: d.kind, sector: d.sector || "", word: d.word, have: Math.min(have, d.at), need: d.at, met: have >= d.at };
+  }
+  function deedWords(parts) { return parts.map(function (p) { return p.word + " " + p.have + " of " + p.need; }).join(", "); }
+  // How many units of a good a colony can expect to have to sell this autumn (storehouse plus this year's surplus), for "what would it do for me".
+  function sellable(s, i, g, sur) { var c = s.c[i]; return Math.max(0, c.g[g] + (sur || expectedSurplus(s, i))[g] - (holdMode(c, g) === 0 ? baseKeep(c, g) : reserveAmount(s, c, g))); }
+  function shipload(c, load) { return R.SHIPLOAD * labour(c) * (load || routeLoad(c)); }
+  function routeLoad(c) { var n = 1; R.ROADS.forEach(function (r) { (r.rungs || []).slice(0, powerCount(c, r.id)).forEach(function (g) { if (g.load) n = g.load; }); }); return n; }
+  function routeClosed(s, c, g) { var rt = R.ROUTES[R.GOODS[g].id]; return rt.britain ? (s.br.wa || s.year >= 1775 ? "the fighting has closed the sea road to Britain" : boycottBlocks(s, c, s.year) ? "your boycott closes the road to Britain this year" : "") : ""; }
+  // The multiplier of each route (in c.rt order) with n rungs of a road owned.
+  function routeMults(c) { var m = []; R.ROADS.forEach(function (r) { var n = powerCount(c, r.id); (r.rungs || []).slice(0, n).forEach(function (g) { if (g.mult) m = g.mult; }); }); return m; }
+  // Every good as a route for this colony: what one shipload would earn EXTRA a year at multiplier `mult` on today's prices.
+  function routeChoices(s, i, mult, load) {
+    var c = s.c[i], sur = expectedSurplus(s, i);
+    return R.GOODS.map(function (gd, g) {
+      var units = Math.min(shipload(c, load), sellable(s, i, g, sur));
+      return { good: gd.id, to: R.ROUTES[gd.id].to, britain: !!R.ROUTES[gd.id].britain, units: r2(units), extra: r2(units * priceNow(s, g) * (mult - 1)), taken: (c.rt || []).indexOf(g) >= 0 };
+    });
+  }
+  // What the next rung would be worth to this colony TODAY, in Coin a year (price letters: what waiting on rising goods is worth this year).
+  function rungToday(s, i, road, n) {
+    var c = s.c[i], rung = R.ROADS[ROAD_IDX[road]].rungs[n], sur = expectedSurplus(s, i), g;
+    if (rung.sight) {
+      var gain = 0, ups = [];
+      for (g = 0; g < GN; g++) {
+        var now = priceNow(s, g), nx = nextPrice(s, g);
+        if (s.year < R.YEAR_END && nx > now + 1e-9) { gain += sellable(s, i, g, sur) * (nx - now); ups.push({ good: R.GOODS[g].id, now: r2(now), next: r2(nx) }); }
+      }
+      return { kind: "sight", coin: r2(gain), ups: ups };
+    }
+    if (rung.mult) {
+      var rt = c.rt || [], vals = R.GOODS.map(function (gd, gi) { return Math.min(shipload(c, rung.load || 1), sellable(s, i, gi, sur)) * priceNow(s, gi); });
+      var was = R.GOODS.map(function (gd, gi) { return Math.min(shipload(c), sellable(s, i, gi, sur)) * priceNow(s, gi); });
+      var old = routeMults(c), have = 0, used = {};
+      rt.forEach(function (gi, k) { used[gi] = 1; have += was[gi] * ((old[k] || 1) - 1); });
+      var total = 0, goods = rt.slice();
+      while (goods.length < rung.mult.length) {       // the best goods not yet on a route
+        var best = -1; vals.forEach(function (v, gi) { if (!used[gi] && (best < 0 || v > vals[best])) best = gi; });
+        used[best] = 1; goods.push(best);
+      }
+      goods.forEach(function (gi, k) { total += vals[gi] * ((rung.mult[k] || 1) - 1); });
+      return { kind: "route", coin: r2(total - have), goods: goods.map(function (gi) { return R.GOODS[gi].id; }) };
+    }
+    return { kind: "other", coin: 0 };
+  }
+  // One road for one colony: every rung with its price, deed and progress, and whether it can be bought now.
+  function roadReport(s, i, roadId) {
+    var c = s.c[i], road = R.ROADS[ROAD_IDX[roadId]], own = powerCount(c, roadId), out = { id: road.id, name: road.name, desk: road.desk, owned: own, rungs: [] };
+    if (road.slots) {
+      R.SLOTS.steps.forEach(function (st, n) {
+        var sl = slotStep(s, c, n);
+        out.rungs.push({ n: n + 1, name: st.name, what: "One more order a year, for good.", cost: sl.cost, owned: n < own, next: n === own, met: n < own || sl.met, deed: "Needs " + sl.deed, progress: n < own ? "" : sl.progress,
+          legal: n === own && sl.met && c.coin >= sl.cost, why: n < own ? "" : n > own ? "buy the one before it first" : !sl.met ? "do the deed first" : c.coin < sl.cost ? "not enough Coin" : "", today: null });
+      });
+      return out;
+    }
+    road.rungs.forEach(function (rg, n) {
+      var parts = rg.deed.map(function (d) { return deedPart(c, d); }), met = n < own || parts.every(function (p) { return p.met; }), cost = orderCoin(c, rg.price);
+      out.rungs.push({ n: n + 1, name: rg.name, what: rg.what, cost: cost, owned: n < own, next: n === own, met: met, parts: parts, progress: n < own ? "" : deedWords(parts), deed: "Needs " + rg.deed.map(function (d) { return d.word + " " + d.at; }).join(" and "),
+        legal: n === own && met && c.coin >= cost, why: n < own ? "" : n > own ? "buy the one before it first" : !met ? "do the deed first" : c.coin < cost ? "not enough Coin" : "",
+        route: !!rg.routes, choices: rg.routes && n >= own ? routeChoices(s, i, rg.mult[rg.mult.length - 1], rg.load || 1) : null, today: n < own ? null : rungToday(s, i, roadId, n) });
+    });
+    return out;
+  }
+  // WHAT AN ORDER BUILDS TOWARD: for each road, the next rung whose deed this order moves forward. { road, name, text, done (it finishes the deed), cost }.
+  function buildsToward(state, colonyId, o) {
+    upgrade(state);
+    var s = state, i = IDX[colonyId], c = s.c[i], out = [];
+    if (!o || !o.type) return out;
+    function push(road, name, part, after, others, cost) {
+      out.push({ road: road, name: name, cost: cost, done: after >= part.need && others, text: name + " (" + part.word + " " + Math.min(part.need, after) + " of " + part.need + ")" });
+    }
+    R.ROADS.forEach(function (road) {
+      var n = powerCount(c, road.id);
+      if (road.slots) {
+        var st = R.SLOTS.steps[n]; if (!st) return;
+        var sl = slotStep(s, c, n);
+        if (sl.met) return;
+        if (o.type === "mission" && c.ms < (st.goal ? R.MISSION_STEPS : st.steps)) { push(road.id, sl.name, { word: "Mission steps", need: st.goal ? R.MISSION_STEPS : st.steps }, c.ms + 1, !st.goal, sl.cost); return; }
+        if (!st.goal) return;
+        var ch = R.COLONIES[i].missions[c.mi].check, k = ch[0];
+        var fits = (k === "sector" && o.type === "invest" && o.sector === ch[1]) || (k === "leaders" && o.type === "recruit") || (k === "service" && o.type === "aid") ||
+          (k === "defense" && (o.type === "muster" || (o.type === "invest" && o.sector === "militia"))) || (k === "popGrowth" && ((o.type === "invest" && o.sector === "farms") || (o.type === "act" && (o.act === "relief" || o.act === "market" || o.act === "inoculate"))));
+        if (!fits) return;
+        var have = k === "sector" ? c.s[SECTOR_IDX[ch[1]]] : k === "leaders" ? c.ldr : -1;
+        var finish = have >= 0 && have + 1 >= ch[2 - (k === "sector" ? 0 : 1)] && c.ms >= R.MISSION_STEPS;
+        out.push({ road: road.id, name: sl.name, cost: sl.cost, done: finish, text: sl.name + " (your Mission's goal: " + missionProgress(s, i) + ")" });
+        return;
+      }
+      // the first rung not yet owned whose deed this order moves forward (the next one, or one further up: its deed can be done early)
+      for (var m = n; m < road.rungs.length; m++) {
+        var rg = road.rungs[m], parts = rg.deed.map(function (d) { return deedPart(c, d); }), hit = -1;
+        parts.forEach(function (p, k2) { if (hit < 0 && !p.met && ((p.kind === "swaps" && (o.type === "deal" || o.type === "venture")) || (p.kind === "level" && o.type === "invest" && o.sector === p.sector))) hit = k2; });
+        if (hit < 0) continue;
+        push(road.id, rg.name, parts[hit], parts[hit].have + 1, m === n && parts.every(function (q, j) { return j === hit || q.met; }), orderCoin(c, rg.price));
+        break;
+      }
+    });
+    return out;
+  }
+
   // How many orders, buildings included, a COMPUTER plans in a year (a player's buildings have no limit; see R.ORDERS_BASE). Suspension thins its plans.
   function slotsFor(c) {
     var n = R.ORDERS_BASE;
@@ -157,6 +264,10 @@ var DolSim = (function () {
       if (c.nt === undefined) c.nt = R.NATIVE.start;               // Native trust (chunk K)
       if (c.fr === undefined) c.fr = 1;                            // last year's Food grown as a share of what the colony eats (chunk K)
       if (!c.sl) c.sl = 0;                                        // extra order slots opened (old saves start with none)
+      if (!c.pw) c.pw = {};                                        // Powers owned by road, your routes, years on the Named route, swaps made
+      if (!c.rt) c.rt = [];
+      if (!c.ru) c.ru = 0;
+      if (!c.sw) c.sw = 0;
       if (!c.rv) c.rv = 0;                                        // how many times this colony has passed resolves (they land softer each time)
     });
     return state;
@@ -360,7 +471,7 @@ var DolSim = (function () {
       var c = { pop: d.pop, coin: d.coin, gw: d.goodwill, g: [0, 0, 0, 0, 0, 0], s: d.sectors.slice(), pat: clamp(d.pat + nationalMood + (rnd() - 0.5) * 2 * R.START_MOOD_SPREAD, 2, 98), con: d.con,
         def: 0, sus: d.sus, fav: 8, pol: pol, ldr: 0, svc: 0, inf: 0, ms: 0, md: 0, mi: rnd() < 0.5 ? 0 : 1,
         st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0,
-        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, sl: 0, nt: R.NATIVE.start, fr: 1 };
+        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, sl: 0, pw: {}, rt: [], ru: 0, sw: 0, nt: R.NATIVE.start, fr: 1 };
       c.def = Math.max(R.DEFENSE_START_MIN, 8 + 6 * CURVE[c.s[F_MIL]]);
       c.fp = r2(frontierTarget(c, R.COLONIES.indexOf(d)));
       c.g[PROV] = Math.ceil(c.pop * R.FOOD_NEED * 1.5);
@@ -597,11 +708,12 @@ var DolSim = (function () {
       var crowd = sellers >= R.SELLERS_FLAG;
       var want = i === undefined ? "" : neededBy(s, s.c[i], g);
       var me = i === undefined ? null : s.c[i], rumor = priceRumor(s), heard = !!rumor && rumor.good === g;
-      var hold = !!me && worthHolding(s, me, g, heard);
-      var falling = heard && rumor.dir < 0;
+      var letters = !!me && powerHas(me, "sight") && s.year < R.YEAR_END, nx = nextPrice(s, g);
+      var hold = !!me && worthHolding(s, me, g, heard || letters);
+      var falling = (heard && rumor.dir < 0) || (letters && nx < priceNow(s, g) - 1e-9);
       var hint = hold ? "hold for next year" : level === "dear" || falling ? "sell now" : want && level === "cheap" ? "keep some for your next " + want : "sell";
       var was = s.year > R.YEAR_START ? priceYear(s.seed, s.year - 1).rung[g] : R.PRICE_START_STEP, usual = priceYear(s.seed, s.year).rung[g];
-      out.push({ moved: usual > was ? 1 : usual < was ? -1 : 0, rumor: heard ? rumor.dir : 0, rumorPrice: heard ? r2(nextPrice(s, g)) : null, good: R.GOODS[g].id, name: R.GOODS[g].name, rung: rung, price: r2(priceNow(s, g)), base: R.GOODS[g].basePrice, level: level, hint: hint, sellers: sellers, units: mk[g] ? mk[g][1] : 0,
+      out.push({ moved: usual > was ? 1 : usual < was ? -1 : 0, rumor: heard ? rumor.dir : 0, rumorPrice: heard ? r2(nextPrice(s, g)) : null, next: letters ? r2(nx) : null, good: R.GOODS[g].id, name: R.GOODS[g].name, rung: rung, price: r2(priceNow(s, g)), base: R.GOODS[g].basePrice, level: level, hint: hint, sellers: sellers, units: mk[g] ? mk[g][1] : 0,
         crowded: crowd, note: crowd ? sellers + " colonies sold " + R.GOODS[g].name + " last year, so the price is soft." : "" });
     }
     return out;
@@ -694,6 +806,11 @@ var DolSim = (function () {
     }
     var next = slotStep(s, c, c.sl);
     if (next) out.slot = { type: "slot", slot: next.slot, cost: next.cost, deed: next.deed, progress: next.progress, legal: next.met && c.coin >= next.cost, why: !next.met ? "needs " + next.deed : c.coin < next.cost ? "not enough Coin" : "" };
+    // Powers: the next rung of each road that is not the order slots.
+    out.powers = R.ROADS.filter(function (r) { return !r.slots && r.rungs[powerCount(c, r.id)]; }).map(function (r) {
+      var rg = roadReport(s, i, r.id).rungs[powerCount(c, r.id)];
+      return { type: "power", road: r.id, rung: rg.n, name: rg.name, cost: rg.cost, legal: rg.legal, why: rg.why, route: rg.route, choices: rg.choices };
+    });
     var rc = orderCoin(c, R.RECRUIT_COIN), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
     out.recruit = { type: "recruit", cost: rc, goodwill: R.RECRUIT_GOODWILL, legal: c.ldr < R.LEADER_MAX && c.coin >= rc && c.gw >= R.RECRUIT_GOODWILL,
       why: c.ldr >= R.LEADER_MAX ? "no room for more leaders" : c.gw < R.RECRUIT_GOODWILL ? "needs Goodwill" : c.coin < rc ? "not enough Coin" : "" };
@@ -760,7 +877,7 @@ var DolSim = (function () {
   }
 
   // Safety check for anything a player (or, later, another device) sends. Returns {ok, errors, cost}.
-  var ORDER_TYPES = ["invest", "recruit", "aid", "muster", "petition", "deal", "mission", "act", "venture", "slot", "job"];
+  var ORDER_TYPES = ["invest", "recruit", "aid", "muster", "petition", "deal", "mission", "act", "venture", "slot", "job", "power"];
   function validateOrders(state, colonyId, orders) {
     upgrade(state);
     var errors = [], cost = 0;
@@ -804,7 +921,7 @@ var DolSim = (function () {
       if (!o || typeof o !== "object" || Array.isArray(o)) return bad(tag + "not an object");
       if (ORDER_TYPES.indexOf(o.type) < 0) return bad(tag + "unknown type");
       if (o.type === "mission") mission++;
-      if (o.type !== "invest" && o.type !== "slot") oneOff++;
+      if (o.type !== "invest" && o.type !== "slot" && o.type !== "power") oneOff++;
       var allowedKeys = { type: 1 };
       if (o.type === "invest") allowedKeys.sector = 1;
       if (o.type === "aid") { allowedKeys.to = 1; allowedKeys.amount = 1; }
@@ -812,12 +929,25 @@ var DolSim = (function () {
       if (o.type === "venture") allowedKeys.with = 1;
       if (o.type === "act") allowedKeys.act = 1;
       if (o.type === "job") allowedKeys.job = 1;
+      if (o.type === "power") { allowedKeys.road = 1; allowedKeys.route = 1; }
       Object.keys(o).forEach(function (key) { if (!own(allowedKeys, key)) bad(tag + "unknown field"); });
       if (o.type === "slot") {
         var sl = slotStep(state, c, c.sl + opening);
         if (!sl) return bad(tag + "every order slot is already open");
         if (!sl.met) return bad(tag + "opening this order slot needs " + sl.deed);
         cost += sl.cost; opening++;
+      } else if (o.type === "power") {
+        if (typeof o.road !== "string" || !own(ROAD_IDX, o.road) || R.ROADS[ROAD_IDX[o.road]].slots) return bad(tag + "unknown road");
+        var had = seen["pw" + o.road] || 0;      // no limit: more than one rung a year, in order, if the deeds are done
+        var rg = R.ROADS[ROAD_IDX[o.road]].rungs[powerCount(c, o.road) + had]; seen["pw" + o.road] = had + 1;
+        if (!rg) return bad(tag + "you already own every Power on that road");
+        if (!rg.deed.every(function (d) { return deedPart(c, d).met; })) return bad(tag + rg.name + " needs its deed first");
+        if (rg.routes) {
+          if (typeof o.route !== "string" || !own(GOOD_IDX, o.route)) return bad(tag + "pick a good for the route");
+          if ((c.rt || []).indexOf(GOOD_IDX[o.route]) >= 0 || seen["rt" + o.route]) return bad(tag + "you already have a route for that good");
+          seen["rt" + o.route] = 1;
+        } else if (o.route !== undefined) return bad(tag + "unknown field");
+        cost += orderCoin(c, rg.price);
       } else if (o.type === "invest") {
         if (typeof o.sector !== "string" || !own(SECTOR_IDX, o.sector)) return bad(tag + "unknown sector");
         var k = SECTOR_IDX[o.sector];
@@ -1111,6 +1241,15 @@ var DolSim = (function () {
       c.coin -= sl.cost; REP[ci].orders += sl.cost; c.sl++;
       note(ev, ci, "A new order slot opens: " + openSlots(c) + " one-off orders a year from now on.");
     });
+    // Powers are bought next (they too work this same year)
+    eachOrder("power", function (ci, o) {
+      c = s.c[ci]; var road = R.ROADS[ROAD_IDX[o.road]], rg = road.rungs[powerCount(c, o.road)];
+      if (!rg || !rg.deed.every(function (d) { return deedPart(c, d).met; }) || c.coin < orderCoin(c, rg.price)) return;
+      var cost = orderCoin(c, rg.price);
+      c.coin -= cost; REP[ci].orders += cost; c.pw[o.road] = powerCount(c, o.road) + 1;
+      if (rg.routes) c.rt.push(GOOD_IDX[o.route]);
+      note(ev, ci, "You now have " + rg.name + (rg.routes ? ": " + R.GOODS[GOOD_IDX[o.route]].name + " to " + R.ROUTES[o.route].to : "") + ".");
+    });
     // deals: need both sides to agree (a human target must send the mirror deal; a computer accepts by a fixed rule)
     var dealDone = {}, owe = [], expectB = [];
     for (i = 0; i < N; i++) { owe.push([0, 0, 0, 0, 0, 0]); expectB.push(expectedSurplus(s, i)); }
@@ -1139,7 +1278,7 @@ var DolSim = (function () {
       // report only: what each side gave and got, so the storehouse can add up (a gives gi and gets gt; b the reverse)
       REP[ci].ordered[gi] += o.give.amount; REP[ci].traded[gi] -= o.give.amount; REP[ci].traded[gt] += o.get.amount;
       REP[cj].traded[gi] += o.give.amount; REP[cj].traded[gt] -= o.get.amount;
-      [ci, cj].forEach(function (x) { s.c[x].gw += R.DEAL_GOODWILL; addInfluence(s.c[x], R.DEAL_INFLUENCE); T[x].deals++; });
+      [ci, cj].forEach(function (x) { s.c[x].sw++; s.c[x].gw += R.DEAL_GOODWILL; addInfluence(s.c[x], R.DEAL_INFLUENCE); T[x].deals++; });
       note(ev, ci, "Trade with " + R.COLONIES[cj].name + ": gave " + o.give.amount + " " + R.GOODS[gi].name + ", got " + o.get.amount + " " + R.GOODS[gt].name + ".");
       note(ev, cj, "Trade with " + R.COLONIES[ci].name + ": got " + o.give.amount + " " + R.GOODS[gi].name + ", gave " + o.get.amount + " " + R.GOODS[gt].name + ".");
     });
@@ -1174,7 +1313,7 @@ var DolSim = (function () {
         var x = s.c[p[0]], q = p[2], fromStock = Math.min(x.g[gvT], q.units), missing = q.units - fromStock;
         REP[p[0]].orders += q.coin + q.buyCoin; x.coin -= q.coin + q.buyCoin; x.g[gvT] -= fromStock;
         REP[p[0]].used[gvT] += fromStock; REP[p[0]].ordered[gvT] += fromStock; if (missing > 0) REP[p[0]].bought[gvT] += missing;
-        x.gw += R.VENTURE.gw; addInfluence(x, R.VENTURE.inf); x.jv.push(p[1]);
+        x.sw += 2; x.gw += R.VENTURE.gw; addInfluence(x, R.VENTURE.inf); x.jv.push(p[1]);
         note(ev, p[0], "Joint venture with " + R.COLONIES[p[1]].name + ": a road and bridge across the border, " + R.GOODS[gvT].name + " and Coin from both sides.");
       });
       s.un = clamp(s.un + R.VENTURE.un, 0, 100);
@@ -1294,7 +1433,8 @@ var DolSim = (function () {
     // d. the economy, colony by colony
     var stampOn = br.st === 1, hasWar = br.wa === 1;
     var mkU = [0, 0, 0, 0, 0, 0], mkN = [0, 0, 0, 0, 0, 0];     // this year's selling per good: units, and how many colonies sold (shown on the market strip next year)
-    order.forEach(function (ci) {
+    // Price Letters sells first: its holders go to market before the others (with none bought, the order is unchanged).
+    order.filter(function (x) { return powerHas(s.c[x], "sellFirst"); }).concat(order.filter(function (x) { return !powerHas(s.c[x], "sellFirst"); })).forEach(function (ci) {
       c = s.c[ci]; var d = R.COLONIES[ci], t = T[ci], lab = labour(c), L = Math.sqrt(c.pop), rp = REP[ci], burnFromProd = [0, 0, 0, 0, 0, 0];
       rp.coinStart = c.coin;
       var coinBefore = c.coin, conF = 0.6 + 0.4 * c.con / 100, prod = [0, 0, 0, 0, 0, 0], coinIn = 0, tradeCoin = 0, joined = called && c.pol[P_BOYCOTT] === 1;
@@ -1406,6 +1546,17 @@ var DolSim = (function () {
         var cap = R.GOODS[g].cap * (0.5 + R.STORAGE_PER_LABOUR * L / 20);
         var keep = mode === 2 ? cap : mode === 1 ? Math.min(cap, Math.max(usual, reserveAmount(s, c, g))) : usual;   // sell all / keep a reserve / hold up to the storehouse
         var sell = c.g[g] - keep;
+        // a route (R.ROADS): one shipload of the named good sells at double or triple the price it opened at
+        var rk = c.rt.indexOf(g), mult = rk >= 0 ? routeMults(c)[rk] || 1 : 1;
+        if (mult > 1 && sell > 1e-9) {
+          var shut = routeClosed(s, c, g);
+          if (shut) note(ev, ci, "Your " + R.GOODS[g].name + " route is shut: " + shut + ".");
+          else {
+            var extra2 = Math.min(sell, shipload(c)) * priceNow(s, g) * (mult - 1); c.coin += extra2; rp.sold += extra2;
+            if (rk === 0 && sell >= 1) c.ru++;
+            note(ev, ci, "Your " + R.GOODS[g].name + " route to " + R.ROUTES[R.GOODS[g].id].to + " earned " + r2(extra2) + " extra Coin.");
+          }
+        }
         if (sell > 0) { var rev = sellUnits(s, g, sell) * (1 + Math.min(R.TRADE_MARGIN_MAX, R.TRADE_MARGIN * CURVE[c.s[F_TRADE]])) * (1 + (focusFx(c).sales || 0)); c.coin += rev; c.g[g] -= sell; rp.sold += rev; rp.soldUnits[g] += sell; mkU[g] += sell; if (sell >= 1) mkN[g]++; }
         if (c.g[g] > cap) { rp.lost[g] += c.g[g] - cap; c.g[g] = cap; }   // report only: what the storehouse could not hold
         // the price of holding: held Food rots, and any held goods are a target when the frontier is unquiet
@@ -1751,7 +1902,7 @@ var DolSim = (function () {
   return {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
-    priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
+    priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, roadReport: function (state, colonyId, road) { upgrade(state); return roadReport(state, IDX[colonyId], road); }, buildsToward: buildsToward, powerCount: function (state, colonyId, road) { return powerCount(state.c[IDX[colonyId]], road); }, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     slotsFor: slotsFor, slotInfo: slotInfo, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
   };

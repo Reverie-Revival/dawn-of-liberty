@@ -613,6 +613,10 @@ var DolAdvisor = (function () {
       var u = dol(function () { return DolPlay.slotsUsed(); }, null), n = u && u.locked[0];
       if (n && n.met && u.normal >= u.slots) return { text: "Your order slots are full, and your Secret Mission has earned you another for " + Math.round(n.cost) + " Coin: see the gold slot in the tray." };
     },
+    function powerReady() {
+      var r = dol(function () { return DolPlay.road("trade"); }, null), n = r && r.rungs[r.owned];
+      if (n && n.legal && !n.ordered) return { text: n.name + " is yours for " + Math.round(n.cost) + " Coin: you have done the deed. See the powers on the Trade desk." };
+    },
     function hoard(c) {
       if (c.pv && c.pv.coin && c.pv.coin.now > HOARD_COIN) {
         return { text: "You have " + Math.round(c.pv.coin.now) + " Coin sitting in the chest. It counts toward your score as it sits, so spend it only on what a building can pay back over the years.", act: buildAct(findBuild(c, INVEST_SECTORS)) };

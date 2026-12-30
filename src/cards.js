@@ -832,7 +832,7 @@ var DolCards = (function () {
   }
 
   // ---- 4d. The Overview (chunk M), opened from the rank badge: four tabs -----------------------------------------------
-  const OV_TABS = [["score", "Score and rank"], ["mission", "Secret mission"], ["objectives", "Objectives"], ["how", "How to play"]];
+  const OV_TABS = [["score", "Score and rank"], ["mission", "Mission and powers"], ["objectives", "Objectives"], ["how", "How to play"]];
   const HOW_TO_PLAY = [
     "Each year, read your letters, then decide: build in your towns, set your laws, and use your Council.",
     "Watch the bar at the top: Coin and goods go down as you add orders.",
@@ -884,6 +884,9 @@ var DolCards = (function () {
     steps.appendChild(el("em", null, m.done + " of " + m.needed + " steps")); add(steps);
     if (m.progress) add(el("p", "dc-rankline", "To finish it: " + m.progress + "."));
     if (R) add(el("p", "dc-where", "Worth " + R.MISSION_POINTS + " points at the end, if all " + m.needed + " steps are done and the line above is met. Each step is worth " + (R.MISSION_STEP_POINTS === 0.5 ? "half a point" : R.MISSION_STEP_POINTS + " points") + " even if not. A step costs Coin and one order slot, one step a year."));
+    if (typeof DolPowers !== "undefined") {      // the two roads built so far, each with its three rungs
+      ["mission", "trade"].forEach(function (id) { const l = DolPowers.ladder(id, function () { redraw(); }); if (l) add(l); });
+    }
     if (m.done < m.needed && typeof DolPanels !== "undefined") add(button("Go to the Assembly to take a step", "dc-btn", function () { close(); DolPanels.showDecisions(MISSION_DESK); }));
   }
   function objectivesTab(add) {
@@ -1031,6 +1034,7 @@ var DolCards = (function () {
     tierExtras(a, wrap);
     const why = !a.legal ? (a.why ? (/^Not now/.test(a.why) ? a.why : "Not now: " + a.why + ".") : "Not possible right now.") : (a.what || a.hint || "");
     if (why) wrap.appendChild(el("small", null, why));
+    const toward = typeof DolPowers !== "undefined" ? DolPowers.line(a.order) : null; if (toward) wrap.appendChild(toward);
     if (a.act && a.act.chips) { const sn = slotsNode(a.act); if (sn) wrap.appendChild(sn); }
     else if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
     if (a.act) { const tn = touchesNode(a.act); if (tn) wrap.appendChild(tn); const f = foldout(a.act, a.ctx, { touches: tn }); if (f) wrap.appendChild(f); }

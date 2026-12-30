@@ -68,7 +68,7 @@ var DolJuice = (function () {
     last = { key: key, cost: cost, n: n };
     if (before && n > before.n) {
       var newest = draft.list[n - 1], builds = draft.list.filter(function (o) { return o.type === "invest"; }).length;
-      if (newest.type !== "slot") thunk = { key: key, build: newest.type === "invest" ? builds - 1 : -1, at: Date.now() };
+      if (newest.type !== "slot" && newest.type !== "power") thunk = { key: key, build: newest.type === "invest" ? builds - 1 : -1, at: Date.now() };
     } else if (before && n < before.n) thunk = null;
     var age = thunk && thunk.key === key ? Date.now() - thunk.at : THUNK_MS;
     if (age < THUNK_MS && !still()) {      // the tray may be rebuilt twice for one order, so the bounce carries on from where it was

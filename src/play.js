@@ -18,7 +18,7 @@ var DolPlay = (function () {
   var SAVE_KEY = "dawn-of-liberty-game";   // where the game is saved (through GameKit.save)
   var TOWN_MAX_STEP = 0.15;                // a town's people may change at most 15 percent in one year
   var PEOPLE_PER_UNIT = 1000;              // the engine counts people in thousands; the screens want whole people
-  var ORDER_FIELDS = ["type", "sector", "to", "amount", "with", "give", "get", "act", "job"];   // the only fields an order may carry
+  var ORDER_FIELDS = ["type", "sector", "to", "amount", "with", "give", "get", "act", "job", "road", "route"];   // the only fields an order may carry
   var DESCRIBE_DEALS_SHOWN = 4;            // describe() lists only this many trade deals, so the text stays short
   var DESCRIBE_LIMIT = 6000;               // describe() must stay under this many characters
   var TAG_FIELDS = ["town", "person"];     // extra labels a screen may put on an order. The engine never sees them.
@@ -299,7 +299,7 @@ var DolPlay = (function () {
   function slotsUsed() {
     need();
     var normal = 0, mission = 0, opening = 0;
-    G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; else if (o.type !== "invest") normal++; if (o.type === "mission") mission++; });
+    G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; else if (o.type !== "invest" && o.type !== "power") normal++; if (o.type === "mission") mission++; });
     var info = sim().slotInfo(G.state, G.eid);
     return { normal: normal, slots: info.open + opening, mission: mission, opening: opening, max: info.max,
       locked: info.locked.slice(opening).map(function (x) { return { slot: x.slot, cost: x.cost, met: x.met, deed: x.deed, progress: x.progress }; }) };
@@ -417,7 +417,7 @@ var DolPlay = (function () {
     if (r.ok) {
       r.order = gone; r.removed = dropped;
       if (dropped.length) {
-        var R = rules(), label = function (o) { var k = o.type === "invest" ? sectorIndex(o.sector) : -1; return k >= 0 ? R.SECTORS[k].name : o.type; };
+        var R = rules(), label = function (o) { var k = o.type === "invest" ? sectorIndex(o.sector) : -1; return k >= 0 ? R.SECTORS[k].name : o.type === "power" ? "the " + powerName(o.road).toLowerCase() : o.type; };
         r.note = "Also removed: " + dropped.map(label).join(", ") + " (it needed " + (gone.type === "slot" ? "the extra order slot" : gone.type === "invest" ? "the " + label(gone).toLowerCase() : "that order") + ")";
       }
     }
@@ -678,6 +678,43 @@ var DolPlay = (function () {
       rows: ranked ? st.rows.map(function (r) { return { rank: r.rank, name: seen(r.id) ? r.name : null, total: r.total, you: r.you }; }) : [] };
   }
 
+  // POWERS. road(id): every rung with price, deed, progress and what it would do today. A purchase already in the draft is marked `ordered`.
+  function road(id) {
+    need();
+    if (!rules().ROADS.some(function (x) { return x.id === id; })) return null;
+    var r = sim().roadReport(G.state, G.eid, id);
+    G.draft.list.forEach(function (o, at) {
+      if ((id === "mission" && o.type === "slot") || (o.type === "power" && o.road === id)) {
+        var rg = r.rungs.filter(function (x) { return !x.owned && !x.ordered; })[0];
+        if (rg) { rg.ordered = true; rg.draftIndex = at; rg.legal = false; rg.why = ""; }
+      }
+    });
+    // the rung after the ordered ones can be bought the same year too
+    var after = r.rungs.filter(function (x) { return !x.owned && !x.ordered; })[0];
+    if (after && !after.next) { after.next = true; after.legal = after.met; after.why = after.met ? "" : "do the deed first"; }
+    var routed = G.draft.list.filter(function (o) { return o.type === "power" && o.route; }).map(function (o) { return o.route; });
+    r.rungs.forEach(function (rg) {
+      if (rg.choices && !rg.ordered) rg.choices.forEach(function (c) { if (routed.indexOf(c.good) >= 0) c.taken = true; });
+      if (rg.choices) rg.choices.forEach(function (c) { c.name = goodName(GOOD_KEYS[c.good]); });
+      if (rg.today && rg.today.ups) rg.today.ups.forEach(function (u) { u.name = goodName(GOOD_KEYS[u.good]); });
+      if (rg.today && rg.today.goods) rg.today.names = rg.today.goods.map(function (g) { return goodName(GOOD_KEYS[g]); });
+      if (rg.progress) rg.progress = plainGoods(rg.progress);
+    });
+    r.routes = (G.state.c[sim().ids.indexOf(G.eid)].rt || []).map(function (g) { var gd = rules().GOODS[g]; return { good: gd.id, name: goodName(GOOD_KEYS[gd.id]), to: rules().ROUTES[gd.id].to }; });
+    return r;
+  }
+  function powerName(id) { var r = sim().roadReport(G.state, G.eid, id), rg = r.rungs[r.owned]; return rg ? rg.name : r.name; }
+  function buildsToward(order) { need(); var o = {}; ORDER_FIELDS.forEach(function (k) { if (order && order[k] !== undefined) o[k] = order[k]; }); return sim().buildsToward(G.state, G.eid, o); }
+  // The next rungs whose deed is done, keyed so a year's news can tell which are new.
+  function readyRungs() {
+    var out = {};
+    rules().ROADS.forEach(function (rd) {
+      var r = sim().roadReport(G.state, G.eid, rd.id), rg = r.rungs[r.owned];
+      if (rg && rg.met) out[rd.id + ":" + rg.n] = rg;
+    });
+    return out;
+  }
+
   // Your secret Mission: its text and how many steps are done of how many are needed.
   function mission() {
     need();
@@ -688,12 +725,14 @@ var DolPlay = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // RESOLVING A YEAR
   // ---------------------------------------------------------------------------------------------------------
-  // What changed about order slots this year: one opened, or the deed for the next one was done.
-  function slotNews(before) {
-    var now = sim().slotInfo(G.state, G.eid), out = [];
-    if (now.open > before.open) out.push("You opened a new order slot: " + now.open + " one-off orders a year from now on.");
-    var n = now.locked[0], was = n && before.locked.filter(function (x) { return x.slot === n.slot; })[0];
-    if (n && n.met && !(was && was.met)) out.push("Deed done (" + n.deed + "): you may now buy order slot " + n.slot + " for " + Math.round(n.cost) + " Coin.");
+  // What changed about Powers this year (order slots are the Mission road): a deed was done, so a rung may now be bought.
+  function powerNews(before, slotsWere) {
+    var now = readyRungs(), out = [], slots = sim().slotInfo(G.state, G.eid).open;
+    if (slots > slotsWere) out.push("You opened a new order slot: " + slots + " one-off orders a year from now on.");
+    Object.keys(now).forEach(function (k) {
+      var rg = now[k];
+      if (!before[k]) out.push("Deed done! You may now buy " + rg.name + " for " + Math.round(rg.cost) + " Coin.");
+    });
     return out;
   }
   function done() {
@@ -711,7 +750,7 @@ var DolPlay = (function () {
     var tagged = G.draft.list.filter(function (o) { return tagProblem(o) === ""; });
     var orders = {};
     ids.forEach(function (id) { orders[id] = id === G.eid ? mine : sim().computerOrders(S, id); });
-    var slotsBefore = sim().slotInfo(S, G.eid);
+    var readyBefore = readyRungs(), slotsWere = sim().slotInfo(G.state, G.eid).open;
     var ptsBefore = standings().mine.total, goodsBefore = S.c[me].g.slice(), yieldBy = [], lvNow = levelsBefore.slice();
     tagged.forEach(function (o) {      // what each new building will make, worked out on today's numbers, before the year is played
       if (o.type !== "invest" || !o.town) return;
@@ -774,7 +813,7 @@ var DolPlay = (function () {
     });
     var ptsAfter = st.mine.total;
     var result = { ok: true, year: played, gains: gains, goodLines: goodLines, points: { before: ptsBefore, after: ptsAfter }, gapUp: st.gapUp, buildingWorth: st.buildingWorth, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).map(function (t) { return plainGoods(t); }), before: before, after: after, towns: towns, over: isOver(),
-      built: builtList, joined: joined, goals: goalsMet, stars: G.stars.total, milestones: crossed, slotNews: slotNews(slotsBefore) };
+      built: builtList, joined: joined, goals: goalsMet, stars: G.stars.total, milestones: crossed, slotNews: powerNews(readyBefore, slotsWere) };
     G.last = copy(result);      // kept in the save, so a reload can still show "What happened"
     persist();
     return result;
@@ -1112,7 +1151,14 @@ var DolPlay = (function () {
   // dealAnswer(deal): would the other colony accept this swap? (computers answer by a fixed rule; a person must send the same swap)
   function market() {
     need();
-    return sim().marketReport(G.state, sim().ids.indexOf(G.eid)).map(function (m) { m.name = goodName(GOOD_KEYS[m.good]); m.note = plainGoods(m.note); return m; });
+    // Price Letters ordered in this year's draft already shows next year's prices: they open before the autumn market.
+    var c = G.state.c[sim().ids.indexOf(G.eid)], saved = c.pw, out;
+    var bought = G.draft.list.filter(function (o) { return o.type === "power"; });
+    try {
+      if (bought.length) { c.pw = copy(saved || {}); bought.forEach(function (o) { c.pw[o.road] = (c.pw[o.road] || 0) + 1; }); }
+      out = sim().marketReport(G.state, sim().ids.indexOf(G.eid));
+    } finally { c.pw = saved; }
+    return out.map(function (m) { m.name = goodName(GOOD_KEYS[m.good]); m.note = plainGoods(m.note); return m; });
   }
   function goodsStrip() {
     need();
@@ -1135,6 +1181,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission
+    market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
   };
 })();

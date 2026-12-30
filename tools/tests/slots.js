@@ -80,7 +80,7 @@ IDS.forEach((id) => {
   // take Mission steps until slot 3 can be opened: the year's news says so once
   DolPlay.start("virginia", 5);
   let told = 0, guard = 0;
-  while (!DolPlay.slotsUsed().locked[0].met && guard++ < 8) { DolPlay.addOrder({ type: "mission" }); told += DolPlay.done().slotNews.filter((t) => /you may now buy order slot 3/.test(t)).length; }
+  while (!DolPlay.slotsUsed().locked[0].met && guard++ < 8) { DolPlay.addOrder({ type: "mission" }); told += DolPlay.done().slotNews.filter((t) => /You may now buy Third order slot/.test(t)).length; }
   check(told === 1, "the deed news should be told exactly once (" + told + ")");
   check(DolPlay.addOrder({ type: "slot" }).ok && DolPlay.slotsUsed().slots === 3, "opening in the draft should give a third slot at once");
   check(DolPlay.addOrder({ type: "petition" }).ok && DolPlay.addOrder({ type: "muster" }).ok && DolPlay.addOrder({ type: "mission" }).ok, "three orders should fit");

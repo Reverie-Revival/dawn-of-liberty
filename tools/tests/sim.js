@@ -48,14 +48,15 @@ const STRATEGY_NAMES = Object.keys(STRATEGIES);
 function randomOrders(state, id, rnd) {
   const L = S.legalOrders(state, id), pol = {};
   Object.keys(L.policies).forEach((key) => { const o = L.policies[key].options; pol[key] = o[Math.floor(rnd() * o.length)]; });
-  const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals, L.ventures || [], L.slot ? [L.slot] : []).filter((x) => x.legal);
+  const powers = (L.powers || []).map((x) => x.route ? Object.assign({ route: x.choices[Math.floor(rnd() * 6)].good }, x, { route: x.choices[Math.floor(rnd() * 6)].good }) : x);
+  const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals, L.ventures || [], L.slot ? [L.slot] : [], powers).filter((x) => x.legal);
   const list = [], used = {};
   let coin = L.coin, tries = 0;
   while (list.length < R.ORDERS_MAX && pool.length && tries++ < 30) {
     const o = pool[Math.floor(rnd() * pool.length)];
-    const key = o.type + (o.sector || o.with || o.to || "");
+    const key = o.type + (o.sector || o.with || o.to || o.road || "");
     if (used[key] || o.cost > coin) continue;
-    const copy = {}; ["type", "sector", "to", "amount", "with", "give", "get"].forEach((k) => { if (o[k] !== undefined) copy[k] = o[k]; });
+    const copy = {}; ["type", "sector", "to", "amount", "with", "give", "get", "road", "route"].forEach((k) => { if (o[k] !== undefined) copy[k] = o[k]; });
     // ask the engine about the whole draft so far (goods used by one building are not there for the next)
     if (!S.validateOrders(state, id, { pol: pol, list: list.concat([copy]) }).ok) continue;
     used[key] = 1; coin -= o.cost || 0;
@@ -588,7 +589,9 @@ function buildBest(state, id, list, pol, reserve, order, boost) {
     }
   }
 }
-function planOrdersFor(plan, state, id) {
+// "<plan>+p0" to "<plan>+p3": the plan, but it also works toward the Trade road and buys up to that many rungs ("+powers" = all three).
+function planOrdersFor(fullPlan, state, id) {
+  const pw = /\+(powers|p[0-3]|d3)$/.exec(fullPlan), plan = pw ? fullPlan.slice(0, pw.index) : fullPlan, rungs = !pw ? 0 : pw[1] === "powers" ? 3 : pw[1] === "d3" ? 2 : +pw[1][1], deeds3 = !!pw && pw[1] === "d3";   // d3: rungs I and II, plus rung III's buildings without buying it
   const c = state.c[IDS.indexOf(id)], year = state.year, boy = R.BOYCOTT_YEARS.indexOf(year) >= 0;
   const pol = {}, list = [], L = S.legalOrders(state, id);
   // a person opens the next order slot when an order they want has no room and the Coin is there
@@ -618,6 +621,20 @@ function planOrdersFor(plan, state, id) {
   // a person who does exactly what the market strip says
   const followHints = () => S.marketReport(state, IDS.indexOf(id)).forEach((m) => { pol["hold_" + m.good] = /^keep/.test(m.hint) ? "keep" : /^hold/.test(m.hint) ? "hold" : "sell"; });
   const tryJob = (id) => { const j = R.JOBS.filter((x) => x.id === id)[0]; if (j && L.jobs.some((x) => x.job === id && x.legal)) add({ type: "job", job: id }); };
+  if (pw) {
+    const offer = (L.powers || []).filter((x) => x.road === "trade")[0];
+    if (offer && offer.rung <= rungs && offer.legal) {
+      const o = { type: "power", road: "trade" };
+      if (offer.route) o.route = offer.choices.filter((x) => !x.taken).sort((a, b) => b.extra - a.extra)[0].good;
+      add(o);
+    }
+    // the deeds: two swaps, then a bigger trading house (and the shipyards a slipway needs)
+    if ((c.sw || 0) < 2) { dealsNow(); ventures(1); }
+    const k = (n) => R.SECTORS.findIndex((x) => x.id === n), owned = (c.pw && c.pw.trade) || 0;
+    const want = (n) => add({ type: "invest", sector: n });
+    if (rungs >= 0 && c.s[k("trading")] < 3) { if (c.s[k("trading")] >= 2 && c.s[k("shipyards")] < 1) want("shipyards"); want("trading"); }
+    if (owned >= 2 && (rungs === 3 || deeds3) && c.s[k("shipyards")] < 3) { if (c.s[k("shipyards")] >= 2 && c.s[k("lumber")] < 3) { if (c.s[k("mills")] < 1) want("mills"); want("lumber"); } want("shipyards"); }
+  }
   if (plan === "job:rally" || plan.indexOf("+job:rally") >= 0 || plan === "builder+boycott") { if (boy) pol.boycott = "join"; }
   if (plan.indexOf("job:scout") >= 0 || plan.indexOf("job:chain-land") >= 0 || plan === "builder+west") pol.west = "push";
   // the plain orders some jobs improve on, for comparison
@@ -694,6 +711,8 @@ function planOrdersFor(plan, state, id) {
       dealsNow();
       break;
   }
+  // with Price Letters a person holds what will be dearer and sells what will be cheaper, as the market strip says
+  if (pw && c.pw && c.pw.trade >= 1) followHints();
   const out = { pol: pol, list: list };
   if (c.st && !c.pu && !c.path) out.path = "shadow";
   const v = S.validateOrders(state, id, out);
@@ -701,15 +720,17 @@ function planOrdersFor(plan, state, id) {
 }
 function playPlan(seed, seat, plan) {
   let state = S.newGame(seed, { humans: [seat] });
+  const bought = [], me = IDS.indexOf(seat);
   for (let y = 0; y < 13; y++) {
     const orders = {};
     IDS.forEach((id) => { orders[id] = id === seat ? planOrdersFor(plan, state, id) : S.computerOrders(state, id); });
     state = S.resolveYear(state, orders).state;
+    const n = (state.c[me].pw && state.c[me].pw.trade) || 0; while (bought.length < n) bought.push(state.year - 1);
   }
   state = S.finalVote(state, null).state;
   const fs = S.finalScores(state), row = fs.scores.filter((r) => r.id === seat)[0];
   const comp = fs.scores.filter((r) => r.id !== seat);
-  return { total: row.total, rank: row.rank, ending: fs.ending, compAvg: comp.reduce((a, r) => a + r.total, 0) / comp.length };
+  return { total: row.total, rank: row.rank, ending: fs.ending, compAvg: comp.reduce((a, r) => a + r.total, 0) / comp.length, bought: bought, slots: state.c[me].sl };
 }
 function plans(seedCount) {
   const seats = ["virginia", "massachusetts", "pennsylvania", "newyork", "georgia"];
@@ -781,9 +802,13 @@ function jobsTable(n) {
 // PAIRS: compare named plans over all thirteen seats and N seeds (mean points, rank, wins).  jsc tools/tests/sim.js -- "$PWD" pairs N "" plan,plan
 function pairs(n, names) {
   names.forEach((plan) => {
-    let p = 0, rk = 0, w = 0, k = 0;
-    for (let sd = 1; sd <= n; sd++) IDS.forEach((seat) => { const r = playPlan(sd, seat, plan); p += r.total; rk += r.rank; w += r.rank === 1 ? 1 : 0; k++; });
-    print((plan + "                        ").slice(0, 24) + (p / k).toFixed(1) + "  rank " + (rk / k).toFixed(2) + "  wins " + (100 * w / k).toFixed(0) + "%");
+    let p = 0, rk = 0, w = 0, k = 0; const got = [[], [], []]; let slots = 0;
+    for (let sd = 1; sd <= n; sd++) IDS.forEach((seat) => {
+      const r = playPlan(sd, seat, plan); p += r.total; rk += r.rank; w += r.rank === 1 ? 1 : 0; k++; slots += r.slots;
+      r.bought.forEach((y, j) => got[j].push(y));
+    });
+    const reach = got.map((a) => a.length ? Math.round(100 * a.length / k) + "% (" + a.sort((x, y) => x - y)[a.length >> 1] + ")" : "-");
+    print((plan + "                        ").slice(0, 24) + (p / k).toFixed(1) + "  rank " + (rk / k).toFixed(2) + "  wins " + (100 * w / k).toFixed(0) + "%  extra slots " + (slots / k).toFixed(1) + (/\+(p|powers)/.test(plan) ? "  Trade I " + reach[0] + ", II " + reach[1] + ", III " + reach[2] : ""));
   });
 }
 const process_flags = { seats: arguments[4] === "seats" };
