@@ -22,6 +22,7 @@
 # 19. Tests game feel: the next-step chip, the boycott tally and trouble markers (tools/tests/juice.js).
 # 20. Tests moving prices: repeatable, told a year ahead, and true (tools/tests/prices.js).
 # 21. Tests Powers: deed then pay, the Trade road, old saves (tools/tests/powers.js).
+# 22. Tests home goods: Timber, the buying limit, the full storehouse, Rum (tools/tests/goods.js).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -142,6 +143,11 @@ echo "21. Powers: deed, then pay; the Trade road (tools/tests/powers.js)"
 result=$("$JSC" tools/tests/powers.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "Powers test failed"
+
+echo "22. Home goods: Timber in every building, the buying limit, the full storehouse, Rum (tools/tests/goods.js)"
+result=$("$JSC" tools/tests/goods.js -- "$PWD" 2>&1)
+echo "$result" | sed 's/^/   /'
+echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "goods test failed"
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

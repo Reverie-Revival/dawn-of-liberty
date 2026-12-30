@@ -559,7 +559,7 @@ var DolPlay = (function () {
           var msg = (v.errors || []).join(" ");
           if (msg.indexOf("afford") >= 0) why = "Not enough Coin left this year";
           else if (msg.indexOf("boycott") >= 0) why = "The boycott blocks buying Imported Goods";
-          else why = ((v.errors && v.errors[0]) || "The engine will not take this order now").replace(/^order \d+: /, "");
+          else why = ((v.errors && v.errors[0]) || "The engine will not take this order now").replace(/^order \d+: /, "").replace(/^you can buy/, "You can buy");
         }
       }
       var e = { order: { type: "invest", sector: sec.id, town: t.id }, label: FITS[sec.id].label, sector: sec.id, town: t.id, townName: t.name, cost: cost,
@@ -1170,6 +1170,10 @@ var DolPlay = (function () {
     } finally { c.pol = saved; }
     return out;
   }
+  // Chunk 4: the buying limit and this year's needs, counting the orders in the draft (goods keyed by the plain keys).
+  function byPlainKey(o) { var r = {}; Object.keys(o).forEach(function (gid) { r[GOOD_KEYS[gid]] = o[gid]; }); return r; }
+  function buyLimit() { need(); var b = sim().buyLimit(G.state, G.eid, engineOrders(G.draft)); return { limit: b.limit, used: byPlainKey(b.used), left: byPlainKey(b.left) }; }
+  function goodUses() { need(); return byPlainKey(sim().goodUses(G.state, G.eid, engineOrders(G.draft))); }
   function dealAnswer(deal) { need(); var a = sim().dealAnswer(G.state, G.eid, deal); if (a) a.text = plainGoods(a.text); return a; }
 
   // Tests hand in fakes here (a T13 table, a save store). Passing nothing resets to the real ones.
@@ -1181,6 +1185,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
+    market: market, goodsStrip: goodsStrip, buyLimit: buyLimit, goodUses: goodUses, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
   };
 })();
