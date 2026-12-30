@@ -8,6 +8,8 @@ function check(ok, msg) { if (!ok) { problems++; print("  BUG: " + msg); } }
 const SOUTH = ["maryland", "virginia", "north-carolina", "south-carolina", "georgia"];
 const HARBOUR = ["shipyards", "fisheries", "trading"];
 let waterGap = 0, farthest = 0;
+const shoreside = [];   // lots with water within 35 m (harbour) or 12 m: only a town squeezed by water may have one
+const dryBoxAt = (plan, a, m) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every((c) => plan.landOK(a.u + c[0] * (a.w / 2 + m), a.v + c[1] * (a.d / 2 + m), 0));
 T13.TOWNS.forEach((t) => {
   const plan = Town.planFor(t, T13.colonyById[t.colony]), s = plan.builtSlots;
   const need = ["farms", "lumber", "militia", "schools"].concat(t.coastal ? HARBOUR : [], t.river ? ["mills"] : [], SOUTH.indexOf(t.colony) >= 0 ? ["plantations"] : []);
@@ -29,8 +31,28 @@ T13.TOWNS.forEach((t) => {
   }
   const houses = Town.radiusFor(t.pop);
   ["schools", "militia"].forEach((k) => s[k] && check(dist(k) <= Math.min(310, houses + 110), t.id + ": " + k + " is " + Math.round(dist(k)) + " m out, not in town (houses " + Math.round(houses) + ")"));
-  const rim = Math.max(120, Math.min(houses - 10, 180));
   ["farms", "lumber", "plantations"].forEach((k) => { if (!s[k]) return; farthest = Math.max(farthest, dist(k));
-    check(dist(k) >= rim, t.id + ": " + k + " is " + Math.round(dist(k)) + " m out, among the houses (rim " + Math.round(rim) + ")"); check(dist(k) <= 330, t.id + ": " + k + " is " + Math.round(dist(k)) + " m out, off the screen"); });
+    check(dist(k) >= 110, t.id + ": " + k + " is " + Math.round(dist(k)) + " m out, in the middle of town"); check(dist(k) <= 330, t.id + ": " + k + " is " + Math.round(dist(k)) + " m out, off the screen"); });
+  // Farms, plantations and lumber stand past the last houses: none behind them (away from town) or beside them, at the
+  // 1763 size, grown four times over, and as big as a town can ever be. Count the houses on each side of the lot.
+  [t.pop, t.pop * 4, 1e6].forEach((pop) => {
+    const houses = Town.slice(plan, pop).houses;
+    ["farms", "lumber", "plantations"].forEach((k) => {
+      if (!s[k]) return;
+      const a = s[k][0], out = Math.hypot(a.u, a.v), du = a.u / out, dv = a.v / out, r = Math.max(a.w, a.d) / 2;
+      const n = { behind: 0, left: 0, right: 0 };
+      houses.forEach((h) => {
+        const x = h.u - a.u, y = h.v - a.v, along = x * du + y * dv, across = y * du - x * dv;
+        if (along > r && along < r + 250 && Math.abs(across) < r + 25) n.behind++;
+        if (Math.abs(along) <= r && Math.abs(across) < r + 35) n[across < 0 ? "left" : "right"]++;
+      });
+      check(!n.behind && !n.left && !n.right, t.id + " (" + Math.round(pop) + " people): houses round the " + k + " lot: " + n.behind + " behind, " + n.left + " left, " + n.right + " right");
+    });
+  });
+  ["farms", "lumber", "plantations"].forEach((k) => { if (!s[k]) return; const a = s[k][0];
+    const wet = !dryBoxAt(plan, a, t.coastal ? 35 : 12); if (wet) shoreside.push(t.id + " " + k); });
+  if (s.lumber) { const a = s.lumber[0], near = Town.slice(plan, t.pop).trees.filter((tr) => Math.hypot(tr.u - a.u, tr.v - a.v) < 110).length;
+    check(near >= 12, t.id + ": only " + near + " trees by the lumber yard"); }
 });
+check(!shoreside.length, "on the water's edge: " + shoreside.join(", "));
 print(problems ? problems + " problem(s)" : "  ok: " + T13.TOWNS.length + " towns, lots in sensible places (widest beach " + Math.round(waterGap) + " m, farthest field " + Math.round(farthest) + " m)");

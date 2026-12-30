@@ -232,11 +232,13 @@
     }
     plan.specials = specials;
     plan.reserved = reserved;
+    plan.open = [];
     placeBuiltSlots(plan, streets, coastal, river, riverHalf, env.pop || 1500);
+    cutStreets(plan);
 
     // Every possible house lot along every street (both sides). They are filtered and ordered in finishPlan.
     const spots = [];
-    streets.forEach(function (st) {
+    plan.streets.forEach(function (st) {
       let carry = LOT_STEP * 0.5;
       for (let i = 0; i + 1 < st.pts.length; i++) {
         const a = st.pts[i], b = st.pts[i + 1], du = b[0] - a[0], dv = b[1] - a[1], seg = Math.hypot(du, dv) || 1;
@@ -262,13 +264,31 @@
   // dice), and kept free of houses, fields and trees by adding each spot to plan.reserved. A kind a town cannot use
   // (no harbour: no shipyard) gets no spot. Spots are tried in order and the first free one is used.
   // The rule (tools/tests/town.js checks it for every town): harbour buildings stand on dry land with their front at the
-  // water; mills by the river or the shore; schools and drill greens inside town; farms, plantations and lumber yards out past
-  // the houses, as far as a street view can still show them.
+  // water; mills by the river or the shore; schools and drill greens inside town; farms, plantations and lumber yards past
+  // the last houses, by the fields and trees. Each of those three keeps a wedge of open country behind it (plan.open): no
+  // house is ever built there, at any size, and side streets stop at its edge. So in a town too big to show its real edge,
+  // the countryside reaches in to a lot that a street view can still show.
   const HARBOUR_AT = { shipyards: -64, trading: 62, fisheries: -146, mills: 146 };   // favourite places along the shore (metres from the middle)
   const WATER_GAP = 6;            // metres of beach between a waterfront building and the water
   const OUTER_MIN = 150, OUTER_MAX = 235;   // how far out farms and lumber stand: past a small town's houses, never off the screen
   const OUTER_AT = { farms: 0, plantations: 180, lumber: 150 };   // favourite direction ON SCREEN (degrees, 0 = east): sideways, where there is most room
   const INNER_AT = { schools: 200, militia: 80 };   // favourite direction in the town's own frame
+  const OPEN_IN = 30, OPEN_SIDE = 55, OPEN_SPREAD = 0.75;   // open country: metres kept clear on the town side and beside the lot, and how it widens going out
+  const DRY_AROUND = 75;          // metres a field or lumber yard keeps from the water, so it is not part of the waterfront
+  const COUNTRY_BEHIND = 230;     // and the land must run on this far behind it (inland, never out to sea or over the river)
+  // Is this spot in the open country behind a farm, plantation or lumber yard (give or take `pad` metres)?
+  function inOpen(plan, u, v, pad) {
+    for (let i = 0; i < plan.open.length; i++) {
+      const o = plan.open[i], along = u * o.du + v * o.dv;
+      if (along < o.start - pad) continue;
+      if (Math.abs(v * o.du - u * o.dv) < o.half + OPEN_SPREAD * Math.max(0, along - o.start) + pad) return true;
+    }
+    return false;
+  }
+  function wedgeFor(u, v, w, d) {
+    const dist = Math.hypot(u, v) || 1, r = Math.max(w, d) / 2;
+    return { du: u / dist, dv: v / dist, start: dist - r - OPEN_IN, half: r + OPEN_SIDE };
+  }
 
   // The town's name sign floats over the top middle of a street view: a lot there would have its pin pushed somewhere else.
   function underSign(plan, u, v, pop) {
@@ -284,6 +304,13 @@
   }
   function dryBox(plan, u, v, w, d) {
     return [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(function (c) { return plan.landOK(u + c[0] * w / 2, v + c[1] * d / 2, 5); });
+  }
+  // A river can run between the corners of a box: all of it must be on one bank.
+  function oneBankOnly(plan, u, v, w, d) {
+    if (!plan.river) return true;
+    const side = function (x, y) { return y > plan.riverC(x); };
+    const first = side(u, v);
+    return [-0.5, -0.25, 0, 0.25, 0.5].every(function (f) { return side(u + f * w, v - d / 2) === first && side(u + f * w, v + d / 2) === first; });
   }
   function onSlot(plan, u, v, w, d) {
     return Object.keys(plan.builtSlots).some(function (k) {
@@ -316,10 +343,10 @@
   }
   function placeBuiltSlots(plan, streets, coastal, river, riverHalf, pop) {
     plan.reservedList = plan.reserved;
-    function offStreets(u, v, w, d) {
-      const reach = Math.max(w, d) / 2 + 4;
-      for (let i = 0; i < streets.length; i++) {
-        const pts = streets[i].pts;
+    function offStreets(u, v, w, d, which) {
+      const reach = Math.max(w, d) / 2 + 4, list = which || streets;
+      for (let i = 0; i < list.length; i++) {
+        const pts = list[i].pts;
         for (let k = 0; k < pts.length; k++) if (Math.abs(pts[k][0] - u) < w / 2 + 5 && Math.abs(pts[k][1] - v) < d / 2 + 5 && Math.hypot(pts[k][0] - u, pts[k][1] - v) < reach + 4) return false;
       }
       return true;
@@ -362,20 +389,49 @@
       });
     });
     const outer = clamp(houses + 30, OUTER_MIN, OUTER_MAX), rim = clamp(houses - 10, 120, 180), ct = Math.cos(plan.theta), st = Math.sin(plan.theta);
+    const roads = streets.filter(function (s) { return s.country; });   // side streets give way to farmland; the country roads do not
+    // Fields and lumber: well back from the water, off the roads, and with open country that swallows no school or drill green.
+    // A town hemmed in by water or roads gives up, in turn, some size, then the margin from the water.
     Object.keys(OUTER_AT).forEach(function (sector) {
-      place(sector, function () {
-        const out = [];
-        [0, 18, -18, 36, -36, 55, 80].forEach(function (dr) {
+      const b = BUILT[sector];
+      let w = b.w * BUILT_SCALE, d = b.d * BUILT_SCALE;
+      for (let shrink = 0; shrink < 7; shrink++, w *= 0.85, d *= 0.85) {
+        const dry = shrink < 3 ? DRY_AROUND : shrink < 4 ? 40 : shrink < 5 ? 14 : 0;
+        for (const dr of [0, 18, -18, 36, -36, 55, 80]) {
           for (let k = 0; k < 37; k++) {
             const a = (OUTER_AT[sector] + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 10) * Math.PI / 180;
             const x = Math.cos(a) * (outer + dr), y = Math.sin(a) * (outer + dr) * 0.8;   // screens are wider than tall
-            if (Math.hypot(x, y) >= rim) out.push([x * ct + y * st, -x * st + y * ct]);       // screen direction into the town's frame
+            if (Math.hypot(x, y) < (shrink < 5 ? rim : 110)) continue;
+            const u = x * ct + y * st, v = -x * st + y * ct;                               // screen direction into the town's frame
+            if (!dryBox(plan, u, v, w, d) || !dryBox(plan, u, v, w + dry * 2, d + dry * 2) || oneBankOnly(plan, u, v, w + dry * 2, d + dry * 2) === false || !boxFree(plan, u, v, w, d, 5)) continue;
+            if (shrink < 4 && underSign(plan, u, v, pop)) continue;
+            if (shrink < 6 && !offStreets(u, v, w, d, roads)) continue;
+            const wedge = wedgeFor(u, v, w, d), before = plan.open, back = Math.hypot(u, v) + COUNTRY_BEHIND;
+            if (shrink < 6 && !(plan.landOK(wedge.du * back, wedge.dv * back, dry) && oneBankOnly(plan, (u + wedge.du * back) / 2, (v + wedge.dv * back) / 2, Math.abs(wedge.du * back - u), Math.abs(wedge.dv * back - v)))) continue;
+            plan.open = [wedge];
+            const swallows = ["schools", "militia"].some(function (k2) { const s = plan.builtSlots[k2]; return s && inOpen(plan, s[0].u, s[0].v, 20); });
+            plan.open = before;
+            if (swallows && shrink < 6) continue;
+            plan.open.push(wedge);
+            takeSlot(plan, sector, u, v, w, d);
+            return;
           }
-        });
-        return out;
-      });
+        }
+      }
     });
     delete plan.reservedList;
+  }
+  // Side streets stop where the open country begins.
+  function cutStreets(plan) {
+    const out = [];
+    plan.streets.forEach(function (s) {
+      if (s.country) { s.id = out.length; out.push(s); return; }
+      let piece = [];
+      const end = function () { if (piece.length > 1) out.push({ id: out.length, kind: s.kind, cls: s.cls, country: false, bridge: s.bridge, pts: piece }); piece = []; };
+      s.pts.forEach(function (p) { if (inOpen(plan, p[0], p[1], 0)) end(); else piece.push(p); });
+      end();
+    });
+    plan.streets = out;
   }
 
   function makeHash(cell) {
@@ -402,7 +458,7 @@
     const cand = [];
     spots.forEach(function (s) {
       if (Math.hypot(s.u, s.v) > R_MAX * 0.9) return;
-      if (!plan.landOK(s.u, s.v, 10)) return;
+      if (!plan.landOK(s.u, s.v, 10) || inOpen(plan, s.u, s.v, 10)) return;
       for (let i = 0; i < plan.reserved.length; i++) {
         const r = plan.reserved[i];
         if (s.u > r.u0 - 5 && s.u < r.u1 + 5 && s.v > r.v0 - 5 && s.v < r.v1 + 5) return;
@@ -463,6 +519,19 @@
       plan.specials.forEach(function (sp) { if (Math.abs(sp.u - u) < sp.w / 2 + 6 && Math.abs(sp.v - v) < sp.d / 2 + 6) okTree = false; });
       if (okTree) trees.push({ u: u, v: v, r: 3 + rand() * 2.2, c: Math.floor(rand() * 3), dist: 0, green: true });
     }
+    // A wood beside the lumber yard: on its flanks and behind it (the side away from town).
+    const yard = plan.builtSlots.lumber && plan.builtSlots.lumber[0];
+    if (yard) {
+      const out = Math.hypot(yard.u, yard.v) || 1, du = yard.u / out, dv = yard.v / out, wood = rng(hashStr("wood:" + plan.seed));
+      for (let i = 0; i < 90; i++) {
+        const along = -10 + wood() * 100, across = (wood() < 0.5 ? -1 : 1) * wood() * (yard.w / 2 + 55);
+        const u = yard.u + du * along - dv * across, v = yard.v + dv * along + du * across, r = 2.8 + wood() * 3.2;
+        if (!plan.landOK(u, v, 5) || Math.abs(u - yard.u) < yard.w / 2 + r + 2 && Math.abs(v - yard.v) < yard.d / 2 + r + 2) continue;
+        if (plan.reserved.some(function (q, k) { return k > 0 && u > q.u0 - r && u < q.u1 + r && v > q.v0 - r && v < q.v1 + r; })) continue;
+        if (streetHash.near(u, v, 9, function (q) { return Math.hypot(q.u - u, q.v - v) < ROAD_HALF + r + 1.5; })) continue;
+        trees.push({ u: u, v: v, r: r, c: Math.floor(wood() * 3), dist: Math.hypot(u, v), wood: true });
+      }
+    }
     plan.trees = trees;
 
     // Fields on a loose grid. Which ones show depends on which houses exist (see slice).
@@ -481,7 +550,7 @@
       }
       if (!ok) continue;
       const t = rand();
-      fields.push({ u: fu, v: fv, w: w, d: d, kind: t < 0.5 ? 0 : t < 0.72 ? 1 : t < 0.9 ? 2 : 3, tone: rand(), dist: Math.hypot(fu, fv) }); // 0 ploughed, 1 pasture, 2 orchard, 3 meadow
+      fields.push({ u: fu, v: fv, w: w, d: d, kind: t < 0.5 ? 0 : t < 0.72 ? 1 : t < 0.9 ? 2 : 3, tone: rand(), dist: Math.hypot(fu, fv), open: inOpen(plan, fu, fv, 0) }); // 0 ploughed, 1 pasture, 2 orchard, 3 meadow
     }
     plan.fields = fields;
 
@@ -525,12 +594,12 @@
     const hh = makeHash(24);
     for (let i = 0; i < n; i++) hh.add(plan.houses[i], plan.houses[i].u, plan.houses[i].v);
     const trees = plan.trees.filter(function (t) {
-      if (t.green) return true;
+      if (t.green || t.wood) return true;
       if (t.dist < activeR * 0.35 && t.c !== 0) return false; // the crowded middle keeps only a few trees
       return !hh.near(t.u, t.v, 16, function (h) { return Math.hypot(h.u - t.u, h.v - t.v) < h.rr + t.r + 1.5; });
     });
     const fields = plan.fields.filter(function (f) {
-      if (f.dist < activeR * 0.9) return false;
+      if (f.dist < activeR * 0.9 && !f.open) return false;
       return !hh.near(f.u, f.v, Math.max(f.w, f.d) * 0.6 + 12, function (h) { return Math.abs(h.u - f.u) < f.w / 2 + 7 && Math.abs(h.v - f.v) < f.d / 2 + 7; });
     });
     const result = { n: n, pop: pop, activeR: activeR, houses: plan.houses.slice(0, n), specials: specials, ships: ships, trees: trees, fields: fields };
