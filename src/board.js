@@ -196,6 +196,7 @@ var DolBoard = (function () {
   var TABS = [
     { id: "letters", name: "Letters", kind: "letterlist", also: ["note", "news", "trouble"] },
     { id: "news", name: "News", kind: "yearnews" },
+    { id: "almanac", name: "Almanac", kind: "almanac" },
     { id: "history", name: "History", kind: "history" }
   ];
   var bar = null;

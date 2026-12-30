@@ -291,16 +291,16 @@ body[data-state="title"] .posttabs, body.matopen .posttabs, body.sweeping .postt
 }
 
 /* News and History are scrolls like the letters. */
-.dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"] {
+.dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"], .dolcard.scrollcard[data-kind="almanac"] {
   display: flex; flex-direction: column; overflow: visible; bottom: auto; width: 440px; max-width: calc(100vw - 52px); padding: 14px 0 12px;
   color: #3a2714; border: 0; border-radius: 5px; background: radial-gradient(circle at 50% 40%, #f8edcb, #e7d19a 85%, #cfae6d); box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
-.dolcard[data-kind="yearnews"]::before, .dolcard[data-kind="history"]::before, .dolcard[data-kind="yearnews"]::after, .dolcard[data-kind="history"]::after {
+.dolcard[data-kind="yearnews"]::before, .dolcard[data-kind="history"]::before, .dolcard[data-kind="almanac"]::before, .dolcard[data-kind="yearnews"]::after, .dolcard[data-kind="history"]::after, .dolcard[data-kind="almanac"]::after {
   content: ""; position: absolute; left: -12px; right: -12px; height: 20px; border-radius: 11px; pointer-events: none;
   background: linear-gradient(#a9824a, #f0dba6 45%, #8e6a38); box-shadow: 0 3px 6px rgba(0,0,0,0.35); }
 .dolcard.scrollcard[hidden] { display: none; }
 @media (max-width: 899px) {
-  .dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"] { top: calc(72px + var(--res-h, 32px)); left: 50%; right: auto; transform: translateX(-50%); }
-  .dolcard.scrollcard[data-kind="yearnews"].show, .dolcard.scrollcard[data-kind="history"].show { animation: none; }
+  .dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"], .dolcard.scrollcard[data-kind="almanac"] { top: calc(72px + var(--res-h, 32px)); left: 50%; right: auto; transform: translateX(-50%); }
+  .dolcard.scrollcard[data-kind="yearnews"].show, .dolcard.scrollcard[data-kind="history"].show, .dolcard.scrollcard[data-kind="almanac"].show { animation: none; }
 }
 .yearnews .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
 .yearnews .bacell { padding: 6px; text-align: center; border: 1px solid #8a6a2e; border-radius: 6px; background: rgba(255,255,255,0.35); }
@@ -334,3 +334,12 @@ body.towncard-open .council, body.towncard-open .standbadge, body.towncard-open 
   body .dolcard.scrollcard { max-height: calc(100vh / 1.25 - var(--topbar-h) - var(--res-h) - var(--bar-h) - 40px); }
   #panel { max-height: calc(100vh / 1.25 - var(--topbar-h) - var(--res-h) - var(--bar-h) - 24px); }
 }
+
+/* The Almanac (chunk 7): pins and the years ahead. */
+.almanac .al-pin, .almanac .al-year { margin: 6px 0; padding: 7px 9px; border: 1px solid #8a6a2e; border-radius: 6px; background: rgba(255,255,255,0.35); }
+.almanac .al-pin.ready { background: rgba(214,236,190,0.7); }
+.almanac ul { margin: 4px 0; padding-left: 4px; list-style: none; }
+.almanac li { margin: 3px 0; color: #7a2016; }
+.almanac li.ok, .almanac .al-year li { color: #2f2410; }
+.almanac li small { display: block; color: #5a4520; padding-left: 16px; }
+.almanac .al-row { display: flex; gap: 8px; }

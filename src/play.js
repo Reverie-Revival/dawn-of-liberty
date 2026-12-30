@@ -238,7 +238,7 @@ var DolPlay = (function () {
     stCache = null;
     pc = null; compOrders = null;
     G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null,
-      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null } };
+      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null }, pins: [] };
     G.council = startingCouncil();
     seedTowns();
     return true;
@@ -251,7 +251,7 @@ var DolPlay = (function () {
     need();
     // "final" is the vote result (null until the vote), so a finished game cannot be voted again after a reload.
     store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final,
-      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars });
+      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars, pins: G.pins });
     return true;
   }
   // Save after a change, unless autosave is off (URL test options turn it off).
@@ -265,7 +265,7 @@ var DolPlay = (function () {
     try { state = sim().upgrade(sim().restore(s.snap)); eng(s.player); } catch (err) { return false; }
     stCache = null; pc = null; compOrders = null;
     G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
-      built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null, goals: s.goals && s.goals.list ? s.goals : null, stars: s.stars && typeof s.stars.total === "number" ? s.stars : { total: 0, last: null } };
+      pins: Array.isArray(s.pins) ? s.pins.filter(function (x) { return typeof x === "string"; }) : [], built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null, goals: s.goals && s.goals.list ? s.goals : null, stars: s.stars && typeof s.stars.total === "number" ? s.stars : { total: 0, last: null } };
     G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
     repairTowns();
     fitDraft();
@@ -977,6 +977,85 @@ var DolPlay = (function () {
     if (!G.goals || G.goals.year !== G.state.year) G.goals = { year: G.state.year, list: DolPlans.goals(G.state, G.eid, computerSet()) };
     return G.goals.list;
   }
+  // PINNED GOALS (chunk 7): up to three things to work toward, each with what it needs and how to get the rest. Kept with the save.
+  // ids: "build:<sector>", "power:<road>", "boycott", "goal:<this year's mat goal>".
+  var PIN_MAX = 3;
+  function one(v) { return String(Math.round(v * 10) / 10); }
+  function colonyNow() { return G.state.c[sim().ids.indexOf(G.eid)]; }
+  function nextBoycott() { return rules().BOYCOTT_YEARS.filter(function (y) { return y >= G.state.year; })[0] || null; }
+  function need_(text, ok, how) { return { text: text, ok: !!ok, how: ok ? "" : how || "" }; }
+  function pinInfo(id) {
+    var bits = id.split(":"), kind = bits[0], key = bits[1], c = colonyNow(), R2 = rules();
+    if (kind === "build") {
+      var e = legal().invest.filter(function (x) { return x.sector === key; })[0], sec = R2.SECTORS.filter(function (x) { return x.id === key; })[0];
+      if (!e || !sec) return null;
+      var lim = buyLimit(), needs = [need_("Coin " + one(e.coin) + " (you have " + one(c.coin) + ")", c.coin >= e.coin, "Earn more, or spend less this year.")];
+      e.goods.forEach(function (n, g) {
+        if (n <= 0) return;
+        var gd = R2.GOODS[g], name = goodName(GOOD_KEYS[gd.id]);
+        // short of a good but still able to build = the order buys the rest, so it is not a missing need
+        var short = Math.max(0, n - c.g[g]);
+        needs.push(need_(name + " " + one(n) + " (in store " + one(c.g[g]) + (short && e.legal ? "; you will buy the rest" : "") + ")", !short || e.legal, "Swap for it, or keep it in the storehouse."));
+      });
+      if (!e.legal) needs.push(need_(plainGoods(e.why), false, ""));
+      return { id: id, name: "Build: " + sec.name, needs: needs, ready: e.legal, desk: "trade", tab: "build" };
+    }
+    if (kind === "power") {
+      var r = road(key); if (!r) return null;
+      var rg = r.rungs.filter(function (x) { return !x.owned; })[0];
+      if (!rg) return { id: id, name: r.name + ": every power is yours", needs: [], ready: true, desk: key === "trade" ? "trade" : "mission" };
+      return { id: id, name: rg.name, needs: [need_(rg.progress || rg.deed, rg.met, rg.deed + "."), need_("Coin " + one(rg.cost) + " (you have " + one(c.coin) + ")", c.coin >= rg.cost, "Earn more, or spend less this year.")],
+        ready: rg.met && c.coin >= rg.cost, desk: key === "trade" ? "trade" : "mission", tab: key === "trade" ? "ships" : null };
+    }
+    if (kind === "boycott") {
+      var y = nextBoycott(); if (!y) return { id: id, name: "The boycotts are over", needs: [], ready: true, desk: "assembly" };
+      var IMP2 = R2.GOODS.map(function (x) { return x.id; }).indexOf("imports"), want = c.pop * R2.IMPORT_NEED, have = c.g[IMP2];
+      var br = G.state.br.bj || [], last = br.filter(function (x) { return x; }).length, friends = neighbors().filter(function (n) { return n.word === "friend"; }).length;
+      var list = [need_(goodName(GOOD_KEYS.imports) + " in store " + one(have) + " of " + one(want), have >= want, "Buy from London with your cash crop, or swap for it. A full store softens the boycott."),
+        need_("Friends who may follow you: " + friends, friends >= 2, "Swap with other colonies, especially goods they cannot make.")];
+      if (last) list.push(need_("Colonies that joined last time: " + last + " (" + R2.BOYCOTT_NEEDED + " make it work)", last >= R2.BOYCOTT_NEEDED, "Each join makes others likelier next time."));
+      return { id: id, name: "Be ready for the " + y + " boycott", needs: list, ready: have >= want, desk: "assembly" };
+    }
+    if (kind === "goal") {
+      var x = goals().list.filter(function (q) { return q.id === key; })[0];
+      return x ? { id: id, name: "Goal: " + x.text, needs: [need_("On track with this year's orders", x.onTrack, x.how)], ready: x.onTrack, desk: x.desk } : null;
+    }
+    return null;
+  }
+  function pins() { need(); if (isOver()) return []; return (G.pins || []).map(pinInfo).filter(Boolean); }
+  function pinChoices() {
+    need(); if (isOver()) return [];
+    var ids = [], have = G.pins || [];
+    if (nextBoycott()) ids.push("boycott");
+    rules().ROADS.forEach(function (rd) { ids.push("power:" + rd.id); });
+    legal().invest.forEach(function (e) { if (!/nowhere|no ground|cannot grow|top/i.test(e.why)) ids.push("build:" + e.sector); });
+    goals().list.forEach(function (x) { ids.push("goal:" + x.id); });
+    return ids.filter(function (id) { return have.indexOf(id) < 0; }).map(pinInfo).filter(Boolean).map(function (p) { return { id: p.id, name: p.name }; });
+  }
+  function pin(id) {
+    need(); var list = (G.pins || []).filter(function (x) { return !!pinInfo(x); });
+    if (list.indexOf(id) >= 0) return { ok: true };
+    if (list.length >= PIN_MAX) return { ok: false, errors: ["You can pin " + PIN_MAX + " things. Unpin one first."] };
+    G.pins = list.concat([id]); persist(); return { ok: true };
+  }
+  function unpin(id) { need(); G.pins = (G.pins || []).filter(function (x) { return x !== id; }); persist(); }
+  // THE ALMANAC (chunk 7): what is coming this year and the next two.
+  function ahead() {
+    need(); var R2 = rules(), from = G.state.year, W = typeof DolLetterWords !== "undefined" ? DolLetterWords.YEARS : {}, out = [];
+    var rumor = sim().priceRumor ? sim().priceRumor(G.state) : null;
+    for (var y = from; y <= Math.min(from + 2, R2.YEAR_END + 1); y++) {
+      var lines = [];
+      if (y > R2.YEAR_END) lines.push("The vote. The best ranked colony wins.");
+      else {
+        if (W[y] && W[y].title) lines.push(W[y].title + ".");
+        if (R2.BOYCOTT_YEARS.indexOf(y) >= 0) lines.push("A boycott of British goods is called. It works if " + R2.BOYCOTT_NEEDED + " of 13 join.");
+        if (R2.CONGRESS_YEARS.indexOf(y) >= 0) lines.push("A Congress of the colonies meets.");
+        if (y === from + 1 && rumor) lines.push(goodName(GOOD_KEYS[R2.GOODS[rumor.good].id]) + " prices are likely to " + (rumor.dir > 0 ? "jump" : "fall") + ".");
+      }
+      out.push({ year: y, lines: lines });
+    }
+    return out;
+  }
   function endStateNow() { return cached("end|" + previewKey(G.draft), function () { return runYear(G.draft).state; }); }
   // { year, stars (total so far), last (the year just judged, or null), list: [{ id, text, how, desk, plan, onTrack }] }
   function goals() {
@@ -1253,7 +1332,7 @@ var DolPlay = (function () {
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
-    preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
+    pins: pins, pinChoices: pinChoices, pin: pin, unpin: unpin, ahead: ahead, preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, neighbors: neighbors, mission: mission, road: road, buildsToward: buildsToward
   };
 })();

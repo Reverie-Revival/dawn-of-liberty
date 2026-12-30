@@ -810,8 +810,10 @@
         if (q.get("tab") || q.get("good")) DolPanels.showBoard(board, q.get("tab"), q.get("good"));
         else DolPanels.showScreen(q.get("screen"));
       }
+      // Test option: &pin=boycott,power:trade pins goals (for screenshots).
+      (q.get("pin") || "").split(",").forEach(function (id) { if (id && DolPlay.pin) DolPlay.pin(id); });
       // Test option: &side=letters|news|history opens that post tab (for screenshots).
-      if (q.get("side") && have("DolCards")) { const kind = { letters: "letterlist", news: "yearnews", history: "history" }[q.get("side")]; if (kind) setTimeout(function () { DolCards.open({ kind: kind, id: kind }); }, 200); }
+      if (q.get("side") && have("DolCards")) { const kind = { letters: "letterlist", news: "yearnews", almanac: "almanac", history: "history" }[q.get("side")]; if (kind) setTimeout(function () { DolCards.open({ kind: kind, id: kind }); }, 200); }
       // Test option: &townpop=norfolk opens the list behind that town's face (for screenshots).
       if (q.get("townpop") && have("DolMarkers")) setTimeout(function () { DolMarkers.openList(q.get("townpop")); }, 1500);
       if (q.get("expand") === "1") setTimeout(function () { const b = document.querySelector(".dexpand"); if (b) b.click(); }, 500);   // test option: the desk expanded

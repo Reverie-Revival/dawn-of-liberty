@@ -841,6 +841,40 @@ var DolCards = (function () {
     card.extras.push(box);
     return card;
   }
+  // Your pinned goals, what each still needs, and what is coming (chunk 7).
+  function buildAlmanac() {
+    const D = plays(); if (!D || !has(D, "pins")) return null;
+    const card = { scroll: true, noBack: true, name: "The Almanac", role: "What you are working toward, and what is coming", extras: [] };
+    const box = el("div", "almanac"), note = el("p", "al-note"); note.setAttribute("aria-live", "polite");
+    box.appendChild(el("h4", "sc-head", "Pinned goals"));
+    const pins = safe(function () { return D.pins(); }, []);
+    if (!pins.length) box.appendChild(el("p", "sc-small", "Pin up to three things below. This page will list what each still needs and how to get it."));
+    pins.forEach(function (p) {
+      const d = el("div", "al-pin" + (p.ready ? " ready" : ""));
+      d.appendChild(el("b", null, p.name + (p.ready ? "  \u2713 Ready" : "")));
+      const ul = el("ul");
+      p.needs.forEach(function (n) { const li = el("li", n.ok ? "ok" : "", (n.ok ? "\u2713 " : "\u2717 ") + n.text); if (n.how) li.appendChild(el("small", null, n.how)); ul.appendChild(li); });
+      d.appendChild(ul);
+      const row = el("div", "al-row");
+      if (p.desk && typeof DolPanels !== "undefined") row.appendChild(button("Show me", "hi-card", function () { close(); if (p.tab) DolPanels.showBoard(p.desk, p.tab); else DolPanels.showScreen("desk-" + p.desk); }));
+      row.appendChild(button("Unpin", "hi-card", function () { D.unpin(p.id); redraw(); }));
+      d.appendChild(row); box.appendChild(d);
+    });
+    box.appendChild(el("h4", "sc-head", "This year and the next two"));
+    safe(function () { return D.ahead(); }, []).forEach(function (y) {
+      const d = el("div", "al-year"); d.appendChild(el("b", null, String(y.year)));
+      const ul = el("ul"); y.lines.forEach(function (t) { ul.appendChild(el("li", null, t)); }); d.appendChild(ul); box.appendChild(d);
+    });
+    const choices = safe(function () { return D.pinChoices(); }, []);
+    if (choices.length && pins.length < 3) {
+      box.appendChild(el("h4", "sc-head", "Pin something"));
+      const row = el("div", "hi-cards");
+      choices.forEach(function (c) { row.appendChild(button("\ud83d\udccc " + c.name, "hi-card", function () { const r = D.pin(c.id); if (r && !r.ok) note.textContent = r.errors.join(" "); else redraw(); })); });
+      box.appendChild(row); box.appendChild(note);
+    }
+    card.extras.push(box);
+    return card;
+  }
   // The true story of every year so far, then every card with a "Did you know?" in your colony.
   function buildHistory() {
     const D = plays(); if (!D) return null;
@@ -1011,7 +1045,7 @@ var DolCards = (function () {
     actCache = {}; proconMarked = false;   // the catalogue is asked once per card drawn
     const card = spec.kind === "person" ? buildPerson(spec.id) : spec.kind === "town" ? buildTown(spec.id) : spec.kind === "building" ? buildBuilding(spec.id, spec.town)
       : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "note" ? buildNote() : spec.kind === "trouble" ? buildTrouble() : spec.kind === "law" ? buildLaw(spec.id) : spec.kind === "overview" ? buildOverview()
-      : spec.kind === "letterlist" ? buildLetterList() : spec.kind === "yearnews" ? buildYearNews() : spec.kind === "history" ? buildHistory() : null;
+      : spec.kind === "letterlist" ? buildLetterList() : spec.kind === "yearnews" ? buildYearNews() : spec.kind === "history" ? buildHistory() : spec.kind === "almanac" ? buildAlmanac() : null;
     if (!card) return false;
     if (card.scroll) return renderScroll(spec, card);
     const L = ensureLayer(); L.textContent = ""; L.dataset.kind = spec.kind; L.classList.remove("scrollcard");
