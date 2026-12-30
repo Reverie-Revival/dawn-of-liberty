@@ -64,7 +64,7 @@ const buy = (road, route) => route ? { type: "power", road: road, route: route }
   check(rep(old).owned === 0 && old.c[vi].sw === 0 && year(old, { list: [] }).state.c[vi].rt.length === 0, "an old save should upgrade");
   let st = S.newGame(9, { humans: [] });
   for (let y = 0; y < 13; y++) st = S.resolveYear(st, {}).state;
-  check(st.c.every((c) => !c.pw.trade && !c.rt.length), "computers should not buy Powers yet");
+  check(st.c.some((c) => Object.keys(c.pw).length), "computer colonies should buy Powers too (chunk 14)");
 }
 // 6. Through DolPlay: the draft shows next prices at once, the buy shows as ordered, and What happened announces the deed.
 {

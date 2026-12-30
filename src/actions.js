@@ -677,12 +677,21 @@ var DolActions = (function () {
     return (parts || []).map(function (p) {
       if (p.kind === "swaps") return p.have + " of " + p.need + " swaps";
       if (p.kind === "routeYears") return p.have + " of " + p.need + " years";
+      if (p.kind === "stat" || p.kind === "coin" || p.kind === "ventures") return p.have + " of " + p.need + " " + p.word;
+      if (p.kind === "act") return p.have >= 1 ? p.word + " in place" : "not yet " + p.word;
       var h = HOUSE[p.sector] || p.sector;
       return p.need <= 1 ? (p.have >= 1 ? h + " built" : "no " + h + " yet") : h + " level " + p.have + " of " + p.need;
     }).join(", ");
   }
   // One rung of a road (DolPlay.road(id).rungs[n]) -> the sentence for its deed. Order slot rungs say "Needs ...": turn it into "Do ...".
   function rungDeed(rg) {
+    if (rg.parts && rg.parts.some(function (p) { return ["stat", "coin", "act", "ventures"].indexOf(p.kind) >= 0; })) {
+      return "Needs " + rg.parts.map(function (p) {
+        if (p.kind === "act") return p.word;
+        if (p.kind === "level") return (HOUSE[p.sector] || p.sector) + " level " + p.need;
+        return p.kind === "stat" && p.word.indexOf("swaps") < 0 && !/boycotts/.test(p.word) ? p.word + " " + p.need : p.need + " " + p.word;
+      }).join(" and ");
+    }
     if (rg.parts) return deedSentence(rg.parts);
     var d = String(rg.deed || "").replace(/^Needs /, "");
     return /Mission steps?$/.test(d) ? "Do " + d : /goal met$/.test(d) ? "Meet " + d.replace(/ met$/, "") : cap(d);

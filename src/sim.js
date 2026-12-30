@@ -82,10 +82,14 @@ var DolSim = (function () {
   // shipped, c.sw = swaps made. The Mission road is the order slots, so its count is c.sl.
   var ROAD_IDX = {}; R.ROADS.forEach(function (r, i) { ROAD_IDX[r.id] = i; });
   function powerCount(c, road) { return road === "mission" ? c.sl || 0 : (c.pw && c.pw[road]) || 0; }
+  // What a colony's powers add up to for one thing they give (a number), over every rung it owns.
+  function powerSum(c, key) { var n = 0; R.ROADS.forEach(function (r) { (r.rungs || []).slice(0, powerCount(c, r.id)).forEach(function (g) { if (typeof g[key] === "number") n += g[key]; }); }); return n; }
   function powerHas(c, flag) { return R.ROADS.some(function (r) { return (r.rungs || []).slice(0, powerCount(c, r.id)).some(function (g) { return g[flag]; }); }); }
   function deedPart(c, d) {
-    var have = d.kind === "swaps" ? c.sw || 0 : d.kind === "routeYears" ? c.ru || 0 : d.kind === "level" ? c.s[SECTOR_IDX[d.sector]] : 0;
-    return { kind: d.kind, sector: d.sector || "", word: d.word, have: Math.min(have, d.at), need: d.at, met: have >= d.at };
+    var at = d.kind === "act" ? 1 : d.kind === "coin" ? Math.round(d.at * labour(c)) : d.at;
+    var have = d.kind === "swaps" ? c.sw || 0 : d.kind === "routeYears" ? c.ru || 0 : d.kind === "level" ? c.s[SECTOR_IDX[d.sector]] : d.kind === "coin" ? Math.floor(Math.max(0, c.coin))
+      : d.kind === "stat" ? Math.floor(c[d.key] || 0) : d.kind === "ventures" ? (c.jv || []).length : d.kind === "act" ? (c.sa[ACT_IDX[d.id]] ? 1 : 0) : 0;
+    return { kind: d.kind, sector: d.sector || "", word: d.word, have: Math.min(have, at), need: at, met: have >= at };
   }
   function deedWords(parts) { return parts.map(function (p) { return p.word + " " + p.have + " of " + p.need; }).join(", "); }
   // How many units of a good a colony can expect to have to sell this autumn (storehouse plus this year's surplus), for "what would it do for me".
@@ -210,7 +214,7 @@ var DolSim = (function () {
   function holdMode(c, g) { return c.pol[P_HOLD + g] || 0; }
   // The stock a colony always keeps back (the old rule): a good's small keep, or 70% of a year's Food.
   function baseKeep(c, g) { return g === PROV ? c.pop * R.FOOD_NEED * (c.rn ? 0.9 : 1) * 0.7 : R.GOODS[g].keep; }
-  function storageCap(c, g) { return R.GOODS[g].cap * (0.5 + R.STORAGE_PER_LABOUR * Math.sqrt(c.pop) / 20); }
+  function storageCap(c, g) { return R.GOODS[g].cap * (0.5 + R.STORAGE_PER_LABOUR * Math.sqrt(c.pop) / 20) * (1 + powerSum(c, "store")); }
   // Goods count at their middle price, except goods being HELD (above the usual keep), which count at today's market price less a storage discount.
   function goodsValue(c, s) {
     var v = 0;
@@ -224,7 +228,7 @@ var DolSim = (function () {
     return v;
   }
   // Fixed-price orders cost more in a big colony and less in a small one (like investments), so small colonies can compete.
-  function orderCoin(c, base) { return r2(Math.max(1, base * labour(c))); }
+  function orderCoin(c, base) { return r2(Math.max(1, base * labour(c) * (1 - powerSum(c, "discount")))); }
   // Underdog help (published rule): a colony that has lost a quarter of its people or sunk deep into debt is "rebuilding".
   // Rebuilding colonies pay less for investments and attract more newcomers, so nobody is stuck at the bottom.
   function rebuilding(c) { return c.pop < c.p0 * R.RELIEF_POP_LINE || c.coin < R.RELIEF_DEBT_LINE; }
@@ -306,6 +310,7 @@ var DolSim = (function () {
     add("focus", "your focus", focusFx(c).growth || 0);
     add("hunger", "hunger", -R.GROWTH_HUNGER * c.hg);
     add("rebuild", "rebuilding help", rebuilding(c) ? R.RELIEF_GROWTH : 0);
+    add("powers", "your powers", powerSum(c, "growth"));
     var direct = 0, total = 0;
     P.forEach(function (p) { direct += p.v; });
     total = direct;
@@ -1278,6 +1283,7 @@ var DolSim = (function () {
     }
     if (P.aid > 0) cand.push({ score: 4 * P.aid, order: { type: "aid", to: "common", amount: P.aidAmount }, cost: P.aidAmount });
     if (P.muster > 0 && c.def < 90) cand.push({ score: P.muster * (3 + (c.def < 30 ? 2 : 0) + (year >= 1773 ? 3 : 0)), order: { type: "muster" }, cost: L.muster.cost });
+    L.powers.forEach(function (pw) { if (pw.legal && !pw.route && pw.road !== "trade" && year <= 1771 && c.coin >= pw.cost * 3) cand.push({ score: 4, order: { type: "power", road: pw.road }, cost: pw.cost }); });
     if (P.petition > 0) cand.push({ score: P.petition * 3 * (early ? 1.3 : 0.8), order: { type: "petition" }, cost: 0 });
     if (P.leader > 0 && L.recruit.legal) cand.push({ score: P.leader * 3.5, order: { type: "recruit" }, cost: L.recruit.cost });
     if (P.sympathy > 0 && L.sympathy.length) {
@@ -1309,24 +1315,25 @@ var DolSim = (function () {
     // (it would otherwise let petitions and gifts crowd its Coin out). Everything else keeps to the slots.
     var list = [], slots = slotsFor(c), usedSector = {}, usedOnce = {}, aidCount = 0, extra = P.extraBuilds || 0;
     // Order slots, by the same rule as a player. A computer opens one only when there is more to do than room for it and Coin is lying idle (see R.SLOTS.computerSpare).
-    var wanted = (wantMission ? 1 : 0) + cand.filter(function (x) { return x.score > 0 && x.order.type !== "invest"; }).length, opened = 0;
+    var wanted = (wantMission ? 1 : 0) + cand.filter(function (x) { return x.score > 0 && x.order.type !== "invest" && x.order.type !== "power"; }).length, opened = 0;
     if (L.slot && L.slot.legal && wanted > openSlots(c) && L.slot.cost * R.SLOTS.computerSpare <= budget) { list.push({ type: "slot" }); opened = 1; }
     if (ship) { list.push(ship); opened++; }      // a shipment uses no order slot
     for (k = 0; k < cand.length && list.length - opened < slots + extra; k++) {
       var cd = cand[k], o = cd.order;
       if (cd.score <= 0) continue;
-      if (list.length - opened >= slots && o.type !== "invest") continue;
+      if (list.length - opened >= slots && o.type !== "invest" && o.type !== "power") continue;
       if (o.type === "invest") { if (usedSector[o.sector]) continue; usedSector[o.sector] = 1; }
       else if (o.type === "aid") { if (aidCount >= R.AID_MAX_PER_YEAR) continue; if (usedOnce["a" + o.to]) continue; usedOnce["a" + o.to] = 1; aidCount++; }
       else if (o.type === "deal") { if (usedOnce.deal) continue; usedOnce.deal = 1; }
       else if (o.type === "act") { if (usedOnce["act" + o.act]) continue; usedOnce["act" + o.act] = 1; }
+      else if (o.type === "power") { /* a power takes no order slot */ }
       else if (usedOnce[o.type]) continue; else usedOnce[o.type] = 1;
       // Ask the whole-draft check before keeping it: two buildings share one storehouse, and the second may need goods the first used.
       // The check includes the Mission step that is appended last (its Coin was set aside, and it must still fit), and it prices
       // every level and every bought good for real. The Coin kept in reserve is held back by comparing against coin - reserve.
       var trial = validateOrders(s, colonyId, { pol: pol, list: list.concat([o], wantMission ? [{ type: "mission" }] : []) });
       if (!trial.ok || trial.cost > Math.max(0, c.coin - P.reserve) + 1e-9) { if (o.type === "invest") delete usedSector[o.sector]; continue; }
-      list.push(o);
+      list.push(o); if (o.type === "power") opened++;
     }
     if (wantMission) list.push({ type: "mission" });
     var orders = { pol: pol, list: list };
@@ -1692,6 +1699,7 @@ var DolSim = (function () {
       for (g = 0; g < GN; g++) prod[g] = d.land[g] * L * R.LAND_YIELD * conF;
       prod[FURS] += fursTrade(c, ci); rp.fursTrade = fursTrade(c, ci);
       if (westPays(c, ci)) { prod[PROV] *= R.WEST_PAYS.food; prod[CASH] *= R.WEST_PAYS.cash; prod[FURS] += R.WEST_PAYS.furs * R.FRONTIER_EXPOSURE[d.id] * lab; rp.westPays = 1; }
+      prod[FURS] += powerSum(c, "furs") * (R.FRONTIER_EXPOSURE[d.id] || 0) * lab; prod[PROV] *= 1 + powerSum(c, "farms");
       var upkeep = 0, evs = c.ev, fxE = R.EVENT_FX, inocF = c.sa[ACT_IDX.inoculate] ? fxE.smallpox.inoc : 1, granF = c.sa[ACT_IDX.granary] ? fxE.harvest.granary : 1;
       for (k = 0; k < SN; k++) {
         var lvl = c.s[k]; if (!lvl) continue;
@@ -1818,7 +1826,7 @@ var DolSim = (function () {
         // the price of holding: held Food rots, and any held goods are a target when the frontier is unquiet
         var held = mode > 0 ? Math.max(0, c.g[g] - usual) : 0;
         if (held > 0) {
-          var rot = g === PROV ? held * R.SPOIL_FOOD : 0, raid = c.fp < R.FRONTIER.raidsBelow ? (held - rot) * R.RAID_LOSS : 0;
+          var rot = g === PROV && !powerHas(c, "noRot") ? held * R.SPOIL_FOOD : 0, raid = c.fp < R.FRONTIER.raidsBelow ? (held - rot) * R.RAID_LOSS : 0;
           if (rot + raid > 0.05) {
             c.g[g] -= rot + raid; rp.lost[g] += rot + raid;
             note(ev, ci, (rot > 0.05 ? r2(rot) + " " + R.GOODS[g].name + " spoiled in the storehouse. " : "") + (raid > 0.05 ? "Raiders carried off " + r2(raid) + " " + R.GOODS[g].name + " from the storehouse (Frontier Peace is low)." : ""));
@@ -1866,9 +1874,9 @@ var DolSim = (function () {
     }
 
     // f. meters: Patriot sentiment, Contentment, Crown Suspicion, Crown Favor, Defense
-    var avgPat = avg(s, "pat"), joinCount = 0, congressCount = 0, aidTotal = 0, petTotal = 0, dealTotal = 0;
-    for (i = 0; i < N; i++) { joinCount += T[i].joined; aidTotal += T[i].aid; petTotal += T[i].pet; dealTotal += T[i].deals; }
-    var bw = called && joinCount >= R.BOYCOTT_NEEDED;
+    var avgPat = avg(s, "pat"), joinCount = 0, extraVotes = 0, congressCount = 0, aidTotal = 0, petTotal = 0, dealTotal = 0;
+    for (i = 0; i < N; i++) { joinCount += T[i].joined; if (T[i].joined && powerHas(s.c[i], "twoVotes")) extraVotes++; aidTotal += T[i].aid; petTotal += T[i].pet; dealTotal += T[i].deals; }
+    var bw = called && joinCount + extraVotes >= R.BOYCOTT_NEEDED;
     var actPat = 0, actCon = 0;
     if (br.su) { actPat += R.ACT_PATRIOT.sugar; actCon += R.ACT_CONTENT.sugar; }
     if (stampOn) { actPat += R.ACT_PATRIOT.stamp; actCon += R.ACT_CONTENT.stamp; }
@@ -1886,11 +1894,15 @@ var DolSim = (function () {
         (focusFx(c).pat || 0) + R.PATRIOT_DRIFT * (avgPat - c.pat) - R.PATRIOT_DECAY * (c.pat - R.PATRIOT_REST) - R.PATRIOT_FAVOR * c.fav + (c.st && c.path === 1 ? R.SHADOW_PATRIOT : 0) + (c.st && c.path === 2 ? R.LOYALIST_PATRIOT : 0);
       if (year === 1774) dpat += R.COERCIVE_BACKLASH * m;
       if (br.te && stance === 2 && year === 1773) dpat += R.TEA_DEFY_PATRIOT;
-      var troopsHere = c.sus > R.TROOPS_LINE ? 1 : 0;
+      var troopsHere = c.sus > R.TROOPS_LINE && !powerHas(c, "noTroops") ? 1 : 0;
+      // what the powers give every year (chunks 12 to 14)
+      c.coin += powerSum(c, "coin") * labour(c); c.def = Math.min(100, c.def + powerSum(c, "def")); c.gw += powerSum(c, "gw"); c.sus = Math.max(0, c.sus - powerSum(c, "calm"));
+      addInfluence(c, powerSum(c, "inf")); addService(c, powerSum(c, "svc"));
       dpat += troopsHere * 0.8 + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsPat : 0);
       c.pat = clamp(c.pat + dpat, 0, 100);
       // Crown Suspicion and Crown Favor
       var calm = westPushed(c) ? Math.max(0, R.STANCE_SUSPICION[stance]) : R.STANCE_SUSPICION[stance];      // obeying calms nobody while you settle past the Line
+      if (stance === 2 && powerHas(c, "defyHalf")) calm *= 0.5;
       var dsus = (focusFx(c).sus || 0) + calm + (t2.joined ? R.SUSPICION_BOYCOTT : 0) + (t2.seized * R.SUSPICION_SMUGGLE_SEIZED + t2.passed * R.SUSPICION_SMUGGLE_PASSED) / labour(c) + R.COLONIES[i].crownWatch + (c.pol[P_WEST] ? R.WEST_SUSPICION : 0) +
         (br.te && year === 1773 && stance === 2 ? R.TEA_DEFY_SUSPICION : 0) + (c.st && c.path === 2 ? R.LOYALIST_SUSPICION : 0);
       c.sus = clamp(c.sus * R.SUSPICION_KEEP + dsus, 0, 100);
@@ -1982,7 +1994,7 @@ var DolSim = (function () {
       if (bw) for (i = 0; i < N; i++) if (!T[i].joined) { s.c[i].gw = Math.max(0, s.c[i].gw + R.FREE_RIDER_GOODWILL); note(ev, i, "Free-rider: the boycott worked without you. Goodwill falls."); }
     }
     // old friendships and quarrels fade
-    for (i = 0; i < N; i++) for (var q3 = i + 1; q3 < N; q3++) { var sv = standing(s, i, q3); if (sv) addStanding(s, i, q3, sv > 0 ? -Math.min(sv, R.REL.fade) : Math.min(-sv, R.REL.fade)); }
+    for (i = 0; i < N; i++) for (var q3 = i + 1; q3 < N; q3++) { var sv = standing(s, i, q3); if (sv && !(sv > 0 && (powerHas(s.c[i], "loyal") || powerHas(s.c[q3], "loyal")))) addStanding(s, i, q3, sv > 0 ? -Math.min(sv, R.REL.fade) : Math.min(-sv, R.REL.fade)); }
     br.np = petTotal;
     if (R.CONGRESS_YEARS.indexOf(year) >= 0) {
       var host = -1, hv = -1e9;

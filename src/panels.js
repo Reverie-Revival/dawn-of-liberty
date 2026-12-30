@@ -610,7 +610,7 @@
   const HOLD_TIPS = { sell: "Sell it all at the autumn market, keeping only a little.", keep: "Keep a reserve for your buildings and for swaps; sell the rest.", hold: "Hold it all until the storehouse is full." };
   function goodIcon(id, px) { return iconEl(GOOD_ICON[id], px); }
   // ---- 3b. The Treasury board: Storehouse, Taxes, Money, The books ----------------------------------------------------------------
-  const TREASURY_TABS = [{ id: "store", name: "Storehouse" }, { id: "taxes", name: "Taxes" }, { id: "money", name: "Money" }, { id: "books", name: "The books" }];
+  const TREASURY_TABS = [{ id: "store", name: "Storehouse" }, { id: "taxes", name: "Taxes" }, { id: "money", name: "Money" }, { id: "powers", name: "Powers" }, { id: "books", name: "The books" }];
   const MISSION_TABS = [{ id: "mission", name: "The mission" }, { id: "slots", name: "Order slots" }];
   // Each good's job in three words. Only what is true in the rules today.
   const GOOD_JOB = { provisions: "Grows families", cash: "Buys from London", timber: "Builds everything", furs: "Wins the Crown", rum: "Brings people together", imports: "Equips your colony" };
@@ -789,7 +789,8 @@
       meter = { key: "prices", label: "Prices", text: String(Math.round(m.prices)), value: m.prices, min: 50, max: 150, note: m.prices > 100.5 ? "Dear: everything costs more" : "Normal",
         bands: [{ to: 100.5, cls: "good", label: "100 is normal" }, { to: 150, cls: "bad", label: "paper money: dearer" }] };
       moneyTab(body, D, ents, legal, m);
-    } else booksTab(body, legal);
+    } else if (tab === "powers") { const lad = powerLadder("treasury"); if (lad) body.appendChild(lad); }
+    else booksTab(body, legal);
     const spec = { tabs: TREASURY_TABS, tab: tab, onTab: function (id) { pickTab("treasury", id); }, meter: meter, body: body };
     if (!notice && chk && chk.ok === false) body.insertBefore(el("p", "dnotice", (chk.errors || []).join(" ")), body.firstChild);
     return spec;
@@ -831,14 +832,14 @@
   // A tab's parts: "law:<key>", "info:<name>", "orders", "council" (invitations and Council jobs), "ventures", "builds".
   const PLACE_TABS = {
     people: [{ id: "growth", name: "Growth", parts: ["info:growth"] }, { id: "laws", name: "Laws", parts: ["law:land", "law:tol"] },
-      { id: "acts", name: "Acts", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }],
+      { id: "acts", name: "Acts", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }, { id: "powers", name: "Powers", parts: ["power:people"] }],
     assembly: [{ id: "answer", name: "Answer", parts: ["law:stance", "law:boycott"] }, { id: "acts", name: "Acts", parts: ["orders", "info:committees"] },
-      { id: "council", name: "Council", parts: ["council"] }, { id: "crown", name: "Crown", parts: ["info:favor", "info:mission"] }],
+      { id: "council", name: "Council", parts: ["council"] }, { id: "crown", name: "Crown", parts: ["info:favor", "info:mission"] }, { id: "powers", name: "Powers", parts: ["power:crown", "power:liberty"] }],
     letters: [{ id: "friends", name: "Friends", parts: ["info:friends"] }, { id: "send", name: "Send", parts: ["orders"] },
-      { id: "ventures", name: "Ventures", parts: ["ventures"] }, { id: "britain", name: "Britain", parts: ["info:britain"] }],
-    militia: [{ id: "defense", name: "Defense", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }],
+      { id: "ventures", name: "Ventures", parts: ["ventures"] }, { id: "britain", name: "Britain", parts: ["info:britain"] }, { id: "powers", name: "Powers", parts: ["power:allies"] }],
+    militia: [{ id: "defense", name: "Defense", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }, { id: "powers", name: "Powers", parts: ["power:militia"] }],
     frontier: [{ id: "west", name: "The Line", parts: ["law:west"] }, { id: "acts", name: "Acts", parts: ["orders"] },
-      { id: "trust", name: "Trust", parts: ["info:chain"] }]
+      { id: "trust", name: "Trust", parts: ["info:chain"] }, { id: "powers", name: "Powers", parts: ["power:frontier"] }]
   };
   const placePage = {};
   function placeMeter(key, m, legal) {
@@ -869,6 +870,10 @@
     box.appendChild(keyed(button("See all your neighbors", "small tlink", function () { hide(); DolCards.open({ kind: "overview", id: "neighbors" }); }), "toneighbors"));
     return box;
   }
+  function powerLadder(id) {
+    if (typeof DolPowers === "undefined") return null;
+    return DolPowers.ladder(id, function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); });
+  }
   function placeBoard(D, legal, m, chk) {
     const tabs = PLACE_TABS[D.key], ents = deskEntries(D.key), draft = DolPlay.draft();
     const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
@@ -895,6 +900,8 @@
           const o = starred(e, pk); o.ctx = e.order.person ? { person: e.order.person } : {}; return entryTile(e, o); });
         if (common.length) tiles.push(aidCard(common));
         chunk(tiles, 3);
+      } else if (what === "power") {
+        const n = powerLadder(key); if (n) pages.push([n]);
       } else if (what === "builds") {
         chunk(groupBuilds(ents.towns).map(function (g) { return buildCard(g, draft, legal); }), 2);
       } else if (key === "growth") { const n = growthPanel(legal); if (n) pages.push([n]); }
