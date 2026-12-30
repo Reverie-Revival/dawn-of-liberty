@@ -1,0 +1,185 @@
+// DAWN OF LIBERTY: the boards and the post tabs (contract sections 1 to 3).
+//
+// A BOARD is one of the eight places (or, later, a town): the thing on the LEFT that you press. Every board is drawn by the one
+// function here (DolBoard.draw) from plain data, so all eight look and behave the same:
+//   header   title, the question in italics, the score pile it fills and your true place in that pile
+//   meter    (only if the place has one) a bar with coloured bands, a marker and one line about now
+//   tabs     at most four
+//   body     whatever the place puts there (tiles, rows, or a long desk that scrolls)
+//   road     (only if its power road exists) three medals and the next deed in one line
+// The POST tabs on the right edge (Letters, News, History) open the things you only read; they are built at the bottom.
+//
+// This file keeps no game state and decides no rules. All text goes on the page with textContent, never innerHTML.
+var DolBoard = (function () {
+  "use strict";
+
+  // ---- 1. The eight places (contract section 2) ---------------------------------------------------------------------------
+  // pile names are the score piles of sim.js finalScores; two piles = the board fills both.
+  var PLACES = [
+    { key: "treasury", question: "What do we keep, sell and spend?", fills: ["wealth"] },
+    { key: "trade", question: "What do we build, and where do we ship?", fills: ["wealth"] },
+    { key: "people", question: "How do we grow and keep folks happy?", fills: ["people"] },
+    { key: "assembly", question: "Do we obey, ask or defy?", fills: ["service"] },
+    { key: "letters", question: "Who are our friends?", fills: ["influence"] },
+    { key: "militia", question: "Can we protect ourselves and others?", fills: ["service"] },
+    { key: "frontier", question: "Peace in the west, or push past the Line?", fills: ["people", "wealth"] },
+    { key: "mission", question: "What is our own path?", fills: ["mission"] }
+  ];
+  var BY_KEY = {}; PLACES.forEach(function (p) { BY_KEY[p.key] = p; });
+  var PILE = { wealth: "Wealth", people: "People", service: "Service", influence: "Influence", mission: "Mission" };
+
+  // ---- 2. Pure helpers (tested in tools/tests/board.js) ----------------------------------------------------------------------
+  // Your place among the thirteen in one pile: one more than the number of colonies with more of it (ties share a place).
+  function pileRank(rows, pile) {
+    var mine = (rows || []).filter(function (r) { return r.you; })[0];
+    if (!mine) return null;
+    return 1 + rows.filter(function (r) { return r[pile] > mine[pile] + 1e-9; }).length;
+  }
+  function ordinal(n) { var v = n % 100, s = ["th", "st", "nd", "rd"]; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+  // "You are 9th of 13", or "People 6th, Wealth 9th of 13". Before a year has been played the order only reflects where each colony started.
+  function rankWords(fills, rows, ranked) {
+    if (!ranked || !rows || !rows.length) return "Not ranked yet";
+    if (fills.length === 1) { var n = pileRank(rows, fills[0]); return n ? "You are " + ordinal(n) + " of " + rows.length : ""; }
+    return fills.map(function (f) { return PILE[f] + " " + ordinal(pileRank(rows, f)); }).join(", ") + " of " + rows.length;
+  }
+  function fillsWords(fills) { return fills.map(function (f) { return PILE[f]; }).join(" and "); }
+  // Where a value sits on a meter, 0 to 100.
+  function meterAt(value, min, max) { return Math.max(0, Math.min(100, 100 * (value - min) / (max - min))); }
+
+  // ---- 3. Drawing ------------------------------------------------------------------------------------------------------------
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function button(label, cls, fn) { var b = el("button", cls, label); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; }
+  function safe(fn, d) { try { var v = fn(); return v === undefined || v === null ? d : v; } catch (e) { return d; } }
+
+  // The fills-and-rank corner of the header, from the game's own standings.
+  function scoreLine(place) {
+    var st = safe(function () { return DolPlay.standings(); }, null), sb = safe(function () { return DolPlay.scoreboard(); }, null);
+    var box = el("div", "bd-fills");
+    var a = el("span", null, "Fills "); a.appendChild(el("b", null, fillsWords(place.fills))); box.appendChild(a);
+    box.appendChild(el("span", "bd-rank", rankWords(place.fills, st && st.rows, !!sb && sb.ranked)));
+    return box;
+  }
+
+  // meter: { label, text (the value in words), note (what is happening now), value, min, max, bands: [{ to, cls: "bad"|"mid"|"good", label }] }
+  function meterNode(m) {
+    var box = el("div", "bd-meter"), min = m.min || 0, max = m.max || 100, from = min;
+    var head = el("div", "bd-mhead"); head.appendChild(el("b", null, m.label + " " + m.text)); head.appendChild(el("span", null, m.note || "")); box.appendChild(head);
+    var bar = el("div", "bd-bar"), words = el("div", "bd-bands");
+    m.bands.forEach(function (band) {
+      var share = (band.to - from) / (max - min) * 100; from = band.to;
+      var seg = el("i", band.cls); seg.style.width = share + "%"; bar.appendChild(seg);
+      var w = el("span", null, band.label || ""); w.style.width = share + "%"; words.appendChild(w);
+    });
+    var mark = el("u"); mark.style.left = meterAt(m.value, min, max) + "%"; bar.appendChild(mark);
+    box.setAttribute("role", "img"); box.setAttribute("aria-label", m.label + " " + m.text + ". " + (m.note || ""));
+    box.appendChild(bar); box.appendChild(words);
+    return box;
+  }
+
+  // tabs: [{ id, name }]; arrows move between them (the usual keyboard way for tabs).
+  function tabsNode(tabs, current, onTab) {
+    var row = el("div", "bd-tabs"); row.setAttribute("role", "tablist");
+    tabs.forEach(function (t, i) {
+      var b = button(t.name, "bd-tab" + (t.id === current ? " on" : ""), function () { onTab(t.id); });
+      b.dataset.key = "tab:" + t.id; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", t.id === current ? "true" : "false");
+      b.tabIndex = t.id === current ? 0 : -1;
+      b.addEventListener("keydown", function (e) {
+        var d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!d) return;
+        e.preventDefault(); e.stopPropagation();
+        onTab(tabs[(i + d + tabs.length) % tabs.length].id);
+        var on = row.ownerDocument.querySelector("#decide .bd-tab.on"); if (on) on.focus({ preventScroll: true });
+      });
+      row.appendChild(b);
+    });
+    return row;
+  }
+
+  // road: a road report from DolPlay.road(id). Three medals, then the next deed and price; tapping it calls onOpen.
+  function roadNode(road, onOpen) {
+    if (!road || !road.rungs) return null;
+    var next = road.rungs.filter(function (r) { return !r.owned; })[0];
+    var b = button("", "bd-road", onOpen); b.dataset.key = "road"; b.setAttribute("data-tut", "road");
+    road.rungs.forEach(function (r, i) { b.appendChild(el("span", "bd-medal" + (r.owned ? " owned" : r === next && r.met ? " ready" : ""), r.owned ? "\u2713" : ["I", "II", "III"][i])); });
+    var words = el("span", "bd-roadwords");
+    if (next) {
+      words.appendChild(document.createTextNode("Next: ")); words.appendChild(el("b", null, next.name));
+      words.appendChild(document.createTextNode(next.ordered ? ". In your orders." : next.met ? ". Deed done: " + Math.round(next.cost) + " Coin." : ". " + next.deed + ", then " + Math.round(next.cost) + " Coin."));
+    } else words.textContent = "All three powers are yours.";
+    b.appendChild(words);
+    b.setAttribute("aria-label", words.textContent + " Open the powers.");
+    return b;
+  }
+
+  // THE ONE FUNCTION. spec: { key, title, icon (node), blurb?, tabs?, tab?, onTab?, meter?, body (node), road? (node), notice?, extras? ([buttons]), onClose }
+  function draw(host, spec) {
+    var place = BY_KEY[spec.key];
+    host.textContent = "";
+    host.dataset.board = spec.key;
+    host.setAttribute("aria-label", spec.title);
+    var head = el("div", "bd-head");
+    var left = el("div", "bd-titles");
+    var h = el("h2", null, spec.title); left.appendChild(h);
+    left.appendChild(el("p", "bd-q", place.question));
+    head.appendChild(left);
+    var right = el("div", "bd-right");
+    var btns = el("div", "bd-btns");
+    (spec.extras || []).forEach(function (x) { btns.appendChild(x); });
+    var x = button("\u00d7", "dclose bd-close", spec.onClose); x.setAttribute("aria-label", "Close " + spec.title); x.dataset.key = "close"; btns.appendChild(x);
+    right.appendChild(btns);
+    right.appendChild(scoreLine(place));
+    head.appendChild(right);
+    host.appendChild(head);
+    if (spec.meter) host.appendChild(meterNode(spec.meter));
+    if (spec.tabs && spec.tabs.length) host.appendChild(tabsNode(spec.tabs, spec.tab, spec.onTab));
+    if (spec.above) host.appendChild(spec.above);
+    var body = spec.body; body.classList.add("dbody", "bd-body"); host.appendChild(body);
+    if (spec.notice) { var n = el("p", "dnotice", spec.notice); n.setAttribute("role", "status"); host.appendChild(n); }
+    if (spec.road) host.appendChild(spec.road);
+    return body;
+  }
+
+  // ---- 4. The post tabs on the right edge: things you only read ------------------------------------------------------------------
+  // One open at a time; pressing the open tab again closes it. News appears once a year has been played (never an empty tab).
+  var TABS = [
+    { id: "letters", name: "Letters", kind: "letterlist", also: ["note", "news", "trouble"] },
+    { id: "news", name: "News", kind: "yearnews" },
+    { id: "history", name: "History", kind: "history" }
+  ];
+  var bar = null;
+  function openKind() { var c = document.querySelector(".dolcard"); return c && !c.hidden ? c.dataset.kind : null; }
+  function playing() { return document.body.dataset.state !== "title" && safe(function () { return !!DolPlay.player(); }, false); }
+  function refreshPosts() {
+    if (typeof document === "undefined" || !document.body) return;
+    if (!bar) { bar = el("nav", "posttabs"); bar.id = "posttabs"; bar.setAttribute("aria-label", "Things to read"); bar.setAttribute("data-tut", "post-tabs"); document.body.appendChild(bar); }
+    var tray = document.getElementById("tray");
+    bar.hidden = !playing() || !tray || tray.hidden;
+    bar.classList.toggle("away", !!tray && tray.classList.contains("away"));
+    if (bar.hidden) return;
+    var had = document.activeElement && bar.contains(document.activeElement) ? document.activeElement.dataset.post : null;
+    var cur = openKind(), unread = typeof DolLetters !== "undefined" ? DolLetters.unread() : 0;
+    bar.textContent = "";
+    TABS.forEach(function (t) {
+      if (t.id === "news" && !safe(function () { return DolPlay.lastResult(); }, null)) return;
+      var on = cur === t.kind || (t.also || []).indexOf(cur) >= 0;
+      var b = button(t.name, "posttab" + (on ? " on" : ""), function () { if (on) DolCards.close(); else DolCards.open({ kind: t.kind, id: t.kind }); });
+      b.dataset.post = t.id; b.setAttribute("aria-pressed", on ? "true" : "false");
+      if (t.id === "letters" && unread) { b.appendChild(el("i", "pcount", String(unread))); b.setAttribute("aria-label", "Letters, " + unread + " not yet read"); }
+      bar.appendChild(b);
+    });
+    if (had) { var again = bar.querySelector('[data-post="' + had + '"]'); if (again) again.focus({ preventScroll: true }); }
+  }
+  // A town or lot card is a board too: while one is open the Council, rank and mat buttons tuck away (CSS reads this class).
+  function markTownCard() {
+    var k = openKind();
+    if (document.body.classList) document.body.classList.toggle("towncard-open", k === "town" || k === "building");
+    refreshPosts();
+  }
+  if (typeof DolBus !== "undefined") {
+    DolBus.on("card:open", markTownCard);
+    DolBus.on("card:close", markTownCard);
+    ["news:open", "news:close", "changed:close", "game:start"].forEach(function (n) { DolBus.on(n, function () { setTimeout(refreshPosts, 0); }); });
+  }
+
+  return { places: BY_KEY, draw: draw, pileRank: pileRank, rankWords: rankWords, fillsWords: fillsWords, meterAt: meterAt, roadNode: roadNode, refreshPosts: refreshPosts };
+})();

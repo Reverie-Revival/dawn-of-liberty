@@ -1,0 +1,259 @@
+/* DAWN OF LIBERTY: the boards, the bottom bar and the post tabs (src/board.js, src/panels.js).
+   The plan of the screen: a BOARD on the left (the thing you press), POST TABS on the right edge (the things you read),
+   and one BAR along the bottom (your orders, the eight places, End the year). Every board stops above the bar, so the two never fight.
+   Settings: --decide-w is the board's width, --bar-h is how much room the bar takes (panels.js measures it). */
+:root { --decide-w: 460px; --bar-h: 154px; --card-tray-clear: calc(var(--bar-h) + 8px); --post-w: 34px; }
+@media (min-width: 901px) and (max-width: 1339px) { :root { --decide-w: 430px; } }
+@media (max-width: 900px) { :root { --card-tray-clear: calc(var(--bar-h) + 6px); } }
+
+/* ---- 1. The board's frame -------------------------------------------------------------------------------------------- */
+@media (min-width: 901px) {
+  #decide { top: calc(var(--topbar-h) + var(--res-h) + 6px); left: 12px; bottom: auto; width: var(--decide-w);
+    height: min(620px, calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px)); }
+}
+@media (max-width: 900px) {
+  #decide { left: 0; right: 0; width: auto; top: auto; bottom: calc(var(--bar-h) + 6px); height: min(560px, calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px)); border-radius: 12px; padding-bottom: 0; }
+}
+@media (min-width: 901px) { #decide.wide { width: min(1040px, calc(100vw - 70px)); } }
+@media (max-width: 900px) { #decide.wide { height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px); } }
+@media (max-height: 520px) {
+  #decide, #decide.wide { top: calc(var(--topbar-h) + 4px); bottom: 4px; height: auto; z-index: 8; }
+}
+
+#decide .bd-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 12px 0 16px; }
+#decide .bd-titles { min-width: 0; }
+#decide .bd-head h2 { margin: 0; font-size: 25px; line-height: 1.15; color: #f3d27a; letter-spacing: 0.02em; }
+#decide .bd-q { margin: 0; font-size: 14.5px; font-style: italic; color: var(--paper2); line-height: 1.25; }
+#decide .bd-right { flex: none; display: flex; flex-direction: row-reverse; align-items: flex-start; gap: 8px; }
+#decide .bd-btns { display: flex; gap: 5px; }
+/* A long desk also has Expand: buttons on top, the score below, so the title keeps its room. */
+#decide .bd-right:has(.dexpand) { flex-direction: column; align-items: flex-end; gap: 2px; }
+#decide .bd-btns button { min-height: 34px; height: 34px; padding: 2px 10px; font-size: 13px; }
+#decide .bd-btns .bd-close { width: 36px; padding: 0; font-size: 22px; line-height: 1; }
+#decide .bd-fills { display: flex; flex-direction: column; align-items: flex-end; font-size: 13px; line-height: 1.25; white-space: nowrap; }
+#decide .bd-fills b { color: #f3d27a; }
+#decide .bd-rank { font-size: 12.5px; color: var(--paper2); }
+
+#decide .bd-meter { flex: none; padding: 6px 16px 0; }
+#decide .bd-mhead { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 13px; }
+#decide .bd-mhead b { font-size: 14.5px; color: #fff1c4; } #decide .bd-mhead span { color: var(--paper2); font-style: italic; }
+#decide .bd-bar { position: relative; display: flex; height: 10px; margin: 3px 0 1px; }
+#decide .bd-bar i { display: block; height: 100%; }
+#decide .bd-bar i:first-child { border-radius: 5px 0 0 5px; } #decide .bd-bar i:nth-last-child(2) { border-radius: 0 5px 5px 0; }
+#decide .bd-bar i.bad { background: #b5402f; } #decide .bd-bar i.mid { background: #b98f34; } #decide .bd-bar i.good { background: #5e8a34; }
+#decide .bd-bar u { position: absolute; top: -3px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px #17202b; }
+#decide .bd-bands { display: flex; font-size: 11.5px; color: var(--paper2); }
+#decide .bd-bands span { text-align: center; white-space: nowrap; overflow: hidden; }
+
+#decide .bd-tabs { flex: none; display: flex; gap: 5px; padding: 8px 12px 0; }
+#decide .bd-tab { flex: 1; min-height: 36px; padding: 4px 2px; font-size: 14px; border: 1px solid var(--gold2); background: rgba(0,0,0,0.25); box-shadow: none; }
+#decide .bd-tab:hover { background: rgba(201,162,75,0.25); color: var(--paper); }
+#decide .bd-tab.on { background: linear-gradient(#e0bd65, #b98f34); color: #17202b; font-weight: 700; border-color: #fff1c4; }
+#decide .bd-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 12px 6px; }
+#decide > .dnotice { flex: none; margin: 0 12px 6px; }
+#decide .bd-foot { margin: 4px 2px; font-size: 12.5px; font-style: italic; color: var(--paper2); line-height: 1.3; }
+
+/* The power road line under a board that has one: three medals and the next deed. */
+#decide .bd-road { flex: none; display: flex; align-items: center; gap: 7px; margin: 0 10px 9px; padding: 6px 8px; min-height: 44px; text-align: left; font-size: 13px; line-height: 1.25; border: 1px solid var(--gold2); background: rgba(0,0,0,0.28); box-shadow: none; }
+#decide .bd-road:hover { background: rgba(201,162,75,0.22); color: var(--paper); }
+#decide .bd-medal { flex: none; width: 27px; height: 27px; border-radius: 50%; border: 2px solid var(--gold2); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--paper2); }
+#decide .bd-medal.ready { border-color: #f3d27a; color: #fff1c4; box-shadow: 0 0 8px rgba(255,214,110,0.8); }
+#decide .bd-medal.owned { background: #c98a0c; border-color: #f3d27a; color: #17202b; font-weight: 700; }
+#decide .bd-roadwords b { color: #fff1c4; }
+
+/* ---- 2. The Storehouse: six goods as rows --------------------------------------------------------------------------- */
+#decide .gd-list { display: flex; flex-direction: column; gap: 5px; }
+#decide .gd-row, #decide .gd-phead { display: flex; align-items: center; gap: 6px; min-height: 50px; padding: 1px 5px 1px 1px; color: #2a1d10;
+  background: linear-gradient(#f6ebc9, #e6d5a2); border: 2px solid #8a6a2e; border-radius: 8px; }
+#decide .gd-row.short, #decide .gd-phead.short { border-color: #b5402f; box-shadow: 0 0 0 2px rgba(181,64,47,0.55); }
+#decide .gd-open { flex: 1; min-width: 0; display: grid; grid-template-columns: 32px 114px minmax(0, 1fr); gap: 6px; align-items: center; min-height: 46px; padding: 2px 0 2px 4px; text-align: left;
+  background: none; border: 0; box-shadow: none; color: #2a1d10; }
+#decide .gd-open:hover { background: rgba(201,162,75,0.3); color: #2a1d10; }
+#decide .gd-open .dolicon, #decide .gd-phead .dolicon { display: block; flex: none; }
+#decide .gd-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+#decide .gd-name b { font-size: 14.5px; white-space: nowrap; }
+#decide .gd-name small { font-size: 12px; text-transform: none; letter-spacing: 0; color: #5a4320; opacity: 1; }
+#decide .gd-need { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#decide .gd-need small { font-size: 11.5px; line-height: 1.15; text-transform: none; letter-spacing: 0; color: #4a3514; opacity: 1; }
+#decide .gd-row.short .gd-need small { color: #8c1f12; font-weight: 700; }
+#decide .gd-bar { position: relative; display: flex; height: 10px; border-radius: 5px; background: #c9b47a; overflow: hidden; }
+#decide .gd-bar i.have { background: #5e8a34; } #decide .gd-bar i.made { background: #9cbd6c; }
+#decide .gd-row.short .gd-bar i.have { background: #b5402f; } #decide .gd-row.short .gd-bar i.made { background: #dd8a72; }
+#decide .gd-bar u { position: absolute; top: 0; bottom: 0; width: 2px; background: #2a1d10; }
+/* Sell / Keep / Hold */
+#decide .gd-sw { flex: none; display: flex; border: 1px solid #8a6a2e; border-radius: 6px; overflow: hidden; }
+#decide .gd-sw button { min-width: 40px; min-height: 36px; padding: 2px 5px; font-size: 12.5px; border: 0; border-radius: 0; box-shadow: none; background: rgba(255,250,228,0.6); color: #2a1d10; }
+#decide .gd-sw button + button { border-left: 1px solid #8a6a2e; }
+#decide .gd-sw button:hover { background: #f3d77a; color: #17202b; }
+#decide .gd-sw button.on { background: #17202b; color: #f3e6c4; font-weight: 700; }
+#decide .gd-sw button:focus-visible { outline-offset: -3px; outline-color: #c98a0c; }
+@media (pointer: coarse) { #decide .gd-sw button { min-width: 44px; min-height: 44px; font-size: 13.5px; } }
+/* one good's page */
+#decide .gd-back { margin-bottom: 7px; min-height: 36px; padding: 4px 12px; font-size: 13px; }
+#decide .gd-phead { padding-left: 8px; gap: 9px; }
+#decide .gd-phead .gd-name { flex: 1; } #decide .gd-phead .gd-name b { font-size: 18px; }
+#decide .gd-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 9px 2px; font-size: 14px; }
+#decide .gd-facts dt { color: var(--gold); font-variant: small-caps; letter-spacing: 0.06em; }
+#decide .gd-facts dd { margin: 0; } #decide .gd-facts dd.bad { color: #ff9a8a; font-weight: 700; }
+#decide .gd-purpose { font-size: 14px; line-height: 1.35; }
+#decide .gd-flow { font-size: 13px; font-style: italic; color: var(--paper2); line-height: 1.3; }
+
+/* ---- 3. Tiles: a choice with what it gives and what it costs -------------------------------------------------------- */
+#decide .bd-choices { display: flex; flex-direction: column; gap: 6px; }
+#decide .bd-tile { color: #2a1d10; background: linear-gradient(#f6ebc9, #e6d5a2); border: 2px solid #8a6a2e; border-radius: 9px; }
+#decide .bd-tile.on { border-color: #f3b51c; box-shadow: 0 0 0 2px #f3b51c; background: linear-gradient(#fdf1c4, #f0d27c); }
+#decide .bd-tile.off { filter: saturate(0.5); opacity: 0.8; }
+#decide .bd-tilebtn { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 0; padding: 5px 9px; text-align: left; background: none; border: 0; box-shadow: none; color: #2a1d10; }
+#decide .bd-tilebtn:hover { background: rgba(201,162,75,0.28); color: #2a1d10; }
+#decide .bd-ttop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+#decide .bd-ttop b { font-size: 16px; } #decide .bd-ttop em { font-style: normal; font-size: 13px; font-weight: 700; color: #6a4a14; white-space: nowrap; }
+#decide .bd-what { font-size: 13px; line-height: 1.25; }
+#decide .bd-chips { display: flex; flex-wrap: wrap; gap: 3px 4px; }
+#decide .bd-chips .pro, #decide .bd-chips .con { padding: 1px 7px; border-radius: 10px; font-size: 12px; line-height: 1.3; }
+#decide .bd-chips .pro { background: #d9e8b8; border: 1px solid #5e8a34; color: #24420f; }
+#decide .bd-chips .con { background: #f2cfc0; border: 1px solid #b5402f; color: #6e170a; }
+#decide .bd-tfoot { font-size: 12px; font-style: italic; color: #5a4320; }
+#decide .bd-why { font-size: 12.5px; font-weight: 700; color: #8c1f12; }
+#decide .bd-tile > .pw-toward, #decide .bd-tile > .dc-fold { margin: 0 9px 7px; }
+#decide .bd-tile .dc-foldbody { background: #1e2a38; color: var(--paper); }
+#decide .bd-tile .pw-toward { color: #6a4a14; }
+/* Randolph's pick: one line and its button */
+#decide .bd-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 2px; padding: 6px 10px; border: 1px solid var(--gold); border-left-width: 4px; border-radius: 6px; background: rgba(224,189,101,0.13); }
+#decide .bd-pick span { display: flex; flex-direction: column; }
+#decide .bd-pick small { color: var(--gold); }
+#decide .bd-pick b { font-size: 14.5px; color: #fff1c4; }
+#decide .bd-pick button { flex: none; min-height: 38px; }
+#decide .bd-pick button:disabled { opacity: 0.55; }
+
+/* ---- 4. The books: a page of parchment ------------------------------------------------------------------------------- */
+#decide .bd-books { padding: 6px 9px; color: #2a1d10; background: linear-gradient(#f6ebc9, #eadbaa); border: 2px solid #8a6a2e; border-radius: 8px; }
+#decide .bd-books p { margin: 4px 0; }
+#decide .bd-books .dc-note { color: #5a4320; font-size: 12.5px; }
+#decide .bd-books .dc-table { font-size: 13px; }
+#decide .bd-seg { display: flex; margin-bottom: 4px; border: 1px solid #8a6a2e; border-radius: 6px; overflow: hidden; }
+#decide .bd-seg button { flex: 1; min-height: 36px; border: 0; border-radius: 0; box-shadow: none; background: rgba(255,250,228,0.6); color: #2a1d10; }
+#decide .bd-seg button.on { background: #17202b; color: #f3e6c4; font-weight: 700; }
+
+/* ---- 5. The Secret Mission ------------------------------------------------------------------------------------------- */
+#decide .ms-card { padding: 5px 12px; color: #2a1d10; background: linear-gradient(#f5e2a2, #d9b45a); border: 2px solid #8a6a2e; border-radius: 9px; }
+#decide .ms-card small, #decide .ms-goal small { color: #6a4a14; opacity: 1; }
+#decide .ms-card b { font-size: 17px; line-height: 1.3; }
+#decide .ms-steps { display: flex; gap: 6px; list-style: none; margin: 6px 0 5px; padding: 0; }
+#decide .ms-steps li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11.5px; color: var(--paper2); }
+#decide .ms-steps i { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--gold2); background: rgba(0,0,0,0.3); font-style: normal; font-size: 17px; display: flex; align-items: center; justify-content: center; }
+#decide .ms-steps li.done i { background: #c98a0c; border-color: #f3d27a; color: #17202b; font-weight: 700; }
+#decide .ms-steps li.planned i { border: 2px dashed #f3d27a; color: #fff1c4; }
+#decide .ms-goal { margin: 0 0 4px; padding: 4px 10px; border-left: 4px solid var(--gold); border-radius: 4px; background: rgba(0,0,0,0.28); }
+#decide .ms-goal small { color: var(--gold); }
+#decide .ms-goal b { font-size: 15px; line-height: 1.3; color: #fff1c4; }
+
+/* ---- 6. The bottom bar: order slots, Coin after orders, eight doors, End the year ------------------------------------ */
+:root { --tray-slot-w: 118px; --tray-slot-h: 40px; }
+.tray { bottom: 20px; width: min(890px, calc(100vw - 164px)); max-width: none; padding: 6px 9px 7px; gap: 5px; }
+.tray .trow { gap: 8px; }
+/* The next step and the boycott tally share one line, so the bar stays low: only the step you are on keeps its words. */
+.tray .tnext { flex-wrap: nowrap; min-width: 0; }
+.tnext:has(.tboycott) .tstep:not(.now) span { display: none; }
+.tnext:has(.tboycott) .tstep:not(.now) { padding-right: 4px; }
+.tray .tboycott { min-width: 0; line-height: 1.2; }
+.tslotrow { align-items: center; }
+.tray .tlabel { flex: none; font-size: 13px; color: var(--paper2); }
+.tslots { padding: 7px 8px 1px 0; margin-top: -7px; }
+.tslot { gap: 5px; padding: 2px 8px; }
+.tslot.empty { flex-direction: row; gap: 5px; }
+.tslot.empty .tplus { font-size: 20px; }
+.tray .tslot.empty small { font-size: 12px; text-transform: none; letter-spacing: 0; }
+.tslot .dolicon { width: 22px; height: 22px; }
+.tslot .tinfo b { font-size: 12.5px; }
+.tslot .tsub { display: flex; gap: 5px; min-width: 0; font-size: 11.5px; line-height: 1.2; }
+.tslot .tinfo .tw, .tslot .tinfo em { font-size: 11.5px; }
+.tslot .tx { top: -7px; right: -6px; width: 21px; height: 21px; }
+.tslot.empty.locked { flex-direction: column; gap: 0; width: 100px; padding: 1px 4px; }
+.tslot.empty.locked b { font-size: 12px; line-height: 1.2; }
+.tray .tslot.empty.locked small { font-size: 11px; line-height: 1.15; }
+.tray .tcoin { flex: none; margin-left: auto; display: flex; align-items: baseline; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.tcoin:hover { background: rgba(201,162,75,0.2); }
+.tcoin:focus-visible { outline: 2px solid #fff3c4; }
+.tcoin .tclab { font-size: 13px; color: var(--paper2); }
+.tcoin b { font-size: 21px; color: #fff1c4; } .tcoin.bad b { color: #ff9a8a; }
+.tnotice { margin: 0; padding: 3px 9px; font-size: 12.5px; line-height: 1.3; border-left: 3px solid #e08a6a; background: rgba(0,0,0,0.3); color: #ffd7c9; }
+.tbtns { align-items: stretch; }
+.tdesks { flex: 1 1 auto; min-width: 0; gap: 4px; }
+.tray .tbtn.tdesk { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 58px; padding: 4px 2px 3px; font-size: 12px; line-height: 1.05; white-space: normal; text-align: center; }
+.tray .tbtn.tdesk .dolicon { width: 26px; height: 26px; }
+.tray .tbtn.tdesk.on { font-weight: 700; }
+.tdesk .tlab { display: block; }
+.tdesk .pbadge { position: absolute; top: -7px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #c8402c; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; box-shadow: 0 0 0 2px rgba(0,0,0,0.45); }
+.tray .tend { flex: none; width: 128px; min-height: 58px; padding: 4px 8px; font-size: 17px; line-height: 1.15; white-space: normal; }
+@media (max-width: 900px) {
+  :root { --tray-slot-w: 104px; --tray-slot-h: 40px; }
+  .tray { bottom: 30px; width: calc(100vw - 12px); padding: 5px 6px 6px; }
+  .tray .trow { gap: 5px; }
+  .tdesks { gap: 3px; }
+  .tray .tbtn.tdesk { padding: 3px 1px; font-size: 11.5px; }
+  .tray .tend { width: 88px; font-size: 15px; padding: 4px; }
+  .tray .tlabel { display: none; }
+}
+@media (max-width: 640px) { .tray .tbtn.tdesk .tlab { display: none; } .tray .tbtn.tdesk { min-height: 44px; } .tcoin .tclab { display: none; } }
+@media (max-height: 520px) { .tray { bottom: 4px; } .tray .tbtn.tdesk, .tray .tend { min-height: 40px; } .tray .tbtn.tdesk .tlab { display: none; } }
+
+/* ---- 7. The post tabs on the right edge: Letters, News, History ------------------------------------------------------- */
+.posttabs { position: fixed; right: 0; top: calc(var(--topbar-h) + var(--res-h) + 12px); z-index: 7; display: flex; flex-direction: column; gap: 6px; transition: opacity 0.25s; }
+.posttabs[hidden] { display: none; }
+.posttabs.away { opacity: 0; pointer-events: none; }
+.posttab { position: relative; writing-mode: vertical-rl; width: var(--post-w); min-height: 90px; padding: 10px 0; font-size: 14.5px; letter-spacing: 0.04em; color: var(--paper); cursor: pointer;
+  background: linear-gradient(90deg, #26323f, #17202b); border: 1px solid var(--gold); border-right: 0; border-radius: 9px 0 0 9px; box-shadow: 0 3px 10px rgba(0,0,0,0.5); }
+.posttab:hover, .posttab.on { background: linear-gradient(90deg, #e0bd65, #b98f34); color: #17202b; }
+.posttab.on { font-weight: 700; }
+.posttab:focus-visible { outline: 2px solid #fff3c4; outline-offset: 1px; }
+.pcount { position: absolute; top: -6px; left: -9px; writing-mode: horizontal-tb; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #c8402c; color: #fff; font-style: normal; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px rgba(0,0,0,0.45); }
+body[data-state="title"] .posttabs, body.matopen .posttabs, body.sweeping .posttabs, body[data-phase="opening"] .posttabs { display: none; }
+/* Room for the tabs. The Letters tab holds the list of letters now, so the folded "old letters" envelope is not needed. */
+.mailbox { right: calc(var(--post-w) + 10px); }
+.mailbox .envelope.folded { display: none; }
+#panel { right: calc(var(--post-w) + 12px); max-height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 24px); }
+@media (min-width: 901px) {
+  .dolcard { right: calc(var(--post-w) + 12px); }
+  body .dolcard.scrollcard { right: calc(var(--post-w) + 22px); max-height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 40px); top: calc(var(--topbar-h) + var(--res-h) + 18px); }
+  /* A town or a lot is a board, so it opens where boards open: on the left, leaving the right edge for the post. */
+  .dolcard[data-kind="town"], .dolcard[data-kind="building"] { left: 12px; right: auto; top: calc(var(--topbar-h) + var(--res-h) + 6px); }
+}
+@media (max-width: 900px) {
+  #zoomBtns { bottom: calc(var(--bar-h) + 8px); }
+  body .dolcard.scrollcard { max-height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 40px); width: min(480px, calc(100vw - 100px)); }
+}
+
+/* News and History are scrolls like the letters. */
+.dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"] {
+  display: flex; flex-direction: column; overflow: visible; bottom: auto; width: 440px; max-width: calc(100vw - 52px); padding: 14px 0 12px;
+  color: #3a2714; border: 0; border-radius: 5px; background: radial-gradient(circle at 50% 40%, #f8edcb, #e7d19a 85%, #cfae6d); box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+.dolcard[data-kind="yearnews"]::before, .dolcard[data-kind="history"]::before, .dolcard[data-kind="yearnews"]::after, .dolcard[data-kind="history"]::after {
+  content: ""; position: absolute; left: -12px; right: -12px; height: 20px; border-radius: 11px; pointer-events: none;
+  background: linear-gradient(#a9824a, #f0dba6 45%, #8e6a38); box-shadow: 0 3px 6px rgba(0,0,0,0.35); }
+.dolcard.scrollcard[hidden] { display: none; }
+@media (max-width: 899px) {
+  .dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"] { top: calc(72px + var(--res-h, 32px)); left: 50%; right: auto; transform: translateX(-50%); }
+  .dolcard.scrollcard[data-kind="yearnews"].show, .dolcard.scrollcard[data-kind="history"].show { animation: none; }
+}
+.yearnews .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.yearnews .bacell { padding: 6px; text-align: center; border: 1px solid #8a6a2e; border-radius: 6px; background: rgba(255,255,255,0.35); }
+.yearnews .bacell b { display: block; font-size: 18px; }
+.yearnews small { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.14em; color: #6a4a14; }
+.yearnews em { font-style: normal; font-size: 13.5px; } .yearnews em.up { color: #1f6a2a; } .yearnews em.down { color: #9a2a1a; }
+.yearnews h3 { margin: 10px 0 4px; font-size: 16px; color: #6a4a14; font-variant: small-caps; letter-spacing: 0.08em; }
+.yearnews p { margin: 4px 0; }
+.yearnews .goalstars p { margin: 2px 0; } .yearnews .goalstars p.won { color: #7a5200; font-weight: 700; } .yearnews .goalstars p.missed { opacity: 0.65; }
+.yearnews .events { margin: 6px 0; padding-left: 20px; }
+.yearnews .townrow { display: flex; justify-content: space-between; gap: 10px; padding: 1px 4px; }
+.hi-year { margin: 0 0 4px; padding: 3px 9px; border-left: 4px solid #c9a24b; background: rgba(201,162,75,0.18); }
+.hi-year summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 700; font-size: 15px; }
+.hi-year p { margin: 2px 0 6px; font-size: 14.5px; }
+.hi-cards { display: flex; flex-wrap: wrap; gap: 5px; }
+.dolcard .hi-card { min-height: 36px; padding: 4px 10px; font-family: inherit; font-size: 13.5px; color: #2a1d10; background: rgba(255,250,228,0.6); border: 1.5px solid #8a6a2e; border-radius: 18px; cursor: pointer; box-shadow: none; }
+.dolcard .hi-card:hover { background: #f3d77a; }
+
+/* ---- 8. While a board is open, the map's own buttons tuck away (they come back when it closes) ------------------------ */
+body.desk-open .council, body.desk-open .standbadge, body.desk-open .matbtn,
+body.towncard-open .council, body.towncard-open .standbadge, body.towncard-open .matbtn { display: none; }
+.adv-btn { bottom: 40px; }
+@media (max-width: 900px) { body.desk-open .adv-btn, body.towncard-open .adv-btn { display: none; } }

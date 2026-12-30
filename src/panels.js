@@ -1,12 +1,12 @@
-// DAWN OF LIBERTY: the game screens. The Orders tray along the bottom, the Council row, the screens opened from the tray
-// (the seven desks: Treasury, Trade and Works, The People, The Assembly, Letters, Militia, Frontier), the "What happened" card,
-// the vote at the end of 1775 and the ending screen.
+// DAWN OF LIBERTY: the game screens. The bottom bar (orders, Coin, the eight places, End the year), the Council row, the boards
+// opened from the bar (the eight places: Treasury, Trade and Works, The People, The Assembly, Letters, Militia, Frontier, Secret
+// Mission; all drawn with the one header in board.js), the "What happened" card, the vote at the end of 1775 and the ending screen.
 //
 // This file only talks to the game through the global DolPlay (src/play.js); it never touches the rules engine.
 // All text is put on the page with textContent (never innerHTML), so no game text can ever turn into page code.
 //
-// Numbered sections: 1 settings and word tables, 2 small helpers, 3 the decisions panel (the three screens), 3b the tray and
-// the Council row, 4 the cards (what changed, vote, ending), 5 public functions (DolPanels).
+// Numbered sections: 1 settings and word tables, 2 small helpers, 3 the boards (3b the Treasury, 3c Secret Mission), 3d the bottom
+// bar and the Council row, 4 the cards (what changed, vote, ending), 5 public functions (DolPanels).
 // The page (game.js) hands in hooks; this file also tells the message bus (DolBus) about orders, laws and screens.
 (function () {
   "use strict";
@@ -50,14 +50,14 @@
     "The Olive Branch": "The colonies ask the King for peace once more.",
     "The King's Peace": "Britain keeps its hold on the colonies.",
   };
-  // THE SEVEN DESKS (the game hierarchy, section 5b). Each is one button on the tray and one view of the one panel.
+  // THE EIGHT PLACES. Each is one door on the bottom bar and one board on the left.
   //   key: short name used in ids ("desk-" + key); icon: a DolMarkers glyph; legacy: the id the advisor and game.js used before the desks
   //   (screen events carry both ids, and showScreen() still takes the old names).
   const DESKS = [
     { key: "treasury", name: "Treasury", title: "The Treasury", icon: "deskTreasury", legacy: null,
       blurb: "Where your Coin comes from. Set your taxes here and see the whole year's Coin." },
     { key: "trade", name: "Trade and Works", title: "Trade and Works", icon: "deskWorks", legacy: "ledger",
-      blurb: "Build farms, fisheries, ships and mills in your towns, decide what to sell or hold, swap goods with other colonies, and set the rules for shipping." },
+      blurb: "Build farms, fisheries, ships and mills in your towns, swap goods with other colonies, and set the rules for shipping." },
     { key: "people", name: "The People", title: "The People", icon: "deskPeople", legacy: null,
       blurb: "Who may settle, how land is sold, and schools. Happy, growing towns are the heart of the colony." },
     { key: "assembly", name: "The Assembly", title: "The Assembly", icon: "deskAssembly", legacy: "assembly",
@@ -67,14 +67,16 @@
     { key: "militia", name: "Militia", title: "The Militia", icon: "deskMilitia", legacy: null,
       blurb: "Drill your men and raise militia companies, so your colony can defend itself." },
     { key: "frontier", name: "Frontier", title: "The Frontier", icon: "deskFrontier", legacy: null,
-      blurb: "The western lands beyond the mountains: settle them, or keep the peace with Britain." }
+      blurb: "The western lands beyond the mountains: settle them, or keep the peace with Britain." },
+    { key: "mission", name: "Secret Mission", title: "Secret Mission", icon: "mission", legacy: null,
+      blurb: "Your own secret goal. Only you know it." }
   ];
   const DESK_BY_KEY = {}; DESKS.forEach(function (d) { DESK_BY_KEY[d.key] = d; });
   // Which desk each law lives on. A building's desk comes from its kind (BUILD_DESK); the other orders from their type (ORDER_DESK).
   const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier",
-    hold_provisions: "trade", hold_cash: "trade", hold_timber: "trade", hold_furs: "trade", hold_rum: "trade", hold_imports: "trade" };
+    hold_provisions: "treasury", hold_cash: "treasury", hold_timber: "treasury", hold_furs: "treasury", hold_rum: "treasury", hold_imports: "treasury" };
   const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
-  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly", power: "trade" };
+  const ORDER_DESK = { recruit: "assembly", mission: "mission", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly", power: "trade" };
   const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
   // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
   const OLD_NAMES = { policies: "assembly", assembly: "assembly", orders: "trade", ledger: "trade", britain: "letters", letters: "letters" };
@@ -86,7 +88,7 @@
     if (o.type === "invest") return BUILD_DESK[o.sector] || "trade";
     return ORDER_DESK[o.type] || "trade";
   }
-  // What a desk's screen events call it: its desk id, and (for three desks) the old id the advisor's steps still wait for.
+  // What a board's screen events call it: its desk id, and (for three boards) the old id the advisor's steps still wait for.
   function screenIds(key) { const d = DESK_BY_KEY[key]; return d.legacy ? ["desk-" + key, d.legacy] : ["desk-" + key]; }
   function emitScreen(kind, key) { screenIds(key).forEach(function (id) { say("screen:" + kind, { id: id }); }); }
   const SECTOR_SHORT = { farms: "Farms", plantations: "Plantation", fisheries: "Fishery", lumber: "Lumber", shipyards: "Shipyard", mills: "Mill", trading: "Trading house", schools: "School", militia: "Militia" };
@@ -117,6 +119,8 @@
   let pickCache = {};   // Randolph's pick per desk, worked out when the desk opens (not on every click)
   let hooks = { onYearDone: function () {}, onGameEnd: function () {}, onContinue: null, onEndYear: null, onChange: function () {}, onPerson: function () {}, onEmptySlot: function () {}, onOpenScreen: function () {} };
   let desk = "treasury", notice = "", playing = false, scrollReset = false, openId = null;
+  const boardTab = { treasury: "store", mission: "mission" };     // which tab each tabbed board is on
+  let goodOpen = null, booksPage = "coin";                        // the good whose page is open, and the books' page
 
   function init(h) {
     hooks = Object.assign(hooks, h || {});
@@ -165,65 +169,42 @@
 
   function renderPanel() {
     const p = ui.panel; tipHide();
-    // The panel is rebuilt from scratch on every click, which would jump the list back to the top and drop keyboard
+    // The board is rebuilt from scratch on every click, which would jump the list back to the top and drop keyboard
     // focus. So remember the scroll position and the focused control (by data-key) and put them back afterwards.
     const oldBody = p.querySelector(".dbody"), keepScroll = oldBody && !scrollReset ? oldBody.scrollTop : 0;
     const focusKey = p.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.key : null;
     scrollReset = false;
     if (typeof DolCards !== "undefined" && DolCards.beginDraw) DolCards.beginDraw();   // ask the action catalogue afresh for this draw
-    p.textContent = "";
     p.setAttribute("data-tut", "desk-" + desk + "-panel");
     // Each fact is asked for once per render and handed down (meters() already holds the order counts).
-    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, D = DESK_BY_KEY[desk];
-    // header
-    const head = el("div", "dhead");
-    const title = el("div", "dtitle"); title.appendChild(el("small", null, "Year")); title.appendChild(el("b", null, String(DolPlay.year())));
-    head.appendChild(title);
-    const sub = el("div", "dsub"); sub.appendChild(iconEl(D.icon, 26)); sub.appendChild(el("span", null, D.title)); head.appendChild(sub);
-    const exp = keyed(button(wide ? "Shrink" : "Expand", "dexpand", function () { setWide(!wide); }), "expand");
-    exp.setAttribute("aria-pressed", wide ? "true" : "false"); head.appendChild(exp);
-    head.appendChild(button("×", "dclose", hide)).setAttribute("aria-label", "Close decisions");
-    p.appendChild(head);
-    // money strip: Coin now, what the draft costs, People
-    const strip = el("div", "dstrip");
-    const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
-    strip.appendChild(stat("Coin", num(m.coin), "", "Coin in your chest right now."));
-    strip.appendChild(stat("Cost", num(cost), cost > m.coin + 0.001 ? "bad" : "", "The whole price of the orders you have chosen this year, Coin and goods together."));
-    strip.appendChild(stat("Left over", num(m.coin - cost), m.coin - cost < 0 ? "bad" : "", "Coin left after paying for your orders. Below zero means you cannot afford them all."));
-    strip.appendChild(stat("People", people(m.people), "", "How many people live in your colony. More people means more of everything."));
-    p.appendChild(strip);
-    // the seven desks, as a row of small icons, so you can move between them without going back to the tray
-    const tabs = el("div", "dtabs"); tabs.setAttribute("role", "tablist");
-    DESKS.forEach(function (d) {
-      const b = button("", "dtab" + (desk === d.key ? " on" : ""), function () { switchDesk(d.key); });
-      b.appendChild(iconEl(d.icon, 24)); b.title = d.name; b.setAttribute("aria-label", d.name);
-      keyed(b, "tab:" + d.key); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", desk === d.key ? "true" : "false");
-      tabs.appendChild(b);
-    });
-    p.appendChild(tabs);
-    const body = el("div", "dbody");
-    renderDesk(body, D, legal, m, chk, used);
-    const nav = jumpBar(body); if (nav.children.length > 1) p.appendChild(nav);
-    p.appendChild(body);
-    // footer: messages and the big DONE button
-    const foot = el("div", "dfoot");
-    if (notice) foot.appendChild(el("p", "dnotice", notice));
-    foot.appendChild(el("p", "dslots", ordersWord(used)));
-    const nx = used.locked[0];
-    if (nx && nx.met && used.normal >= used.slots) foot.appendChild(keyed(button("Open slot " + nx.slot + " for " + price(nx.cost) + " Coin", "small slotbuy", openSlot), "openslot"));
-    const done = keyed(button("End the year", "done", onDone), "done"); done.setAttribute("data-tut", "end-year");
-    if (chk && chk.ok === false) done.classList.add("warn");
-    foot.appendChild(done);
-    p.appendChild(foot);
+    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), D = DESK_BY_KEY[desk];
+    const make = desk === "treasury" ? treasuryBoard : desk === "mission" ? missionBoard : plainBoard;
+    const spec = make(D, legal, m, chk, m.orders);
+    spec.key = D.key; spec.title = D.title; spec.onClose = hide; spec.notice = notice;
+    const body = DolBoard.draw(p, spec);
+    if (spec.jump) { const nav = jumpBar(body); if (nav.children.length > 1) p.insertBefore(nav, body); }
     body.scrollTop = keepScroll;
-    if (focusKey) { const again = Array.from(p.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === focusKey; }); if (again) again.focus({ preventScroll: true }); }
+    if (focusKey) {
+      // the control may have gone (a detail page closed): then the board's selected tab, so the keyboard is never dropped
+      const again = Array.from(p.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === focusKey; }) || p.querySelector(".bd-tab.on, .gd-back, .bd-close");
+      if (again) again.focus({ preventScroll: true });
+    }
   }
-  // Move to another desk while the panel is open: close events for the old one, open events for the new one, and a fresh pick.
-  function switchDesk(key) {
-    if (key === desk) return;
-    const was = desk; desk = key; notice = ""; scrollReset = true; delete pickCache[key];
-    renderPanel(); emitScreen("close", was); openId = key; emitScreen("open", key);
-    refreshTray();
+  // The six places that have not had their own board yet keep their desk, under the same header, scrolling.
+  function plainBoard(D, legal, m, chk, used) {
+    const body = el("div");
+    renderDesk(body, D, legal, m, chk, used);
+    const exp = keyed(button(wide ? "Shrink" : "Expand", "dexpand", function () { setWide(!wide); }), "expand");
+    exp.setAttribute("aria-pressed", wide ? "true" : "false");
+    let road = null;
+    if (D.key === "trade") {
+      let r = null; try { r = DolPlay.road("trade"); } catch (e) { r = null; }
+      road = DolBoard.roadNode(r, function () {
+        const b = ui.panel.querySelector(".dbody"), h = b.querySelector('[data-tut="powers-trade"]');
+        if (h) b.scrollTop += h.getBoundingClientRect().top - b.getBoundingClientRect().top - 4;
+      });
+    }
+    return { body: body, extras: [exp], jump: true, road: road };
   }
   // "What it does, what it costs" and the Pros \u00b7 Cons \u00b7 Next year fold-out under a button, when the action catalogue (DolActions)
   // knows the action. The fold-out only works out its numbers when opened (DolCards.foldout), so the panel stays light.
@@ -268,7 +249,6 @@
     node.dataset.tip = label; node.dataset.tipText = text; node.tabIndex = 0; node.setAttribute("aria-label", label + ": " + text);
     return node;
   }
-  function stat(label, value, cls, tip) { const s = el("div", "stat" + (cls ? " " + cls : "")); if (tip) addTip(s, label, tip); s.appendChild(el("small", null, label)); s.appendChild(el("b", null, value)); return s; }
 
   // ---- 3a. One desk ----------------------------------------------------------------------------------------------
   // Every desk has the same layout: what it is for, Randolph's pick, your orders so far, then Laws, Orders, "Build in a town" and
@@ -330,10 +310,12 @@
     if (cheap) { let r = null; try { r = DolActions.preview(cheap); } catch (x) { r = null; } return { entry: cheap, score: 0, lines: (r && r.lines) || [], diff: r && r.diff, longTerm: true }; }
     return { none: true };
   }
-  function pickBox(D, ents, draft, legal, m) {
-    const key = D.key;
+  function pickFor(key, ents, draft, legal, m) {
     if (!pickCache[key] || pickCache[key].year !== DolPlay.year()) pickCache[key] = { year: DolPlay.year(), pick: computePick(key, ents, draft, legal, m.coin) };
-    const pk = pickCache[key].pick;
+    return pickCache[key].pick;
+  }
+  function pickBox(D, ents, draft, legal, m) {
+    const pk = pickFor(D.key, ents, draft, legal, m);
     const box = el("div", "randolph"); box.setAttribute("data-tut", "randolph-pick");
     box.appendChild(el("small", "rlabel", "Randolph's pick"));
     if (!pk || pk.none) { box.appendChild(el("p", "rnone", "Nothing here stands out this year. Keep things as they are, or look at the other desks.")); return box; }
@@ -523,8 +505,8 @@
     card.appendChild(actButton(now.entry, { town: now.town.id }));
     return card;
   }
-  // ---- The full-height panel: Expand, and the jump buttons to each part of a desk -------------------------------------
-  const JUMPS = { "Trade and Works powers": "Powers", "Secret Mission powers": "Powers", "Laws": "Laws", "Orders": "Orders", "Joint ventures with your neighbours": "Ventures", "Build in a town": "Build", "People": "People", "The market": "Market", "Your goods: sell or hold": "Goods", "Coming soon": "Soon" };
+  // ---- The older desks: Expand, and the jump buttons to each part --------------------------------------------------
+  const JUMPS = { "Trade and Works powers": "Powers", "Laws": "Laws", "Orders": "Orders", "Joint ventures with your neighbours": "Ventures", "Build in a town": "Build", "People": "People", "The market": "Market", "Coming soon": "Soon" };
   let wide = false;
   function markOpen() {
     const open = !!ui.panel && !ui.panel.hidden;
@@ -543,12 +525,14 @@
   function renderDesk(body, D, legal, m, chk, used) {
     const draft = DolPlay.draft(), ents = deskEntries(D.key);
     body.appendChild(el("p", "dhelp", D.blurb));
+    const unread = D.key === "letters" && typeof DolLetters !== "undefined" ? DolLetters.unread() : 0;
+    if (unread) body.appendChild(keyed(button(unread + (unread === 1 ? " letter" : " letters") + " not yet read. Read " + (unread === 1 ? "it" : "them"), "readpost", function () { hide(); DolCards.open({ kind: "letterlist" }); }), "readpost"));
     const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
     const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
     trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
     body.appendChild(pickBox(D, ents, draft, legal, m));
-    if (typeof DolPowers !== "undefined" && (D.key === "trade" || D.key === "assembly")) {      // the road that belongs to this desk
-      const ladder = DolPowers.ladder(D.key === "trade" ? "trade" : "mission", function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); });
+    if (typeof DolPowers !== "undefined" && D.key === "trade") {      // the road that belongs to this place (the Mission road has its own board)
+      const ladder = DolPowers.ladder("trade", function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); });
       if (ladder) body.appendChild(ladder);
     }
     const haveOrders = draft.list.length > 0 || (chk && chk.ok === false) || legal.status === "suspended" || (legal.paths && legal.paths.length);
@@ -595,12 +579,12 @@
       body.appendChild(box);
     }
     if (!haveOrders) renderChosen(body, legal, chk, used, draft);
-    // Then what to read: the market and storehouse, the meters, the plan panels and Britain's news.
-    if (D.key === "trade") { body.appendChild(marketStrip()); body.appendChild(goodsStrip(laws)); }
-    if (D.key === "treasury") {
-      body.appendChild(meterLine("Prices", m.prices, "100 is normal. Paper money pushes prices up for a few years; upkeep and imports cost more, and Coin in your chest counts for less, while they are high.", m.prices > 100.5, 150));
-      if (typeof DolCards !== "undefined" && DolCards.open) body.appendChild(button("Open this year's Coin, line by line", "small tlink", function () { DolCards.open({ kind: "treasury", id: "treasury" }); }));
+    // Then what to read: the market, the meters, the plan panels and Britain's news.
+    if (D.key === "trade") {
+      body.appendChild(marketStrip());
+      body.appendChild(keyed(button("Sell, keep or hold your goods: the Treasury storehouse", "small tlink", function () { showBoard("treasury", "store"); }), "tostore"));
     }
+    if (D.key === "assembly") body.appendChild(keyed(button("Your Secret Mission has its own board", "small tlink", function () { showBoard("mission", "mission"); }), "tomission"));
     if (D.key === "frontier") body.appendChild(meterLine("Frontier Peace", m.frontier, "Below 40 the raids begin. Settling west of the Line lowers it; Defense, rangers and envoys raise it.", m.frontier < 40, 100));
     if (D.key === "people") { const gp = growthPanel(legal); if (gp) body.appendChild(gp); }
     if (D.key === "assembly") { body.appendChild(favorPanel()); const tl = committeeTallyBox(legal); if (tl) body.appendChild(tl); }
@@ -631,6 +615,9 @@
     });
     if (chk && chk.ok === false && chk.errors && chk.errors.length) mine.appendChild(el("p", "dnotice", chk.errors.join(" ")));
     body.appendChild(mine);
+    comebackBox(body, legal, draft);
+  }
+  function comebackBox(body, legal, draft) {
     if (legal.paths && legal.paths.length) {
       const box = el("div", "policy"); box.appendChild(el("h4", null, "Comeback path"));
       const row = el("div", "choices");
@@ -642,9 +629,8 @@
     }
   }
 
-  // ---- The market strip and the Goods strip (chunk I: sell or hold) ----------------------------------------------------------------
-  // Engine good id -> the icon / resource-bar id. The market strip says what each good costs now (the shared price rung) and what to do about it;
-  // the Goods strip is the storehouse as token stacks with one Sell / Keep / Hold switch per good (a law, so it lasts until you change it).
+  // ---- The market strip (the Trade desk). The storehouse itself is on the Treasury board (3b) --------------------------------------
+  // Engine good id -> the icon / resource-bar id. The market strip says what each good costs now (the shared price rung) and what to do about it.
   const GOOD_ICON = { provisions: "food", cash: "tobacco", timber: "timber", furs: "furs", rum: "rum", imports: "imports" };
   const HOLD_WORDS = { sell: "Sell", keep: "Keep", hold: "Hold" };
   const HOLD_TIPS = { sell: "Sell it all at the autumn market, keeping only a little.", keep: "Keep a reserve for your buildings and for swaps; sell the rest.", hold: "Hold it all until the storehouse is full." };
@@ -670,33 +656,240 @@
     if (crowd) box.appendChild(el("p", "dhelp", crowd.note));
     return box;
   }
-  function goodsStrip(laws) {
-    const box = el("div", "goodsstrip"); box.setAttribute("data-tut", "goods-strip");
-    box.appendChild(el("h4", "dgroup", "Your goods: sell or hold"));
-    box.appendChild(el("p", "dhelp", "Each stack is your storehouse. Selling is usually best. Keep a good only when a building or a swap needs it: held Food spoils, raiders take held goods when Frontier Peace is low."));
-    let rep = []; try { rep = DolPlay.goodsStrip(); } catch (e) { rep = []; }
-    const draft = DolPlay.draft(), legal = DolPlay.legal();
-    const wrap = el("div", "gsrow");
-    rep.forEach(function (g) {
-      const key = "hold_" + g.good, cur = legal.policies[key] ? legal.policies[key].current : "sell", chosen = draft.pol && draft.pol[key] != null ? draft.pol[key] : cur;
-      const card = el("div", "gscard " + chosen);
-      const top = el("div", "gstop"); top.appendChild(goodIcon(g.good, 24)); top.appendChild(el("b", null, g.name)); top.appendChild(el("span", "gsnum", num(g.stock) + " / " + g.cap)); card.appendChild(top);
-      const tokens = el("div", "gstokens"), per = g.cap / 10, filled = Math.min(10, Math.round(g.stock / per)), keepAt = Math.min(10, Math.round(g.keeps / per));
-      for (let k = 0; k < 10; k++) tokens.appendChild(el("i", (k < filled ? "full" : "") + (k < keepAt ? " kept" : "")));
-      card.appendChild(tokens);
-      card.appendChild(el("span", "gsnote", chosen === "sell" ? "keeps " + num(g.usual) : chosen === "keep" ? "keeps about " + num(g.keeps) : "holds up to " + g.cap + (g.spoils ? ", spoils" : g.raidRisk ? ", at risk of raids" : "")));
-      const sw = el("div", "gsswitch"); sw.setAttribute("role", "radiogroup"); sw.setAttribute("aria-label", g.name + ": sell or hold");
-      ["sell", "keep", "hold"].forEach(function (opt) {
-        const b = button(HOLD_WORDS[opt], "gsbtn" + (opt === chosen ? " on" : ""), function () {
-          const r = DolPlay.setPolicy(key, opt); notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
-          if (!r || r.ok !== false) say("policy:set", { key: key, value: opt }); rerender();
-        });
-        b.title = HOLD_TIPS[opt]; keyed(b, "pol:" + key + ":" + opt); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false"); sw.appendChild(b);
-      });
-      card.appendChild(sw); wrap.appendChild(card);
+  // ---- 3b. The Treasury board: Storehouse, Taxes, Money, The books ----------------------------------------------------------------
+  const TREASURY_TABS = [{ id: "store", name: "Storehouse" }, { id: "taxes", name: "Taxes" }, { id: "money", name: "Money" }, { id: "books", name: "The books" }];
+  const MISSION_TABS = [{ id: "mission", name: "The mission" }, { id: "slots", name: "Order slots" }];
+  // Each good's job in three words. Only what is true in the rules today.
+  const GOOD_JOB = { provisions: "Feeds your people", cash: "Your cash crop", timber: "Builds your towns", furs: "Sold for Coin", rum: "Builds new mills", imports: "Equips your colony" };
+  function boardTabOf(key, list) { return list.some(function (t) { return t.id === boardTab[key]; }) ? boardTab[key] : list[0].id; }
+  function pickTab(key, id) { boardTab[key] = id; goodOpen = null; notice = ""; scrollReset = true; renderPanel(); }
+  function holdChosen(good, legal, draft) {
+    const key = "hold_" + good;
+    return draft.pol && draft.pol[key] != null ? draft.pol[key] : legal.policies[key] ? legal.policies[key].current : "sell";
+  }
+  function holdSwitch(good, name, chosen) {
+    const key = "hold_" + good, sw = el("div", "gd-sw"); sw.setAttribute("role", "radiogroup"); sw.setAttribute("aria-label", name + ": sell, keep or hold");
+    ["sell", "keep", "hold"].forEach(function (opt) {
+      const b = keyed(button(HOLD_WORDS[opt], opt === chosen ? "on" : "", function () {
+        const r = DolPlay.setPolicy(key, opt); notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
+        if (!r || r.ok !== false) say("policy:set", { key: key, value: opt });
+        rerender();
+      }), "pol:" + key + ":" + opt);
+      b.title = HOLD_TIPS[opt]; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false"); sw.appendChild(b);
     });
-    box.appendChild(wrap);
+    return sw;
+  }
+  // The storehouse's facts: the stock and hold laws (goodsStrip) with what the year needs (goodUses; see play.js).
+  function storeRows() {
+    let rep = [], uses = {};
+    try { rep = DolPlay.goodsStrip(); uses = DolPlay.goodUses(); } catch (e) { rep = rep || []; }
+    return rep.map(function (g) {
+      const u = uses[g.good] || { have: g.stock, made: 0, needed: 0, spare: g.stock, by: [] };
+      return { good: g.good, name: g.name, cap: g.cap, keeps: g.keeps, usual: g.usual, spoils: g.spoils, raidRisk: g.raidRisk,
+        have: u.have, made: u.made, needed: u.needed, spare: u.spare, by: u.by || [], later: (u.by || []).reduce(function (a, b) { return a + (b.optional ? b.units : 0); }, 0),
+        short: u.needed - (u.by || []).reduce(function (a, b) { return a + (b.optional ? b.units : 0); }, 0) > u.have + u.made + 0.05 };
+    });
+  }
+  function needWords(g) {
+    if (g.have < 0.05 && g.made < 0.05 && g.needed < 0.05) return "None comes in yet";
+    return num(g.have) + (g.made >= 0.05 ? " + " + num(g.made) + " made" : " in store") + ", " + (g.needed - g.later >= 0.05 ? num(g.needed - g.later) + " needed" : g.later >= 0.05 ? num(g.later) + " more to build" : "none needed");
+  }
+  // What is in store (solid) plus what is coming (pale), with a mark where the need is.
+  function needBar(g) {
+    const bar = el("span", "gd-bar"), scale = Math.max(g.have + g.made, g.needed, 1);
+    const have = el("i", "have"); have.style.width = (100 * g.have / scale) + "%"; bar.appendChild(have);
+    const made = el("i", "made"); made.style.width = (100 * g.made / scale) + "%"; bar.appendChild(made);
+    if (g.needed >= 0.05) { const u = el("u"); u.style.left = Math.min(99, 100 * g.needed / scale) + "%"; bar.appendChild(u); }
+    return bar;
+  }
+  function storeTab(body, legal) {
+    const draft = DolPlay.draft(), rows = storeRows(), one = rows.filter(function (g) { return g.good === goodOpen; })[0];
+    if (one) { goodPage(body, one, legal, draft); return; }
+    const list = el("div", "gd-list"); list.setAttribute("data-tut", "storehouse");
+    rows.forEach(function (g) {
+      const row = el("div", "gd-row" + (g.short ? " short" : "")); row.dataset.good = g.good;
+      const open = keyed(button("", "gd-open", function () { goodOpen = g.good; scrollReset = true; renderPanel(); const back = ui.panel.querySelector(".gd-back"); if (back) back.focus({ preventScroll: true }); }), "good:" + g.good);
+      open.appendChild(goodIcon(g.good, 32));
+      const nm = el("span", "gd-name"); nm.appendChild(el("b", null, g.name)); nm.appendChild(el("small", null, GOOD_JOB[g.good])); open.appendChild(nm);
+      const need = el("span", "gd-need"); need.appendChild(needBar(g)); need.appendChild(el("small", null, needWords(g))); open.appendChild(need);
+      open.setAttribute("aria-label", g.name + ", " + GOOD_JOB[g.good] + ". " + needWords(g) + (g.short ? ". Short!" : "") + ". Open its page.");
+      open.title = "More about " + g.name;
+      row.appendChild(open);
+      row.appendChild(holdSwitch(g.good, g.name, holdChosen(g.good, legal, draft)));
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+    body.appendChild(el("p", "bd-foot", "Tap a good for more. Red means you will run short this year."));
+  }
+  // One good's page: everything the old storehouse card and goods strip said about it.
+  function goodPage(body, g, legal, draft) {
+    const box = el("div", "gd-page"); box.setAttribute("data-tut", "storehouse");
+    box.appendChild(keyed(button("\u2039 All six goods", "gd-back", function () { goodOpen = null; scrollReset = true; renderPanel(); }), "good:" + g.good));
+    const head = el("div", "gd-phead" + (g.short ? " short" : "")); head.appendChild(goodIcon(g.good, 40));
+    const nm = el("span", "gd-name"); nm.appendChild(el("b", null, g.name)); nm.appendChild(el("small", null, GOOD_JOB[g.good])); head.appendChild(nm);
+    const chosen = holdChosen(g.good, legal, draft);
+    head.appendChild(holdSwitch(g.good, g.name, chosen));
+    box.appendChild(head);
+    const facts = el("dl", "gd-facts");
+    const fact = function (k, v, cls) { facts.appendChild(el("dt", null, k)); facts.appendChild(el("dd", cls, v)); };
+    fact("In store", num(g.have) + " of " + g.cap + " room");
+    fact("Made next year", num(g.made));
+    fact("Needed", g.needed >= 0.05 ? g.by.map(function (b) { return num(b.units) + " " + (b.what || ""); }).join("; ") : "Nothing this year", g.short ? "bad" : null);
+    fact(chosen === "sell" ? "Sell keeps back" : chosen === "keep" ? "Keep holds back about" : "Hold keeps up to", num(chosen === "sell" ? g.usual : chosen === "keep" ? g.keeps : g.cap));
+    let mk = null; try { mk = DolPlay.market().filter(function (x) { return x.good === g.good; })[0]; } catch (e) { mk = null; }
+    if (mk) fact("Price now", num(mk.price) + " Coin, " + mk.level + ": " + mk.hint + (mk.rumor ? ". News: " + (mk.rumor > 0 ? "dearer" : "cheaper") + " next year, about " + num(mk.rumorPrice) : "") + (mk.crowded ? ". " + mk.sellers + " colonies sold it" : ""));
+    box.appendChild(facts);
+    const e = typeof DolCards !== "undefined" && DolCards.economy ? DolCards.economy() : null, id = GOOD_ICON[g.good];
+    const row = e ? e.goods.filter(function (x) { return x.id === id; })[0] : null;
+    if (row && row.purpose) box.appendChild(el("p", "gd-purpose", row.purpose));
+    if (row && row.flow) box.appendChild(el("p", "gd-flow", row.flow.charAt(0).toUpperCase() + row.flow.slice(1) + "."));
+    box.appendChild(el("p", "gd-flow", HOLD_TIPS[chosen] + (chosen !== "sell" && g.spoils ? " Held Food spoils a little every year." : chosen !== "sell" && g.raidRisk ? " Raiders take some while Frontier Peace is low." : "")));
+    const laws = actionsFor("colony", {}).filter(function (x) { return x.policy && x.policy.key === "hold_" + g.good; });
+    const f = typeof DolCards !== "undefined" && DolCards.foldout && laws.length ? DolCards.foldout(laws, {}, { noTut: true }) : null; if (f) box.appendChild(f);
+    body.appendChild(box);
+  }
+
+  // A tile: name and price on top, then what it does, then what it gives (green) and what it costs you (red).
+  function tileNode(o) {
+    const t = el("div", "bd-tile" + (o.on ? " on" : "") + (o.off ? " off" : ""));
+    const b = keyed(button("", "bd-tilebtn", o.press), o.key);
+    const top = el("span", "bd-ttop"); top.appendChild(el("b", null, o.name)); top.appendChild(el("em", null, o.price || "")); b.appendChild(top);
+    if (o.what) b.appendChild(el("span", "bd-what", o.what));
+    const chips = el("span", "bd-chips");
+    (o.pros || []).forEach(function (x) { chips.appendChild(el("span", "pro", x.replace(/\.$/, ""))); });
+    (o.cons || []).forEach(function (x) { chips.appendChild(el("span", "con", x.replace(/\.$/, ""))); });
+    b.appendChild(chips);
+    if (o.foot) b.appendChild(el("span", "bd-tfoot", o.foot));
+    if (o.off && o.why) b.appendChild(el("span", "bd-why", o.why));
+    if (o.radio) { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", o.on ? "true" : "false"); } else b.setAttribute("aria-pressed", o.on ? "true" : "false");
+    if (o.off) b.setAttribute("aria-disabled", "true");
+    if (!o.off && !o.radio) b.title = o.on ? "Press to take it out of your orders" : "Press to add it to your orders. It uses one order slot.";
+    t.appendChild(b);
+    return t;
+  }
+  // Randolph's pick on a board: one line and its button, shown on the tab it belongs to.
+  function pickLine(D, ents, draft, legal, m, belongs) {
+    const pk = pickFor(D.key, ents, draft, legal, m);
+    if (!pk || pk.none || !belongs(pk.entry)) return null;
+    const e = pk.entry, done = inDraft(e, draft, legal);
+    const box = el("div", "bd-pick"); box.setAttribute("data-tut", "randolph-pick");
+    const words = el("span"); words.appendChild(el("small", null, "Randolph's pick")); words.appendChild(el("b", null, e.label)); box.appendChild(words);
+    const go = keyed(button(done ? "Done" : e.policy ? "Set it" : "Add it", "rgo", function () { doEntry(e); }), "pick:" + e.id);
+    if (done) go.disabled = true;
+    box.appendChild(go);
     return box;
+  }
+  function taxesTab(body, D, ents, legal, m) {
+    const draft = DolPlay.draft(), pol = legal.policies.tax, chosen = draft.pol && draft.pol.tax != null ? draft.pol.tax : pol.current;
+    const laws = ents.colony.filter(function (e) { return e.policy && e.policy.key === "tax"; });
+    const group = el("div", "bd-choices"); group.setAttribute("role", "radiogroup"); group.setAttribute("aria-label", "Taxes"); group.setAttribute("data-tut", "tax-law");
+    laws.forEach(function (e) {
+      const opt = e.policy.value;
+      let end = null; try { const r = DolPlay.previewWith({ key: "tax", value: opt }); if (r.ok) end = r.coin.end; } catch (x) { end = null; }
+      group.appendChild(tileNode({ key: "pol:tax:" + opt, name: POLICY_LABELS.tax.options[opt] + " taxes", price: opt === chosen ? "\u2713 Your law" : "Free",
+        what: e.what + (end == null ? "" : " Year's end: about " + num(end) + " Coin."), pros: e.pros, cons: e.cons, on: opt === chosen, radio: true,
+        press: function () { doEntry(e); } }));
+    });
+    body.appendChild(group);
+    if (chosen !== pol.current) body.appendChild(el("p", "bd-foot", "Now: " + POLICY_LABELS.tax.options[pol.current] + " taxes. This changes when you end the year."));
+    const pick = pickLine(D, ents, draft, legal, m, function (e) { return !!e.policy; }); if (pick) body.appendChild(pick);
+    const f = typeof DolCards !== "undefined" && DolCards.foldout ? DolCards.foldout(laws, {}) : null; if (f) body.appendChild(f);
+  }
+  function moneyTab(body, D, ents, legal, m) {
+    const draft = DolPlay.draft(), acts = ents.colony.filter(function (e) { return e.order; });
+    const list = el("div", "bd-choices"); list.setAttribute("data-tut", "orders-treasury");
+    acts.forEach(function (e) {
+      const added = inDraft(e, draft, legal), off = e.legal === false && !added;
+      const t = tileNode({ key: "act:" + e.id, name: e.label, price: added ? "\u2713 In your orders" : off && e.current ? "In place" : costWord(e), what: e.what,
+        pros: e.pros, cons: e.cons, on: added, off: off, why: /^Not now/.test(e.why || "") ? e.why : "Not now: " + e.why,
+        foot: added ? "Press again to take it back" : "",
+        press: function () {
+          if (added) { const i = DolPlay.draft().list.findIndex(function (o) { return sameOrder(e.order, o); }); if (i >= 0) removeDraftOrder(i); notice = ""; rerender(); }
+          else doEntry(e);
+        } });
+      const f = typeof DolCards !== "undefined" && DolCards.foldout ? DolCards.foldout([e], {}, { noTut: true }) : null; if (f) t.appendChild(f);
+      list.appendChild(t);
+    });
+    if (!acts.length) list.appendChild(el("p", "bd-foot", "Nothing to do with money yet."));
+    body.appendChild(list);
+    const pick = pickLine(D, ents, draft, legal, m, function (e) { return !!e.order; }); if (pick) body.appendChild(pick);
+  }
+  function booksTab(body, legal) {
+    const b = typeof DolCards !== "undefined" && DolCards.books ? DolCards.books() : null;
+    const box = el("div", "bd-books"); box.setAttribute("data-tut", "treasury");
+    if (!b) { box.appendChild(el("p", "bd-foot", "The books open once the game has begun.")); body.appendChild(box); return; }
+    const pages = [["coin", "This year's Coin"], ["earn", "What buildings earn"]];
+    if (b.earnings) {
+      const row = el("div", "bd-seg"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", "Page of the books");
+      pages.forEach(function (pg) {
+        const btn = keyed(button(pg[1], booksPage === pg[0] ? "on" : "", function () { booksPage = pg[0]; scrollReset = true; renderPanel(); }), "books:" + pg[0]);
+        btn.setAttribute("role", "radio"); btn.setAttribute("aria-checked", booksPage === pg[0] ? "true" : "false"); row.appendChild(btn);
+      });
+      box.appendChild(row);
+    }
+    (booksPage === "earn" && b.earnings ? b.earnings : b.coin).forEach(function (n) { box.appendChild(n); });
+    body.appendChild(box);
+    comebackBox(body, legal, DolPlay.draft());
+  }
+  function treasuryBoard(D, legal, m, chk) {
+    const tab = boardTabOf("treasury", TREASURY_TABS), ents = deskEntries("treasury"), body = el("div");
+    let meter = null;
+    if (tab === "store") storeTab(body, legal);
+    else if (tab === "taxes") {
+      const happy = legal.growth ? legal.growth.happyAt : 60, c = m.contentment;
+      meter = { label: "Contentment", text: String(Math.round(c)), value: c, note: c > happy ? "Happy: your people grow faster" : c < 40 ? "Low: less work gets done" : "Steady",
+        bands: [{ to: 40, cls: "bad", label: "low: less work" }, { to: happy, cls: "mid", label: "steady" }, { to: 100, cls: "good", label: happy + " up: growth" }] };
+      taxesTab(body, D, ents, legal, m);
+    } else if (tab === "money") {
+      meter = { label: "Prices", text: String(Math.round(m.prices)), value: m.prices, min: 50, max: 150, note: m.prices > 100.5 ? "Dear: everything costs more" : "Normal",
+        bands: [{ to: 100.5, cls: "good", label: "100 is normal" }, { to: 150, cls: "bad", label: "paper money: dearer" }] };
+      moneyTab(body, D, ents, legal, m);
+    } else booksTab(body, legal);
+    const spec = { tabs: TREASURY_TABS, tab: tab, onTab: function (id) { pickTab("treasury", id); }, meter: meter, body: body };
+    if (!notice && chk && chk.ok === false) body.insertBefore(el("p", "dnotice", (chk.errors || []).join(" ")), body.firstChild);
+    return spec;
+  }
+
+  // ---- 3c. The Secret Mission board ----------------------------------------------------------------------------------------------
+  function missionBoard(D, legal, m, chk) {
+    const tab = boardTabOf("mission", MISSION_TABS), body = el("div"), draft = DolPlay.draft();
+    let road = null, ms = null;
+    try { road = DolPlay.road("mission"); } catch (e) { road = null; }
+    try { ms = DolPlay.mission(); } catch (e) { ms = null; }
+    if (tab === "mission" && ms) {
+      const card = el("div", "ms-card"); card.appendChild(el("small", null, "Only you know it")); card.appendChild(el("b", null, ms.text)); body.appendChild(card);
+      const steps = el("ol", "ms-steps"); steps.setAttribute("aria-label", ms.done + " of " + ms.needed + " steps done"); steps.setAttribute("data-tut", "mission-steps");
+      const step = actionsFor("colony", {}).filter(function (e) { return e.kind === "mission"; })[0];
+      const added = step ? inDraft(step, draft, legal) : false;
+      for (let i = 0; i < ms.needed; i++) {
+        const li = el("li", i < ms.done ? "done" : added && i === ms.done ? "planned" : "");
+        li.appendChild(el("i", null, i < ms.done ? "\u2713" : String(i + 1)));
+        li.appendChild(el("span", null, i < ms.done ? "Done" : added && i === ms.done ? "This year" : "Step " + (i + 1)));
+        steps.appendChild(li);
+      }
+      body.appendChild(steps);
+      const goal = el("div", "ms-goal"); goal.appendChild(el("small", null, "The goal, so far")); goal.appendChild(el("b", null, ms.progress || ms.text)); body.appendChild(goal);
+      const R = typeof DolRules !== "undefined" ? DolRules : null;
+      if (R) body.appendChild(el("p", "bd-foot", "Worth " + R.MISSION_POINTS + " points if all " + ms.needed + " steps are done and the goal is met. Each step alone is worth " + (R.MISSION_STEP_POINTS === 0.5 ? "half a point" : R.MISSION_STEP_POINTS + " points") + ". One step a year, using one order slot."));
+      if (step && ms.done < ms.needed) {
+        const off = step.legal === false && !added;
+        const t = tileNode({ key: "act:" + step.id, name: "Take step " + (ms.done + 1), price: added ? "\u2713 In your orders" : costWord(step), what: step.what, on: added, off: off,
+          why: /^Not now/.test(step.why || "") ? step.why : "Not now: " + step.why, foot: added ? "Press again to take it back" : "",
+          press: function () {
+            if (added) { const i = DolPlay.draft().list.findIndex(function (o) { return sameOrder(step.order, o); }); if (i >= 0) removeDraftOrder(i); notice = ""; rerender(); }
+            else doEntry(step);
+          } });
+        const f = typeof DolCards !== "undefined" && DolCards.foldout ? DolCards.foldout([step], {}, { noTut: true }) : null; if (f) t.appendChild(f);
+        body.appendChild(t);
+      }
+    } else if (tab === "slots" && typeof DolPowers !== "undefined") {
+      const used = m.orders;
+      body.appendChild(el("p", "bd-foot", "An order slot holds one order a year. You have " + used.slots + ". Mission deeds let you buy up to three more, for good."));
+      const ladder = DolPowers.ladder("mission", function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); }, { title: false });
+      if (ladder) body.appendChild(ladder);
+    } else body.appendChild(el("p", "bd-foot", "Only you know it."));
+    return { tabs: MISSION_TABS, tab: tab, onTab: function (id) { pickTab("mission", id); }, body: body,
+      road: tab === "mission" ? DolBoard.roadNode(road, function () { pickTab("mission", "slots"); }) : null };
   }
 
   // One law: a row of choices (one per option) with what each touches, then the Pros / Cons / Next year fold-out for all of them.
@@ -803,11 +996,21 @@
     const c = openCard("changed");
     c.setAttribute("data-tut", "changed-card");   // the advisor points at this card
     c.appendChild(el("h2", null, "What happened in " + r.year));
+    resultInto(r, c, true);
+    const next = r.over ? "On to the vote" : "Continue to " + (r.year + 1);
+    c.appendChild(button(next, "bigbtn", function () {
+      closeCard();
+      if (hooks.onContinue) { hooks.onContinue(r); return; }   // the page shows next year's news
+      if (r.over) showEnding(); else showDecisions();
+    }));
+  }
+  // Everything the year-end card says, into any box. live = play the coin animation (only on the card itself).
+  function resultInto(r, c, live) {
     const grid = el("div", "ba");
     grid.appendChild(beforeAfter("Coin", num(r.before.coin), num(r.after.coin), delta(r.before.coin, r.after.coin, num), r.after.coin - r.before.coin));
     grid.appendChild(beforeAfter("People", people(r.before.people), people(r.after.people), delta(r.before.people, r.after.people, people), r.after.people - r.before.people));
     c.appendChild(grid);
-    if (typeof DolJuice !== "undefined") DolJuice.yearCoins(grid.firstChild, r.before.coin, r.after.coin, num);
+    if (live && typeof DolJuice !== "undefined") DolJuice.yearCoins(grid.firstChild, r.before.coin, r.after.coin, num);
     const rl = rankLine(r); if (rl) c.appendChild(rl);
     // The year's three goals: a star for each one met (they add no points).
     if (r.goals && r.goals.length) {
@@ -841,12 +1044,6 @@
       });
       c.appendChild(tl);
     }
-    const next = r.over ? "On to the vote" : "Continue to " + (r.year + 1);
-    c.appendChild(button(next, "bigbtn", function () {
-      closeCard();
-      if (hooks.onContinue) { hooks.onContinue(r); return; }   // the page shows next year's news
-      if (r.over) showEnding(); else showDecisions();
-    }));
   }
   function ordinal(n) { const v = n % 100, sfx = ["th", "st", "nd", "rd"]; return n + (sfx[(v - 20) % 10] || sfx[v] || sfx[0]); }
   // "You rose from 7th to 5th" and who leads now. Older saves have no ranks, so then there is no line.
@@ -913,18 +1110,19 @@
     c.appendChild(acts);
   }
 
-  // ---- 3b. The Orders tray and the Council row ---------------------------------------------------------------------------------
-  // The tray sits at the bottom of the map: Coin, the year, this year's buildings and order slots (like cards; shut slots say what opens them), then the buttons that
-  // open the seven desks, and the big End the year button. The Council row (round portraits of
-  // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
+  // ---- 3d. The bottom bar and the Council row ----------------------------------------------------------------------------------
+  // The bar sits at the bottom of the map, in three thin lines: what to do next (and the boycott tally); this year's order slots
+  // and the Coin left after them; the eight places and End the year. It never repeats what a board shows. The Council row (round
+  // portraits of the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes.
   // data-tut="..." marks the pieces the advisor can point at.
   const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit", power: "trading" };
   const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "New order slot" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
-    tray = el("section", "tray"); tray.id = "tray"; tray.hidden = true; tray.setAttribute("data-tut", "tray"); tray.setAttribute("aria-label", "Your orders this year");
+    tray = el("section", "tray"); tray.id = "tray"; tray.hidden = true; tray.setAttribute("data-tut", "tray"); tray.setAttribute("aria-label", "Your orders this year, and the eight places");
     document.body.appendChild(tray);
+    if (window.addEventListener) window.addEventListener("resize", measureBar);
     council = el("nav", "council"); council.id = "council"; council.hidden = true; council.setAttribute("data-tut", "council"); council.setAttribute("aria-label", "Your Council");
     document.body.appendChild(council);
     // The Standings badge sits right under the Council: your place among the thirteen if the game ended today.
@@ -934,7 +1132,7 @@
     buildResBar();
   }
 
-  // ---- 3c. The resource bar: Coin, goods and People, in a slim strip under the top bar ---------------------------------------------
+  // ---- 3e. The resource bar: Coin, goods and People, in a slim strip under the top bar ---------------------------------------------
   // Why a strip and not more pills in the top bar: the owner's rule is that the top-bar pills never grow. Each item shows the amount, an
   // arrow for last year's change, and a tag (hover, or first tap on a touch screen) with where it comes from and goes. Opening an
   // item (click, or second tap) opens the Treasury (Coin), the Storehouse (goods) or Objectives (People).
@@ -961,7 +1159,7 @@
       out.push(["Coin", "In the chest now: " + fm(e.coin.now) + ". Your orders cost " + fm(e.cost) + ", leaving " + fm(e.coin.left) + "."]);
       if (e.coin.end != null) out.push(["", "At year's end: about " + fm(e.coin.end) + " (an estimate)."]);
       if (e.coin.last != null) out.push(["", "Last year it " + (e.coin.last >= 0 ? "rose" : "fell") + " by " + fm(Math.abs(e.coin.last)) + "."]);
-      out.push(["em", "Open the Treasury for every line."]);
+      out.push(["em", "Open the Treasury's books for every line."]);
     } else if (id === "people") {
       out.push(["People", NUM_FMT.format(Math.round(e.people.now)) + " live in your colony" + (e.people.end != null ? "; about " + NUM_FMT.format(Math.round(e.people.end)) + " next year." : ".")]);
       if (e.people.last != null) out.push(["", "Last year: " + sg(e.people.last) + "."]);
@@ -973,7 +1171,7 @@
       out.push(["", g.now == null ? "No figures yet." : g.name + " " + fm(g.shown) + (g.flow ? " (" + g.flow + ")" : "") + "."]);
       if (g.made != null) out.push(["", "Next year: made " + fm(g.made) + ", used " + fm(g.used) + (g.sold > 0.04 ? ", sold " + fm(g.sold) : g.bought > 0.04 ? ", bought " + fm(g.bought) : "") + "."]);
       if (g.last != null) out.push(["", "Last year it " + (g.last >= 0 ? "rose" : "fell") + " by " + fm(Math.abs(g.last)) + "."]);
-      out.push(["em", "Open the Storehouse for every good."]);
+      out.push(["em", "Open its page in the Storehouse."]);
     }
     return out;
   }
@@ -990,8 +1188,10 @@
     barTag.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(r.left))) + "px";
   }
   function openRes(id) {
-    if (typeof DolCards === "undefined" || !DolCards.open) return;
-    DolCards.open(id === "coin" ? { kind: "treasury", id: "treasury" } : id === "people" ? { kind: "overview", id: "overview" } : { kind: "storehouse", id: "storehouse" });
+    if (id === "people") { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "overview", id: "overview" }); return; }
+    if (id === "coin") { showBoard("treasury", "books"); return; }
+    const good = Object.keys(GOOD_ICON).filter(function (k) { return GOOD_ICON[k] === id; })[0];
+    showBoard("treasury", "store", good);
   }
   function refreshBar() {
     if (!bar) return;
@@ -1079,14 +1279,18 @@
 
   function slotEl(o, index, cost) {
     const s = el("div", "tslot full" + (o.type === "mission" ? " mission" : ""));
-    s.appendChild(iconEl(orderIconKind(o), 30));
+    s.appendChild(iconEl(orderIconKind(o), 22));
     const t = el("div", "tinfo");
     t.appendChild(el("b", null, o.type === "invest" ? (SECTOR_SHORT[o.sector] || o.sector) : o.type === "job" && typeof DolActions !== "undefined" ? DolActions.jobName(o.job) : (ORDER_SHORT[o.type] || o.type)));
-    t.appendChild(el("span", "tw", orderWhere(o)));
-    t.appendChild(el("em", null, cost > 0 ? price(cost) + " Coin" : "Free"));
+    const sub = el("span", "tsub"); const where = orderWhere(o);
+    if (where) sub.appendChild(el("span", "tw", where));
+    sub.appendChild(el("em", null, cost > 0 ? price(cost) + " Coin" : "Free"));
+    t.appendChild(sub);
     s.appendChild(t);
-    const x = button("×", "tx", function (e) { e.stopPropagation(); const rm = removeDraftOrder(index); notice = (rm && rm.note) || ""; rerender(); });
-    x.setAttribute("aria-label", "Remove this order"); x.title = "Remove this order";
+    s.title = orderLabel(o) + (cost > 0 ? ", " + price(cost) + " Coin" : ", free");
+    const x = button("\u00d7", "tx", function (e) { e.stopPropagation(); const rm = removeDraftOrder(index); notice = (rm && rm.note) || ""; rerender(); });
+    x.setAttribute("aria-label", "Remove this order: " + orderLabel(o)); x.title = "Remove this order";
+    keyed(x, "slot-x:" + index);
     s.appendChild(x);
     return s;
   }
@@ -1095,8 +1299,9 @@
   function emptySlot() {
     const s = el("button", "tslot empty"); s.type = "button";
     s.appendChild(el("span", "tplus", "+"));
-    s.appendChild(el("small", null, "Order slot"));
-    s.title = "An empty order slot, for one order this year. Pick one on a desk. Buildings and laws need no slot.";
+    s.appendChild(el("small", null, "order"));
+    s.title = "An empty order slot, for one order this year. Pick one in a place below. Buildings and laws need no slot.";
+    s.setAttribute("aria-label", s.title);
     s.addEventListener("click", function () { showScreen("desk-letters"); });
     return s;
   }
@@ -1104,13 +1309,14 @@
   function lockedSlot(info, first, coinLeft) {
     const can = first && info.met && coinLeft >= info.cost - 0.001;
     const s = el("button", "tslot empty locked" + (can ? " buy" : "")); s.type = "button";
-    const words = info.met && first ? "Open for " + price(info.cost) + " Coin" : "Mission deed";
+    const words = info.met && first ? "Open: " + price(info.cost) + " Coin" : "Mission deed";
     s.appendChild(el("b", null, "Slot " + info.slot));
     s.appendChild(el("small", null, words));
     s.title = can ? "Open order slot " + info.slot + " for good, for " + price(info.cost) + " Coin. It works this year."
       : "Order slot " + info.slot + " needs " + info.deed + " (now " + info.progress + "), then " + price(info.cost) + " Coin." + (first && info.met ? " You need more Coin." : "");
     s.setAttribute("aria-label", s.title);
     if (!can) s.setAttribute("aria-disabled", "true");
+    keyed(s, "slot:" + info.slot);
     s.addEventListener("click", function () { if (can) openSlot(); else { notice = s.title; rerender(); } });
     return s;
   }
@@ -1126,60 +1332,81 @@
     used.locked.forEach(function (info, k) { box.appendChild(lockedSlot(info, k === 0, coinLeft)); });
   }
 
+  // What needs you in each place, for the little red counts: unread letters, trouble, and not being able to pay.
+  function placeNeeds(chk, coin, yearEnd) {
+    const out = {};
+    const add = function (key, n, why) { const x = out[key] || (out[key] = { n: 0, why: [] }); x.n += n; x.why.push(why); };
+    const unread = typeof DolLetters !== "undefined" ? DolLetters.unread() : 0;
+    if (unread) add("letters", unread, unread + (unread === 1 ? " letter not yet read" : " letters not yet read"));
+    if (typeof DolActions !== "undefined" && DolActions.events) DolActions.events().forEach(function (t) { add(t.desk, 1, "Trouble: " + t.name); });
+    const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
+    if (cost > coin + 0.001) add("treasury", 1, "Your orders cost more than you have");
+    else if (yearEnd != null && yearEnd < -0.001) add("treasury", 1, "You cannot pay this year's bills");
+    else if (chk && chk.ok === false) add("trade", 1, "Something is wrong with your orders");
+    return out;
+  }
+  // The boards, cards and buttons stop above the bar, whatever its height: CSS reads --bar-h.
+  function measureBar() {
+    if (!tray || tray.hidden || !tray.offsetHeight) return;
+    const root = document.documentElement;
+    if (root && root.style && root.style.setProperty) root.style.setProperty("--bar-h", Math.round(window.innerHeight - tray.getBoundingClientRect().top) + "px");
+  }
+
   function refreshTray() {
     if (!tray) return;
     tray.hidden = !playing || !DolPlay || (typeof DolPlay.player === "function" && !safePlayer());
-    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; if (bar) bar.hidden = true; if (barTag) barTag.hidden = true; if (typeof DolMat !== "undefined") DolMat.refresh(); return; }
+    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; if (bar) bar.hidden = true; if (barTag) barTag.hidden = true; if (typeof DolMat !== "undefined") DolMat.refresh(); if (typeof DolBoard !== "undefined") DolBoard.refreshPosts(); return; }
     const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, draft = DolPlay.draft();
     const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
+    const had = tray.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.key : null;
     tray.textContent = "";
-    // top row: Coin, year, slots
-    const top = el("div", "trow");
-    const coin = el("div", "tstat tcoin"); coin.setAttribute("data-tut", "coin");
-    // Live budget: the big number is the Coin left after your orders, so it goes down as you add them (and up as you take them out).
-    const e = eco();
-    coin.appendChild(el("small", null, "Coin")); coin.appendChild(el("b", null, num(m.coin - cost)));
-    coin.appendChild(el("span", cost > m.coin + 0.001 ? "bad" : "", cost > 0 ? "of " + num(m.coin) + ", orders cost " + num(cost) : "nothing planned yet"));
-    if (e && e.coin.end != null) coin.appendChild(el("span", "tcend", "year's end ~" + fm(e.coin.end)));
-    coin.title = "Open the Treasury: this year's plan, line by line";
-    coin.setAttribute("role", "button"); coin.tabIndex = 0; coin.style.cursor = "pointer";
-    coin.addEventListener("click", function () { openRes("coin"); });
-    coin.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openRes("coin"); } });
-    top.appendChild(coin);
-    const yr = el("div", "tstat tyear"); yr.setAttribute("data-tut", "year");
-    yr.appendChild(el("small", null, "Year")); yr.appendChild(el("b", null, String(DolPlay.year())));
-    yr.appendChild(el("span", null, used.normal + " of " + used.slots + " slots"));
-    top.appendChild(yr);
+    // line 1: what to do next, and the boycott flags in a boycott year
+    if (typeof DolJuice !== "undefined") tray.appendChild(DolJuice.row());
+    // line 2: the order slots, and the Coin left after them
+    const top = el("div", "trow tslotrow");
+    top.appendChild(el("span", "tlabel", "This year's orders"));
     const slots = el("div", "tslots");
     fillSlots(slots, draft, legal, used, m.coin - cost);
     top.appendChild(slots);
+    const e = eco(), yearEnd = e && e.coin.end != null ? e.coin.end : null;
+    const coin = el("div", "tcoin" + (cost > m.coin + 0.001 ? " bad" : "")); coin.setAttribute("data-tut", "coin");
+    coin.appendChild(el("span", "tclab", "Coin after orders")); coin.appendChild(el("b", null, num(m.coin - cost)));
+    coin.title = "Coin " + num(m.coin) + " in the chest, orders cost " + num(cost) + (yearEnd != null ? ". At year's end about " + fm(yearEnd) : "") + ". Open the Treasury's books.";
+    coin.setAttribute("role", "button"); coin.tabIndex = 0; keyed(coin, "coin");
+    coin.addEventListener("click", function () { openRes("coin"); });
+    coin.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openRes("coin"); } });
+    top.appendChild(coin);
     tray.appendChild(top);
-    if (typeof DolJuice !== "undefined") tray.appendChild(DolJuice.row());      // the next-step chip, and the boycott flags in a boycott year
-    // bottom row: the seven desks and the big button
+    // A message about a slot has nowhere else to show while no board is open.
+    if (notice && (!ui.panel || ui.panel.hidden)) { const n = el("p", "tnotice", notice); n.setAttribute("role", "status"); tray.appendChild(n); }
+    // line 3: the eight places, all doors the same size, and End the year
     const bot = el("div", "trow tbtns");
     const desks = el("div", "tdesks");
-    const troubleDesks = {}; if (typeof DolActions !== "undefined" && DolActions.events) DolActions.events().forEach(function (t) { troubleDesks[t.desk] = true; });
+    const needs = placeNeeds(chk, m.coin, yearEnd);
     DESKS.forEach(function (d) {
       const on = openId === d.key && ui.panel && !ui.panel.hidden;
       const bt = button("", "tbtn tdesk" + (on ? " on" : ""), function () { showScreen("desk-" + d.key); });
       bt.appendChild(iconEl(d.icon, 24)); bt.appendChild(el("span", "tlab", d.name));
-      if (troubleDesks[d.key]) bt.appendChild(el("span", "tbadge", "!"));
-      bt.setAttribute("data-tut", "desk-" + d.key); bt.title = d.name + ": " + d.blurb; bt.setAttribute("aria-label", d.name);
+      const need = needs[d.key];
+      if (need) bt.appendChild(el("span", "pbadge", String(need.n)));
+      keyed(bt, "door:" + d.key);
+      bt.setAttribute("data-tut", "desk-" + d.key); bt.title = d.name + ": " + (need ? need.why.join(". ") + "." : d.blurb);
+      bt.setAttribute("aria-label", d.name + (need ? ". " + need.why.join(". ") : "")); bt.setAttribute("aria-pressed", on ? "true" : "false");
       desks.appendChild(bt);
     });
     bot.appendChild(desks);
-    bot.appendChild(el("span", "spacer"));
-    if (!ui.panel || ui.panel.hidden) {      // an open desk has its own "End the year" button, so the tray does not show a second one
-      const end = button("End the year", "tend" + (chk && chk.ok === false ? " warn" : ""), onDone); end.setAttribute("data-tut", "end-year");
-      end.title = chk && chk.ok === false ? "Something is wrong with your orders: open a desk to see what" : "Everyone has decided: let the year play out";
-      bot.appendChild(end);
-    }
+    const end = button("End the year", "tend" + (chk && chk.ok === false ? " warn" : ""), onDone); end.setAttribute("data-tut", "end-year"); keyed(end, "done");
+    end.title = chk && chk.ok === false ? "Something is wrong with your orders: open a place to see what" : "Everyone has decided: let the year play out";
+    bot.appendChild(end);
     tray.appendChild(bot);
+    if (had) { const again = Array.from(tray.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === had; }); if (again) again.focus({ preventScroll: true }); }
     if (typeof DolJuice !== "undefined") DolJuice.tray(tray, draft, cost);
+    measureBar();
     refreshCouncil();
     refreshStandings();
     refreshBar();
     if (typeof DolMat !== "undefined") DolMat.refresh();
+    if (typeof DolBoard !== "undefined") DolBoard.refreshPosts();
   }
   function safePlayer() { try { return DolPlay.player(); } catch (e) { return null; } }
 
@@ -1210,7 +1437,7 @@
   }
 
   // ---- 5. Public functions -----------------------------------------------------------------------------------------------
-  // Open one of the seven desks: "desk-treasury", "desk-trade", "desk-people", "desk-assembly", "desk-letters", "desk-militia", "desk-frontier".
+  // Open one of the eight places: "desk-treasury", "desk-trade", "desk-people", "desk-assembly", "desk-letters", "desk-militia", "desk-frontier", "desk-mission".
   // The old names still work: "assembly" and "policies" open The Assembly, "ledger" and "orders" open Trade and Works, "letters" and "britain"
   // open Letters. Asking for the desk already open closes it.
   function showScreen(id) {
@@ -1219,21 +1446,32 @@
     if (openId === k && ui.panel && !ui.panel.hidden) { hide(); return; }
     showDecisions(k);
   }
+  // Open a board on a certain tab (and, in the storehouse, a certain good's page).
+  function showBoard(key, tab, good) {
+    if (tab) boardTab[key] = tab;
+    goodOpen = good || null; scrollReset = true;
+    showDecisions(key);
+  }
   function showDecisions(which) {
     closeCard();
     const k = deskKeyOf(which);
+    if (k && k !== desk) { notice = ""; scrollReset = true; goodOpen = null; }
     if (k) desk = k;
     if (DolPlay.isOver()) { showEnding(); return; }
+    // A town card is a board too, so it gives way. On a narrow screen the board and a letter share the same space.
+    const kind = openCardKind();
+    if (kind && (kind === "town" || kind === "building" || window.innerWidth <= 900)) DolCards.close();
     const prev = openId && !ui.panel.hidden ? openId : null;
     if (prev && prev !== desk) emitScreen("close", prev);
     if (prev !== desk) delete pickCache[desk];      // Randolph's pick is worked out afresh each time a desk opens
     ui.panel.hidden = false; renderPanel(); markOpen(); refreshTray();
     if (prev !== desk) { openId = desk; emitScreen("open", desk); }
   }
+  function openCardKind() { const c = typeof DolCards !== "undefined" && document.querySelector ? document.querySelector(".dolcard") : null; return c && !c.hidden ? c.dataset.kind : null; }
   function hide() {
     tipHide();
     if (ui.panel) ui.panel.hidden = true;
-    wide = false; markOpen();
+    wide = false; notice = ""; markOpen();
     if (openId) { const k = openId; openId = null; emitScreen("close", k); }
     refreshTray();
   }
@@ -1244,9 +1482,9 @@
   function isDecisionsOpen() { return !!ui.panel && !ui.panel.hidden; }
   function isOpen() { return isDecisionsOpen() || (!!ui.modal && !ui.modal.hidden); }
   function isCardOpen() { return !!ui.modal && !ui.modal.hidden; }
-  function setTrayHidden(on) { if (typeof DolMat !== "undefined") setTimeout(DolMat.refresh, 0); if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); if (bar) bar.classList.toggle("away", !!on); }
+  function setTrayHidden(on) { if (typeof DolMat !== "undefined") setTimeout(DolMat.refresh, 0); if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); if (bar) bar.classList.toggle("away", !!on); if (typeof DolBoard !== "undefined") DolBoard.refreshPosts(); }
 
-  globalThis.DolPanels = { init: init, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
+  globalThis.DolPanels = { init: init, showBoard: showBoard, resultInto: resultInto, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
     refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,
     _groupBuilds: groupBuilds, _pickTown: pickTown,
     openScreenId: function () { if (!(ui.panel && !ui.panel.hidden && openId)) return null; const d = DESK_BY_KEY[openId]; return d.legacy || "desk-" + openId; } };

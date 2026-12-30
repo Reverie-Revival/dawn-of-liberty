@@ -675,8 +675,7 @@
       else if (x + w / 2 < W / 2) band.l = Math.max(band.l, x + w + g);
       else band.r = Math.max(band.r, W - x + g);
     });
-    const mail = document.getElementById("mailbox");
-    if (shown(mail)) band.r = Math.max(band.r, W - mail.getBoundingClientRect().left + g);
+    ["mailbox", "posttabs"].forEach(function (id) { const e = document.getElementById(id); if (shown(e)) band.r = Math.max(band.r, W - e.getBoundingClientRect().left + g); });
     return band;
   }
   // Is every town of your colony (badge included) inside the band at the current camera?
@@ -764,7 +763,7 @@
       onEmptySlot: function () { if (map.level() !== 2) goLevel(2); if (have("DolMarkers")) DolMarkers.pulse(); },
     });
     // The post: when the opening note is closed the year's letters arrive; when all are read the advisor may speak.
-    DolLetters.on("changed", function () { checkBand(); setTimeout(checkBand, 60); });
+    DolLetters.on("changed", function () { refreshAll(); checkBand(); setTimeout(checkBand, 60); });   // the Letters door and tab count unread letters
     DolLetters.on("allRead", function () {
       if (document.body.dataset.phase === "opening") { openingDone(); postLetters(DolPlay.year()); return; }
       closeNews();
@@ -804,7 +803,14 @@
       else refreshAll();
       if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
       if (q.get("screen") === "mat") { if (have("DolMat")) { const pl = q.get("plan"); setTimeout(function () { DolMat.open(pl); }, 300); } }
-      else if (q.get("screen")) DolPanels.showScreen(q.get("screen"));
+      else if (q.get("screen")) {
+        // Test options: &tab=taxes picks a board's tab, &good=imports opens that good's page in the storehouse.
+        const board = q.get("screen").replace(/^desk-/, "");
+        if (q.get("tab") || q.get("good")) DolPanels.showBoard(board, q.get("tab"), q.get("good"));
+        else DolPanels.showScreen(q.get("screen"));
+      }
+      // Test option: &side=letters|news|history opens that post tab (for screenshots).
+      if (q.get("side") && have("DolCards")) { const kind = { letters: "letterlist", news: "yearnews", history: "history" }[q.get("side")]; if (kind) setTimeout(function () { DolCards.open({ kind: kind, id: kind }); }, 200); }
       // Test option: &townpop=norfolk opens the list behind that town's face (for screenshots).
       if (q.get("townpop") && have("DolMarkers")) setTimeout(function () { DolMarkers.openList(q.get("townpop")); }, 1500);
       if (q.get("expand") === "1") setTimeout(function () { const b = document.querySelector(".dexpand"); if (b) b.click(); }, 500);   // test option: the desk expanded

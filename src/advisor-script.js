@@ -60,7 +60,7 @@ var DolAdvisorScript = (function () {
 
     // ---------------------------------------------------------------- the tour
     { id: "resources", year: 1763, tour: true, target: { tut: "resources" }, wait: "next", showMe: { openCard: "storehouse" },
-      say: "These are your goods. Food feeds your people. Timber builds things. Tobacco sells for Coin. Imported Goods are needed for schools and for comfort. Tap one to see where it comes from, or press Show me to open the Storehouse, where your goods are kept." },
+      say: "These are your goods. Food feeds your people. Timber builds things. Tobacco sells for Coin. Imported Goods are needed for schools and for comfort. Tap one to see where it comes from, or press Show me to open the Treasury, where your Storehouse is." },
 
     { id: "treasury", year: 1763, tour: true, target: { tut: "treasury", or: { tut: "coin" } }, wait: "next", showMe: { openCard: "treasury" },
       say: "This is your Treasury. Coin comes in from taxes and sales, and goes out for upkeep and orders. Press Show me to see this year line by line." },
@@ -87,10 +87,10 @@ var DolAdvisorScript = (function () {
       say: "This is your Orders tray: your plans for the year. Every order you add costs Coin, and you will see your Coin count down." },
 
     { id: "desks", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
-      say: "These seven buttons are your desks: Treasury, Trade and Works, The People, The Assembly, Letters, Militia and Frontier. Every choice you can make lives on one of them. Each desk opens with my pick of the best choice on it." },
+      say: "These eight buttons are the places you can go: Treasury, Trade and Works, The People, The Assembly, Letters, Militia, Frontier and your Secret Mission. Every choice you can make lives in one of them, and I will tell you my pick." },
 
     { id: "desk-treasury", year: 1763, tour: true, target: { tut: "desk-treasury" }, wait: "next", showMe: { openScreen: "desk-treasury" },
-      say: "The Treasury is for taxes. Low taxes keep people happy; high taxes fill the chest. Press Show me, and look at my pick at the top." },
+      say: "The Treasury holds your Storehouse, your taxes and your money. Low taxes keep people happy; high taxes fill the chest. Press Show me." },
 
     { id: "desk-trade", year: 1763, tour: true, target: { tut: "desk-trade" }, wait: "next", showMe: { openScreen: "ledger" },
       say: "Trade and Works is where you build: farms, fisheries, mills and ships, town by town, plus the rules for shipping your goods." },
@@ -102,7 +102,7 @@ var DolAdvisorScript = (function () {
       say: "Letters tell you how Britain feels and where the colonies are heading, and it is where you write back: petitions and aid to other colonies. Read before you push your luck." },
 
     { id: "desk-others", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
-      say: "The People, Militia and Frontier desks work the same way." },
+      say: "The People, Militia, Frontier and Secret Mission places work the same way." },
 
     { id: "tour-procon", year: 1763, tour: true, target: { tut: "procon", or: { tut: "tray" } }, wait: "next", showMe: { openTown: "norfolk" },
       say: "Under every button there is a fold-out called Pros, Cons, Next year. Open it before you choose: it shows what you gain, what it costs, and what changes next year. The little icons on a button show what it touches: Coin, goods, People, Mood, Britain, Unity and the Frontier. Green means better, red means worse." },

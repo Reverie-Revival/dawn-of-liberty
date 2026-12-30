@@ -15,7 +15,7 @@ var DolLetterWords = (function () {
   var ask = function (why) { return act("Ask politely", why, "assembly", "stance", "petition"); };
   var defy = function (why) { return act("Defy", why, "assembly", "stance", "defy"); };
   var build = function (why) { return act("Build in your towns", why, "trade"); };
-  var store = function (why) { return act("Keep your Imported Goods", why, "trade", "hold_imports", "keep"); };
+  var store = function (why) { return act("Keep your Imported Goods", why, "treasury", "hold_imports", "keep"); };
 
   var YEARS = {
     1763: {

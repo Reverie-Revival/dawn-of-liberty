@@ -79,6 +79,7 @@ test_one jobs     "Council jobs: one a year each, they use order slots"
 test_one juice    "Game feel: the next-step chip, the boycott tally, trouble markers"
 test_one prices   "Prices move, and the news of them comes true"
 test_one powers   "Powers: deed, then pay; the Trade road"
+test_one board    "Boards: eight places, ranks, meters, where each law lives, what each good is for"
 wait
 for n in "${!NAMES[@]}"; do
   echo "$((n + 6)). ${TITLES[$n]} (tools/tests/${NAMES[$n]}.js)"

@@ -1175,12 +1175,42 @@ var DolPlay = (function () {
   // Tests hand in fakes here (a T13 table, a save store). Passing nothing resets to the real ones.
   function configure(o) { o = o || {}; cfg.T13 = o.T13 || null; cfg.store = o.store || null; cfg.people = o.people || null; builtFor = null; }
 
+  // ==== CHUNK 2 (the boards): new functions only, nothing above changes ==========================================
+  // What each good is needed for this year, for the Treasury storehouse board: per good (engine id, "provisions", "cash" ...)
+  // { have, made, needed, spare, by: [{ what, units }] }. The rules own the real answer (DolSim.goodUses); until that exists
+  // it is worked out here from the forecast, so swapping it in later changes nothing on the screen.
+  function goodUses() {
+    need();
+    var out = {};
+    if (typeof sim().goodUses === "function") {
+      var r = sim().goodUses(G.state, G.eid);
+      (Array.isArray(r) ? r : Object.keys(r).map(function (k) { var v = copy(r[k]); v.good = v.good || k; return v; })).forEach(function (x) { out[x.good || x.id] = x; });
+      return out;
+    }
+    var p = null; try { p = isOver() ? null : preview(); } catch (e) { p = null; }
+    if (p && !p.ok) p = null;
+    var me = sim().ids.indexOf(G.eid), c = G.state.c[me];
+    // what the dearest building you could order now would take of each good (the reason to keep some for next time)
+    var next = [], L = isOver() ? { invest: [] } : legal();
+    L.invest.forEach(function (o) { if (o.legal) (o.goods || []).forEach(function (u, g) { if (u > (next[g] ? next[g].units : 0)) next[g] = { units: u, what: "to build " + rules().SECTOR_NOUN[o.sector] }; }); });
+    rules().GOODS.forEach(function (gd, g) {
+      var x = p ? p.goods[GOOD_KEYS[gd.id]] : null, made = x ? x.made : 0, by = [];
+      if (x && x.used > 0.001) by.push({ what: gd.id === "provisions" ? "your people eat" : gd.id === "imports" ? "your people and buildings use" : "your buildings use", units: x.used });
+      if (x && x.ordered > 0.001) by.push({ what: "your orders this year take", units: x.ordered });
+      else if (next[g]) by.push({ what: next[g].what, units: next[g].units, optional: true });   // only if you build it
+      var needed = by.reduce(function (a, b) { return a + b.units; }, 0), have = c.g[g];
+      out[gd.id] = { good: gd.id, have: have, made: made, needed: needed, spare: Math.max(0, have + made - needed), by: by };
+    });
+    return out;
+  }
+  // ==== end of chunk 2 ===========================================================================================
+
   return {
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    market: market, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
+    market: market, goodUses: goodUses, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
   };
 })();
