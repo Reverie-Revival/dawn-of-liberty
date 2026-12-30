@@ -270,7 +270,8 @@ var DolSim = (function () {
       if (!c.rt) c.rt = [];
       if (!c.ru) c.ru = 0;
       if (!c.sw) c.sw = 0;
-      if (!c.rv) c.rv = 0;                                        // how many times this colony has passed resolves (they land softer each time)
+      if (!c.rv) c.rv = 0;
+      if (!c.rel) c.rel = R.COLONIES.map(function () { return 0; });   // standing with each other colony (chunk 6)                                        // how many times this colony has passed resolves (they land softer each time)
     });
     return state;
   }
@@ -476,7 +477,7 @@ var DolSim = (function () {
       var c = { pop: d.pop, coin: d.coin, gw: d.goodwill, g: [0, 0, 0, 0, 0, 0], s: d.sectors.slice(), pat: clamp(d.pat + nationalMood + (rnd() - 0.5) * 2 * R.START_MOOD_SPREAD, 2, 98), con: d.con,
         def: 0, sus: d.sus, fav: 8, pol: pol, ldr: 0, svc: 0, inf: 0, ms: 0, md: 0, mi: rnd() < 0.5 ? 0 : 1,
         st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0,
-        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, sl: 0, pw: {}, rt: [], ru: 0, sw: 0, nt: R.NATIVE.start, fr: 1, fs: 0, ff: 0 };
+        rel: R.COLONIES.map(function () { return 0; }), sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, sl: 0, pw: {}, rt: [], ru: 0, sw: 0, nt: R.NATIVE.start, fr: 1, fs: 0, ff: 0 };
       c.def = Math.max(R.DEFENSE_START_MIN, 8 + 6 * CURVE[c.s[F_MIL]]);
       c.fp = r2(frontierTarget(c, R.COLONIES.indexOf(d)));
       c.g[PROV] = Math.ceil(c.pop * R.FOOD_NEED * 1.5);
@@ -829,13 +830,30 @@ var DolSim = (function () {
   // WOULD THIS COLONY ACCEPT THIS DEAL? The fixed rule a computer uses when it answers a swap, so a player can see the answer before committing:
   // it must be able to deliver (stock plus its expected surplus) and get at least 95% of the value it gives (middle prices), and the boycott must not block Imported Goods.
   // A colony run by a person answers by sending the mirror deal, so the card says so. Returns { accept, text }.
+  // What a computer colony's own buildings will take from its storehouse this year (it builds before it swaps), so a swap card does not promise
+  // goods that will be gone. Computers' orders depend only on the state at the start of the year, so one answer per state is kept.
+  var planning = 0, spentCache = null;
+  function spentByPlan(s, j) {
+    var key = s.seed + "|" + s.year + "|" + s.c[j].coin + "|" + s.c[j].g.join() + "|" + s.c[j].s.join() + "|" + s.pr.join();
+    if (!spentCache || spentCache.s !== s) spentCache = { s: s, by: {} };
+    if (spentCache.by[j] && spentCache.by[j].key === key) return spentCache.by[j].goods;
+    var spent = [0, 0, 0, 0, 0, 0], c = s.c[j], lvl = c.s.slice();
+    computerOrders(s, R.COLONIES[j].id).list.forEach(function (o) {
+      if (o.type !== "invest") return;
+      var k = SECTOR_IDX[o.sector], goods = investCost(s, c, k, lvl[k]).goods; lvl[k]++;
+      for (var g = 0; g < GN; g++) spent[g] += goods[g];
+    });
+    spentCache.by[j] = { key: key, goods: spent };
+    return spent;
+  }
   function dealAnswer(s, i, j, d) {
     var b = s.c[j], name = R.COLONIES[j].name, gi = GOOD_IDX[d.give.good], gt = GOOD_IDX[d.get.good];
     if (isHuman(s, R.COLONIES[j].id)) return { accept: null, text: name + " is played by a person: they must send you the same swap." };
-    var have = b.g[gt] + expectedSurplus(s, j)[gt];
+    if (standing(s, j, i) <= R.REL.rival) return { accept: false, text: name + " is your rival and will not swap with you." };
+    var have = (planning ? b.g[gt] : Math.max(0, b.g[gt] - spentByPlan(s, j)[gt])) + expectedSurplus(s, j)[gt];
     if (have < d.get.amount) return { accept: false, text: name + " would refuse: they cannot spare " + d.get.amount + " " + R.GOODS[gt].name + " (about " + Math.floor(have) + " to spare)." };
     var worthGive = d.give.amount * R.GOODS[gi].basePrice, worthGet = d.get.amount * R.GOODS[gt].basePrice;
-    if (worthGive < worthGet * 0.95) return { accept: false, text: name + " would refuse: they want more value (" + Math.round(worthGive) + " against " + Math.round(worthGet) + " Coin of goods)." };
+    if (worthGive < worthGet * dealRatio(s, j, i)) return { accept: false, text: name + " would refuse: they want more value (" + Math.round(worthGive) + " against " + Math.round(worthGet) + " Coin of goods)." };
     if ((gt === IMP && boycottBlocks(s, s.c[i], s.year)) || (gi === IMP && boycottBlocks(s, b, s.year))) return { accept: false, text: name + " would refuse: the boycott blocks Imported Goods." };
     return { accept: true, text: name + " would accept." };
   }
@@ -869,11 +887,30 @@ var DolSim = (function () {
     if ((a.jv || []).indexOf(j) >= 0) return { accept: false, text: "You already share a venture with " + name + "." };
     if (isHuman(s, R.COLONIES[j].id)) return { accept: null, text: name + " is played by a person: they must send you the same venture." };
     if ((b.jv || []).length >= R.VENTURE.max) return { accept: false, text: name + " would refuse: it already has " + R.VENTURE.max + " joint ventures." };
+    if (standing(s, j, i) <= R.REL.rival) return { accept: false, text: name + " is your rival and will not build with you." };
     if (b.st) return { accept: false, text: name + " would refuse: Britain has suspended its charter." };
     var q = ventureCost(s, b), need = q.coin + q.buyCoin + R.VENTURE.spare;
     if (b.coin < need) return { accept: false, text: name + " would refuse: it cannot pay its share (" + Math.round(q.coin + q.buyCoin) + " Coin) and keep " + R.VENTURE.spare + " in its chest." };
     return { accept: true, text: name + " would accept." };
   }
+
+  // FRIENDS AND RIVALS (chunk 6). Standing is kept the same on both sides.
+  function standing(s, i, j) { var r = s.c[i].rel; return r ? r[j] || 0 : 0; }
+  function standWord(v) { return v >= R.REL.friend ? "friend" : v <= R.REL.rival ? "rival" : "neutral"; }
+  function addStanding(s, i, j, x) {
+    if (i === j) return;
+    var v = r2(clamp(standing(s, i, j) + x, -R.REL.max, R.REL.max));
+    [[i, j], [j, i]].forEach(function (p) { if (!s.c[p[0]].rel) s.c[p[0]].rel = R.COLONIES.map(function () { return 0; }); s.c[p[0]].rel[p[1]] = v; });
+  }
+  // can colony i make good g itself? (its land, or a building that turns it out)
+  function friendsIn(s, i) { var n = 0, bj = s.br.bj || []; for (var j = 0; j < N; j++) if (j !== i && bj[j] && standing(s, i, j) >= R.REL.friend) n++; return n; }
+  function canMake(s, i, g) {
+    if (R.COLONIES[i].land[g] > 0) return true;
+    for (var k = 0; k < SN; k++) if (s.c[i].s[k] && R.SECTORS[k].out[g] > 0) return true;
+    return false;
+  }
+  // how much value colony j wants back from i, as a share of what it gets
+  function dealRatio(s, j, i) { return standing(s, j, i) >= R.REL.friend ? R.REL.friendRatio : R.REL.ratio; }
 
   // One entry of the legal list: {legal, why}. The UI lists these, robots pick from them.
   function legalOrders(state, colonyId) {
@@ -935,12 +972,13 @@ var DolSim = (function () {
     for (j = 0; j < N; j++) {
       if (j === i) continue;
       var give = -1, get = -1, gs = 2.9, ts = 2.9, g, hisSur = expectedSurplus(s, j), bestTs = -1;
+      var hisSpent = planning || isHuman(s, R.COLONIES[j].id) ? null : spentByPlan(s, j);      // offer only what they will still have
       for (g = 0; g < GN; g++) {
         var mine = c.g[g] + mySur[g] - (holdMode(c, g) > 0 ? 0 : R.GOODS[g].keep) - (shortOf[g] > 0 ? 99 : 0);
         if (mine > gs) { gs = mine; give = g; }
       }
       for (g = 0; g < GN; g++) {
-        var his = s.c[j].g[g] + hisSur[g] - (holdMode(s.c[j], g) > 0 ? 0 : R.GOODS[g].keep), sc = his + (shortOf[g] > 0 ? 12 : 0);
+        var his = (hisSpent ? Math.max(0, s.c[j].g[g] - hisSpent[g]) : s.c[j].g[g]) + hisSur[g] - (holdMode(s.c[j], g) > 0 ? 0 : R.GOODS[g].keep), sc = his + (shortOf[g] > 0 ? 12 : 0);
         if (g !== give && his > 2.9 && sc > bestTs) { bestTs = sc; ts = his; get = g; }
       }
       if (give >= 0 && get >= 0) {
@@ -1170,6 +1208,9 @@ var DolSim = (function () {
   // The planner: turns "preferences" into a legal list of orders. Computer colonies use their personality as the
   // preferences; test robots use other preference sets. No randomness: ties go to the lower sector number.
   function planOrders(state, colonyId, P) {
+    planning++; try { return planOrdersInner(state, colonyId, P); } finally { planning--; }
+  }
+  function planOrdersInner(state, colonyId, P) {
     var s = state, i = IDX[colonyId], c = s.c[i], year = s.year, d = R.COLONIES[i];
     var L = legalOrders(s, colonyId), early = year < 1773;
     var pol = {}, stance = Array.isArray(P.stance) ? P.stance[early ? 0 : 1] : P.stance;
@@ -1178,7 +1219,7 @@ var DolSim = (function () {
     pol.trade = R.POLICY_NAMES.trade[smug];
     var join = 0;
     if (P.boycott === "always") join = 1;
-    else if (P.boycott === "follow") join = (s.br.jl >= P.followN || c.pat >= P.joinPat) ? 1 : 0;
+    else if (P.boycott === "follow") join = (s.br.jl >= P.followN || c.pat >= P.joinPat || friendsIn(s, i) >= R.REL.boycottFriends) ? 1 : 0;
     pol.boycott = join ? "join" : "no";
     // Sell or hold (chunk I). A computer with P.hold keeps a reserve of the goods its buildings burn (it would otherwise sell them and buy them back
     // dearer), and holds cash crops and furs while their price is cheap, unless raiders are about (held goods are a target) or the storehouse is nearly full.
@@ -1197,7 +1238,7 @@ var DolSim = (function () {
     }
     // LONDON AND THE BOYCOTT (chunk 5). A computer with a cash crop keeps a shipment back when its Imported Goods are low, and lays in more the year before a
     // boycott it expects to join. Merchants and loyal-leaning computers, who like trade with Britain, keep it up whenever London is open.
-    var willJoin = P.boycott === "always" || (P.boycott === "follow" && (s.br.jl >= P.followN || c.pat >= P.joinPat));
+    var willJoin = P.boycott === "always" || (P.boycott === "follow" && (s.br.jl >= P.followN || c.pat >= P.joinPat || friendsIn(s, i) >= R.REL.boycottFriends));
     var stockUp = willJoin && isBoycottYear(year + 1), impWant = c.pop * R.IMPORT_NEED * (stockUp ? R.LONDON.stockYears : R.LONDON.years) - c.g[IMP];
     if (growsCash(i, c) && year < 1774 && !rebuilding(c) && c.coin >= R.HOLD_MIN_COIN && (stockUp || importsShort(c))) pol.hold_cash = "keep";
     var ship = null, per = londonUnits(s, c, 1, R.POLICY_NAMES.trade.indexOf(pol.trade));
@@ -1400,7 +1441,9 @@ var DolSim = (function () {
     // deals: need both sides to agree (a human target must send the mirror deal; a computer accepts by a fixed rule)
     var dealDone = {}, owe = [], expectB = [];
     for (i = 0; i < N; i++) { owe.push([0, 0, 0, 0, 0, 0]); expectB.push(expectedSurplus(s, i)); }
-    eachOrder("deal", function (ci, o) {
+    // People's swaps go first, so a computer's own trading cannot spend goods it has already promised on a card.
+    [true, false].forEach(function (people) { eachOrder("deal", function (ci, o) {
+      if ((isHuman(s, R.COLONIES[ci].id) || isHuman(s, o.with)) !== people) return;
       var cj = IDX[o.with], key = ci < cj ? ci + "-" + cj : cj + "-" + ci;
       if (dealDone[key]) return;
       var a = s.c[ci], b = s.c[cj], gi = GOOD_IDX[o.give.good], gt = GOOD_IDX[o.get.good];
@@ -1408,13 +1451,19 @@ var DolSim = (function () {
       (ords[cj].list || []).forEach(function (q) { if (q.type === "deal" && q.with === R.COLONIES[ci].id) mirror = q; });
       if (isHuman(s, R.COLONIES[cj].id)) {
         agreed = !!mirror && mirror.give.good === o.get.good && mirror.give.amount === o.get.amount && mirror.get.good === o.give.good && mirror.get.amount === o.give.amount;
+      } else if (isHuman(s, R.COLONIES[ci].id)) {
+        // a person gets exactly the answer their card showed: judged from the state they planned from
+        agreed = dealAnswer(upgrade(state), ci, cj, o).accept === true;
       } else {
         // a computer accepts if it can deliver (stock plus this year's expected surplus) and gets at least as much value as it gives
         agreed = (mirror ? mirror.give.good === o.get.good && mirror.give.amount === o.get.amount : true) &&
-          b.g[gt] + expectB[cj][gt] >= o.get.amount && o.give.amount * R.GOODS[gi].basePrice >= o.get.amount * R.GOODS[gt].basePrice * 0.95;
+          standing(s, cj, ci) > R.REL.rival && b.g[gt] + expectB[cj][gt] >= o.get.amount && o.give.amount * R.GOODS[gi].basePrice >= o.get.amount * R.GOODS[gt].basePrice * dealRatio(s, cj, ci);
       }
       if (!agreed) { note(ev, ci, R.COLONIES[cj].name + " did not agree to your trade."); return; }
-      if (a.g[gi] + expectB[ci][gi] - owe[ci][gi] < o.give.amount || b.g[gt] + expectB[cj][gt] - owe[cj][gt] < o.get.amount) { note(ev, ci, "The trade with " + R.COLONIES[cj].name + " fell through: not enough goods."); return; }
+      // the harvest each side is counting on: for a person's swap, the one their card was worked out from
+      var ha = expectB[ci][gi], hb = expectB[cj][gt];
+      if (isHuman(s, R.COLONIES[ci].id) && !isHuman(s, R.COLONIES[cj].id)) { var was = upgrade(state); ha = Math.max(ha, expectedSurplus(was, ci)[gi]); hb = Math.max(hb, expectedSurplus(was, cj)[gt]); }
+      if (a.g[gi] + ha - owe[ci][gi] < o.give.amount || b.g[gt] + hb - owe[cj][gt] < o.get.amount) { note(ev, ci, "The trade with " + R.COLONIES[cj].name + " fell through: not enough goods."); return; }
       if (gt === IMP && boycottBlocks(s, a, year)) return;
       if (gi === IMP && boycottBlocks(s, b, year)) return;
       dealDone[key] = 1;
@@ -1426,10 +1475,12 @@ var DolSim = (function () {
       // report only: what each side gave and got, so the storehouse can add up (a gives gi and gets gt; b the reverse)
       REP[ci].ordered[gi] += o.give.amount; REP[ci].traded[gi] -= o.give.amount; REP[ci].traded[gt] += o.get.amount;
       REP[cj].traded[gi] += o.give.amount; REP[cj].traded[gt] -= o.get.amount;
-      [ci, cj].forEach(function (x) { s.c[x].sw++; s.c[x].gw += R.DEAL_GOODWILL; addInfluence(s.c[x], R.DEAL_INFLUENCE); T[x].deals++; });
+      var lackA = !canMake(s, cj, gi), lackB = !canMake(s, ci, gt), friends = standing(s, ci, cj) >= R.REL.friend ? R.REL.friendGw : 0;
+      [ci, cj].forEach(function (x) { var given = x === ci ? lackA : lackB; s.c[x].sw++; s.c[x].gw += R.DEAL_GOODWILL * (given ? 2 : 1) + friends; addInfluence(s.c[x], R.DEAL_INFLUENCE); T[x].deals++; });
+      addStanding(s, ci, cj, R.REL.deal + (lackA || lackB ? R.REL.lack : 0));
       note(ev, ci, "Trade with " + R.COLONIES[cj].name + ": gave " + o.give.amount + " " + R.GOODS[gi].name + ", got " + o.get.amount + " " + R.GOODS[gt].name + ".");
       note(ev, cj, "Trade with " + R.COLONIES[ci].name + ": got " + o.give.amount + " " + R.GOODS[gi].name + ", gave " + o.get.amount + " " + R.GOODS[gt].name + ".");
-    });
+    }); });
     // Set aside what this year's orders burn or drink, exactly as the order check counted it: act Timber (the fort) and the Rum for a leader and a muster.
     var setT = [], rumUse = [], gifts = [];
     for (i = 0; i < N; i++) {
@@ -1455,6 +1506,7 @@ var DolSim = (function () {
         if (T[rj].sym + o.amount * R.SYMPATHY_EFFECT > R.SYMPATHY_CAP + 1e-9) { note(ev, ci, R.COLONIES[rj].name + " already has all the Sympathy Aid it can use this year; your Coin stays home."); return; }
         T[rj].sym += o.amount * R.SYMPATHY_EFFECT;
         REP[ci].orders += o.amount; REP[rj].aidIn += o.amount * R.SYMPATHY_EFFECT; c.coin -= o.amount; s.c[rj].coin += o.amount * R.SYMPATHY_EFFECT; T[ci].aid += o.amount * 0.5; addService(c, o.amount * R.SYMPATHY_SERVICE / labour(c)); c.gw += 1;
+        addStanding(s, ci, rj, R.REL.aid);
         note(ev, ci, "Sympathy Aid: sent " + o.amount + " Coin to " + R.COLONIES[rj].name + ".");
         note(ev, rj, R.COLONIES[ci].name + " sent Sympathy Aid: " + r2(o.amount * R.SYMPATHY_EFFECT) + " Coin.");
       }
@@ -1473,6 +1525,7 @@ var DolSim = (function () {
       if (qa.units - a.g[gvT] > cap[ci] - boughtY[ci][gvT] + 1e-9) { note(ev, ci, "The joint venture with " + R.COLONIES[cj].name + " fell through: you could not buy enough " + R.GOOD_SHORT[gvT] + " this year."); return; }
       if (a.coin < qa.coin + qa.buyCoin - 1e-9 || b.coin < qb.coin + qb.buyCoin - 1e-9) { note(ev, ci, "The joint venture with " + R.COLONIES[cj].name + " fell through: not enough Coin."); return; }
       ventDone[key] = 1;
+      addStanding(s, ci, cj, R.REL.venture);
       [[ci, cj, qa], [cj, ci, qb]].forEach(function (p) {
         var x = s.c[p[0]], q = p[2], fromStock = Math.min(x.g[gvT], q.units), missing = q.units - fromStock;
         REP[p[0]].orders += q.coin + q.buyCoin; x.coin -= q.coin + q.buyCoin; x.g[gvT] -= fromStock;
@@ -1900,8 +1953,11 @@ var DolSim = (function () {
       br.jl = joinCount;
       if (bw) br.bw.push(year);
       else pwChange += R.RESOLVE_FAILED_BOYCOTT;
+      if (bw) for (i = 0; i < N; i++) for (var q2 = i + 1; q2 < N; q2++) if (T[i].joined || T[q2].joined) addStanding(s, i, q2, T[i].joined && T[q2].joined ? R.REL.together : R.REL.freeRide / 3);
       if (bw) for (i = 0; i < N; i++) if (!T[i].joined) { s.c[i].gw = Math.max(0, s.c[i].gw + R.FREE_RIDER_GOODWILL); note(ev, i, "Free-rider: the boycott worked without you. Goodwill falls."); }
     }
+    // old friendships and quarrels fade
+    for (i = 0; i < N; i++) for (var q3 = i + 1; q3 < N; q3++) { var sv = standing(s, i, q3); if (sv) addStanding(s, i, q3, sv > 0 ? -Math.min(sv, R.REL.fade) : Math.min(-sv, R.REL.fade)); }
     br.np = petTotal;
     if (R.CONGRESS_YEARS.indexOf(year) >= 0) {
       var host = -1, hv = -1e9;
@@ -2140,7 +2196,7 @@ var DolSim = (function () {
   return {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
-    buyLimit: buyLimit, goodUses: goodUses, rumInfo: function (state, colonyId, use) { return rumInfo(state.c[IDX[colonyId]], use); },
+    buyLimit: buyLimit, goodUses: goodUses, standing: standing, standWord: standWord, canMake: canMake, rumInfo: function (state, colonyId, use) { return rumInfo(state.c[IDX[colonyId]], use); },
     priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, roadReport: function (state, colonyId, road) { upgrade(state); return roadReport(state, IDX[colonyId], road); }, buildsToward: buildsToward, powerCount: function (state, colonyId, road) { return powerCount(state.c[IDX[colonyId]], road); }, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     slotsFor: slotsFor, slotInfo: slotInfo, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue

@@ -331,6 +331,10 @@ var DolRules = (function () {
 
   R.AID_AMOUNTS = [5, 10, 15, 20]; // Coin sizes allowed for aid
   R.AID_MAX_PER_YEAR = 2;
+  // FRIENDS AND RIVALS (chunk 6): each colony's standing with each other colony, -max to +max, both sides the same. Trading, ventures and aid raise it;
+  // standing apart from a boycott that works lowers it; it fades toward 0. A friend swaps on kinder terms, gives more Goodwill and leans toward your
+  // boycott; a rival refuses to swap. lack: extra for giving a good the partner cannot make itself.
+  R.REL = { max: 5, friend: 2, rival: -2, fade: 0.2, deal: 1, lack: 1, venture: 2, aid: 1.5, together: 0.4, freeRide: -1.5, ratio: 0.95, friendRatio: 0.85, friendGw: 0.25, boycottFriends: 2 };
   R.DEAL_MAX_UNITS = 10;
   R.DEAL_MAX_PER_YEAR = 2;
   R.DEAL_SURPLUS_SHARE = 0.7;      // a deal may promise this share of a colony's expected surplus (the rest is a cushion for bad luck)

@@ -506,7 +506,7 @@ var DolActions = (function () {
       if (d.answer) {
         e.answer = d.answer;
         if (d.answer.accept === true) e.pros = [d.answer.text].concat(e.pros);
-        else if (d.answer.accept === false) { e.cons = [d.answer.text].concat(e.cons); if (e.legal !== false) { e.legal = false; e.why = d.answer.text; } }
+        else if (d.answer.accept === false) { e.cons = [d.answer.text].concat(e.cons); if (e.legal !== false) { e.legal = false; e.why = "Not now: " + d.answer.text; } }
         else e.cons = [d.answer.text].concat(e.cons);
       }
       out.push(e);

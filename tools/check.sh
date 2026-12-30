@@ -82,6 +82,7 @@ test_one powers   "Powers: deed, then pay; the Trade road"
 test_one board    "Boards: eight places, ranks, meters, where each law lives, what each good is for"
 test_one goods    "Goods: every good has a job, the buying limit, the full storehouse"
 test_one tiles    "Tiles: Costs, Now and Toward on every choice, and ghost numbers that come true"
+test_one friends  "Friends and rivals: standing from trade, rivals refuse, old saves"
 wait
 for n in "${!NAMES[@]}"; do
   echo "$((n + 6)). ${TITLES[$n]} (tools/tests/${NAMES[$n]}.js)"
