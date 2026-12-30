@@ -1,7 +1,8 @@
 # Every part matters: the plan for the next version
 
-2026-12-29, second try, after the owner's Virginia playtest. **A proposal. Nothing here is built.** It replaces the first
-"rulebook" plan, which cut and merged things that should stay. Every good, meter, place, building, law, event, plan, power
+2026-12-29. **The owner approved the direction**, with one change: no chapters or ribbons. Nothing here is built yet. The build
+order is `2026-12-29-every-part-matters-chunks.md`. This replaces the first "rulebook" plan, which cut and merged things.
+Every good, meter, place, building, law, event, plan, power
 and score pile in the game today is still here. Numbers marked (guess) are starting points for robot games to tune.
 
 ## 1. What is wrong, measured
@@ -29,7 +30,16 @@ Computer-only games and one idle player, on the current build:
 
 ## 3. Goods: one job each that Coin cannot do alone
 
-### The rule that makes it work: the market has a limit
+### What makes a good matter is its job, not a shortage
+Tested on a throwaway copy of the rules (12 computer games per version): Timber for every building, with and without a buying limit.
+**The limit alone changes almost nothing.** A good was still worth about its sale price. A tight limit mostly slowed building
+(18 buildings a colony down to 15) and pushed New Hampshire from 6th on average to 11th or worse. So the jobs below do the work, using a good on
+its job must beat selling it, and the limit stays gentle: it applies only to goods bought for orders, never to what people eat
+and use.
+
+Orders are paid in spring and the harvest comes in autumn, so **what you keep this year is what you can do next year**.
+
+### The market limit
 Today the market is bottomless. Proposed: each year you may buy only a few units of each good. **Every trading house level
 raises your limit.** You see the limit before you plan, so an order never fails by surprise. When you need more, you make it,
 store it from last year, or swap with another colony. Selling stays open, and prices still drop when many sell.
@@ -100,9 +110,12 @@ All stay. Each is drawn as one bar with coloured bands and a marker, and the ban
 ## 6. How you beat the other twelve
 
 - **The score is more even.** Aim: Wealth about 45%, down from 61%, mostly by making the other piles worth more.
-- **Three races.** The years form three chapters: 1763 to 1766, 1767 to 1770, 1771 to 1775. When each ends, the
-  colony that **improved most** in each pile wins a ribbon worth a few points (guess: 3). Because it rewards improvement, a
-  colony in last place can still win one.
+- **The goal does not change.** You play every year from 1763 to 1775, the colonies vote in 1776, and the best-ranked colony wins.
+- **Each year's rank tells you why.** The end of year names the colony just above you, how far ahead it is and in which pile.
+- **Friends and rivals (new).** Each of the other 12 has a standing with you: friend, neutral or rival. Swaps, ventures and
+  aid raise it. Refusing help, leaving a boycott others joined, and using powers against a colony lower it. Friends give better swaps and are
+  likelier to follow you into a boycott. Rivals refuse you and aim their powers at you. Goodwill stays as your general name
+  among all 13.
 - **Rivals you can read.** Each colony's page on the Overview shows its plan, what it makes, what it lacks and what it leads.
   That tells you whom to trade with and whom to catch.
 - **Rivals play by the same rules.** Computers learn the new goods rules and start buying powers.
@@ -120,8 +133,8 @@ All stay. Each is drawn as one bar with coloured bands and a marker, and the ban
 ### An example: Virginia, 1764
 The Almanac says a boycott may come in 1765. You pin it. The goal says: Imported Goods 0.1 of 4.5 stored, 5 colonies of the 7
 needed. So you ship Tobacco to London for Imported Goods, and swap with Massachusetts, which likes you more for it and becomes
-likelier to join. In 1765 you boycott with a full storehouse. Your people stay content, Service climbs, and you are ahead in a
-race for a ribbon. One pin tied together the Treasury, Trade, Letters, the Assembly and four goods.
+likelier to join. In 1765 you boycott with a full storehouse. Your people stay content, Service climbs, and you pass
+New York. One pin tied together the Treasury, Trade, Letters, the Assembly and four goods.
 
 ## 8. Panels: each kind has one purpose
 
@@ -143,37 +156,27 @@ History sits only in the History tab and behind a "The true story" link, so it n
 
 ## 9. The playtest notes, answered
 
-| Note | Answer | Stage |
+| Note | Answer | Chunk |
 |---|---|---|
 | Opening note as an old scroll with quill and ink blot | The look of every letter (picture 2) | 1 |
 | The 1763 Proclamation letter is unclear | Each letter ends with "What this means for Virginia" and "What you can do" | 1 |
 | Can't close Letters or go back to the list | Edge tab, Close, Back to all letters | 1 |
-| No introduction from the advisor | Starts every new game, with an off switch. Likely cause: an old "off" saved in the browser. To confirm | 1 |
+| No introduction from the advisor | Starts every new game, with an off switch. Cause found: "off" is saved in the browser and a new game never resets it | 1 |
 | Town icons need explaining and cover names | Mood face only, beside the name. Tap or hover for the full list with words | 1 |
 | Buildings in odd places | Fishery, shipyard and trading house on the waterfront, farms outside town, mills by the river | 1 |
 | Storehouse and Treasury are a long read | One board (picture 1) | 2 |
 | Bottom bar and left panel repeat | Section 8 | 2 |
 | Secret Mission on the bottom bar | Yes | 2 |
-| Why use each place, why earn each good, how they affect each other | Sections 3 and 4, shown on the boards | 2, 3 |
-| Hard to do objectives and decide | Section 7 | 3 |
-| Pros and cons need care | Costs, Now, Toward | 2, 4 |
-| Panels nearly fit | Fixed size, checked on laptop, big monitor and iPad | 2, 4 |
-| More depth | Sections 3, 5 and 6 | 3, 5 |
-| Loves the Overview, Player mat, end of year | Kept. The end of year also shows ribbons | 5 |
+| Why use each place, why earn each good, how they affect each other | Sections 3 and 4, shown on the boards | 2 to 10 |
+| Hard to do objectives and decide | Section 7 | 7 |
+| Pros and cons need care | Costs, Now, Toward | 3 |
+| Panels nearly fit | Fixed size, checked on laptop, big monitor and iPad | 2, 3, 8 to 10 |
+| More depth | Sections 3, 5 and 6 | 4 to 14 |
+| Loves the Overview, Player mat, end of year | Kept. The end of year also names who is just above you and why | 11 |
 
 ## 10. Build order
 
-Each stage ends with the owner playing it. The next one doesn't start until the owner says so.
-
-| Stage | What gets built | What to judge |
-|---|---|---|
-| **1. Clear the way** | The stage 1 notes above. No rule changes. Goes live with the finished Mission and Trade powers | Is starting a game clear now? |
-| **2. Two boards** | Treasury and Trade and Works as true boards, the new bottom bar, Costs/Now/Toward | **Is this the style?** |
-| **3. Goods that matter** | Market limit, a job for each good, pinned goals, the Almanac. Computers learn the rules | Do you plan ahead? Does every good matter? |
-| **4. The other six boards** | People, Assembly, Letters, Militia, Frontier, Secret Mission | Does every place have a purpose? |
-| **5. The race** | Meter bands, even score, three chapters with ribbons, rival pages, computers buy powers | Does it feel like beating twelve others? |
-| **6. The other six power roads** | Two at a time, on their boards | Are they worth chasing? |
-| **7. Finish** | Balance all 13 colonies, Fun Tester, code review | A full game from start to end |
+See `2026-12-29-every-part-matters-chunks.md` (15 chunks).
 
 ### How we'll know it worked (robot games)
 - Taking away any one good hurts a colony in its own way, not only in Coin.
@@ -186,8 +189,8 @@ Each stage ends with the owner playing it. The next one doesn't start until the 
 
 - **More to think about.** The boards, pins and advisor must arrive with the rules. In a first game the advisor introduces
   places a few at a time; all eight stay open.
-- **Balance will move a lot in stages 3 and 5.** All thirteen colonies need retuning. Nothing in sections 3 to 6 has been
-  simulated yet.
-- **Saved games.** Games saved before stage 3 may not carry over.
+- **Balance will move a lot in chunks 4 to 6 and 11.** All thirteen colonies need retuning. Only the Timber cost and the
+  buying limit have been simulated.
+- **Saved games.** Games saved before chunk 4 may not carry over.
 - **History.** Gifts to Native nations, Furs and Rum need checked sources and the owner's review of the words. Rum is
   never used in dealings with Native nations. Tobacco for London goods also needs a source check. [verify]
