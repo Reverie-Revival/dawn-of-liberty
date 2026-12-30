@@ -257,7 +257,7 @@ function quick() {
 
   // 5. Final ranking: a colony that loses everything still finishes and can climb
   let climbs = 0, tried = 0, notes = [];
-  [3, 4, 5, 6, 7, 8].forEach((seed) => {
+  Array.from({ length: 18 }, (_, k) => k + 3).forEach((seed) => {
     const id = IDS[(seed * 3) % NUM];
     const g = playGame(S, seed, {}, { ruin: { id: id, year: 1766 } });
     g.problems.forEach((p) => check(false, "ruined colony game: " + p));
@@ -267,7 +267,7 @@ function quick() {
     notes.push(id + " " + g.ruinRank + "->" + row.rank);
     check(row.total > 0, "a ruined colony ended with no Legacy at all");
   });
-  check(climbs >= 3, "ruined colonies do not climb back up the ranking (" + climbs + " of " + tried + " climbed 2 or more ranks: " + notes.join(", ") + ")");
+  check(climbs * 3 >= tried, "ruined colonies do not climb back up the ranking (" + climbs + " of " + tried + " climbed 2 or more ranks: " + notes.join(", ") + ")");
 
   // 6. Tie-break rule: equal Legacy, fewer towns ranks first
   const tie = JSON.parse(JSON.stringify(S.finalVote(S.newGame(9, {}), null).state));

@@ -488,7 +488,7 @@ var DolCards = (function () {
   const PART_NAMES = { wealth: "Wealth", people: "People", service: "Service", influence: "Influence", mission: "Mission", other: "Crown and defense" };
   // One true line per part of the score (sim.js legacyOf).
   const PART_TIPS = {
-    wealth: "Build farms, mills and trade, and keep your Coin growing.",
+    wealth: "Build farms, mills and trade. Coin beyond about a year's earnings counts half, so put it to work.",
     people: "Grow your towns, and open schools.",
     service: "Join the boycott or the Congress, or give to the common cause.",
     influence: "Keep the other colonies' goodwill, invite people to your Council and open schools.",
@@ -929,7 +929,7 @@ var DolCards = (function () {
         : (b.change > 0 ? "\u25b2 up " : "\u25bc down ") + Math.abs(b.change) + " since last year"));
     } else { top.appendChild(el("b", null, "Not ranked yet")); top.appendChild(el("span", "ov-change", "The thirteen colonies are ranked once you end your first year.")); }
     add(top);
-    if (b.ahead) add(el("p", "dc-rankline", "Just ahead: " + (b.ahead.name || "a colony you have not met yet") + ", " + ordinal(b.ahead.rank) + ", by " + one(b.ahead.points) + " points."));
+    if (b.ahead) add(el("p", "dc-rankline", "Just ahead: " + (b.ahead.name || "a colony you have not met yet") + ", " + ordinal(b.ahead.rank) + ", by " + one(b.ahead.points) + " points" + (b.ahead.pile ? ", mostly in " + b.ahead.pile : "") + "."));
     else if (b.ranked) add(el("p", "dc-rankline", "No colony is ahead of you. Keep it that way."));
     add(el("h4", "dc-sec", (b.ranked ? "Your " : "You start with ") + one(b.total) + " points"));
     const most = Math.max(1, ...b.parts.map(function (p) { return p.points; }));

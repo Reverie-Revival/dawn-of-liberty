@@ -672,6 +672,12 @@ var DolPlay = (function () {
     need(); var say = function (g) { return goodName(GOOD_KEYS[g]); };
     return sim().neighbors(G.state, G.eid).filter(function (n) { return !met || !!met(n.id); }).map(function (n) { n.lackNames = n.lacks.map(say); n.needNames = n.theyNeed.map(say); return n; });
   }
+  // The pile the colony just above you leads you in by the most points (chunk 11), or null.
+  function leadsIn(st, above) {
+    var names = { wealth: "Wealth", people: "People", service: "Service", influence: "Influence", mission: "Mission" }, best = null, gap = 0.5;
+    Object.keys(names).forEach(function (k) { var d = (above[k] - st.mine[k]) * st.mult[k]; if (d > gap) { gap = d; best = names[k]; } });
+    return best;
+  }
   function scoreboard(met) {
     var st = standings(), ranked = !!G.last || G.state.year > 1763, seen = function (id) { return id === G.player || !met || !!met(id); };
     var change = ranked && G.last && G.last.year > 1763 && typeof G.last.rankBefore === "number" ? G.last.rankBefore - st.rank : null;
@@ -679,7 +685,7 @@ var DolPlay = (function () {
     parts.push({ id: "other", points: st.mine.favor + st.mine.defense });
     var above = ranked ? st.rows.filter(function (r) { return r.rank === st.rank - 1; })[0] : null;
     return { ranked: ranked, rank: ranked ? st.rank : null, of: st.of, change: change, total: st.mine.total, parts: parts,
-      ahead: above ? { name: seen(above.id) ? above.name : null, rank: above.rank, points: above.total - st.mine.total } : null,
+      ahead: above ? { name: seen(above.id) ? above.name : null, rank: above.rank, points: above.total - st.mine.total, pile: leadsIn(st, above) } : null,
       rows: ranked ? st.rows.map(function (r) { return { rank: r.rank, name: seen(r.id) ? r.name : null, total: r.total, you: r.you }; }) : [] };
   }
 

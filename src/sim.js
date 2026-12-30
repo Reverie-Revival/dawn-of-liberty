@@ -229,7 +229,12 @@ var DolSim = (function () {
   // Rebuilding colonies pay less for investments and attract more newcomers, so nobody is stuck at the bottom.
   function rebuilding(c) { return c.pop < c.p0 * R.RELIEF_POP_LINE || c.coin < R.RELIEF_DEBT_LINE; }
   // Coin in the chest buys less while prices are high (paper money), so it counts for less.
-  function coinWorth(c) { return c.coin > 0 ? c.coin * Math.min(1, R.PRICE_LEVEL_REST / c.pl) : c.coin; }
+  // Coin beyond about a year's income counts half (chunk 11): a hoard does less for a colony than what it built.
+  function coinWorth(c) {
+    if (c.coin <= 0) return c.coin;
+    var full = Math.max(c.iy || 0, R.SCORE.coinFloor * labour(c));
+    return (Math.min(c.coin, full) + Math.max(0, c.coin - full) * R.SCORE.hoard) * Math.min(1, R.PRICE_LEVEL_REST / c.pl);
+  }
   function wealthValue(c, s) { return coinWorth(c) + goodsValue(c, s) + R.BUILDING_VALUE * c.inv; }
 
   // ACTS and EVENTS (see rules-data.js). ACT_IDX: act id -> position (also its place in a colony's c.sa list of standing acts).
@@ -264,6 +269,7 @@ var DolSim = (function () {
       if (c.nt === undefined) c.nt = R.NATIVE.start;               // Native trust (chunk K)
       if (c.fr === undefined) c.fr = 1;                            // last year's Food grown as a share of what the colony eats (chunk K)
       if (c.fs === undefined) c.fs = 0;                            // Full storehouse last autumn (chunk 4)
+      if (c.iy === undefined) c.iy = 0;                            // last year's earnings, for what a hoard is worth (chunk 11)
       if (c.ff === undefined) c.ff = 0;                            // Crown Favor the Furs won last autumn (chunk 5)
       if (!c.sl) c.sl = 0;                                        // extra order slots opened (old saves start with none)
       if (!c.pw) c.pw = {};                                        // Powers owned by road, your routes, years on the Named route, swaps made
@@ -476,7 +482,7 @@ var DolSim = (function () {
       R.NEW_KEEP.forEach(function (gid) { pol[PK.indexOf("hold_" + gid)] = 1; });      // new games keep what they need (chunk 4)
       var c = { pop: d.pop, coin: d.coin, gw: d.goodwill, g: [0, 0, 0, 0, 0, 0], s: d.sectors.slice(), pat: clamp(d.pat + nationalMood + (rnd() - 0.5) * 2 * R.START_MOOD_SPREAD, 2, 98), con: d.con,
         def: 0, sus: d.sus, fav: 8, pol: pol, ldr: 0, svc: 0, inf: 0, ms: 0, md: 0, mi: rnd() < 0.5 ? 0 : 1,
-        st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0,
+        st: 0, path: 0, pu: 0, inv: 0, iy: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0,
         rel: R.COLONIES.map(function () { return 0; }), sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, sl: 0, pw: {}, rt: [], ru: 0, sw: 0, nt: R.NATIVE.start, fr: 1, fs: 0, ff: 0 };
       c.def = Math.max(R.DEFENSE_START_MIN, 8 + 6 * CURVE[c.s[F_MIL]]);
       c.fp = r2(frontierTarget(c, R.COLONIES.indexOf(d)));
@@ -1819,8 +1825,10 @@ var DolSim = (function () {
           }
         }
       }
+      // (what this autumn brought in is noted after the boycott has taken its share)
       // the boycott hurts: a joiner keeps less of what it earned this year (stopping British imports hurts all trade a little)
       if (joined && c.coin > coinBefore) { var lossShare = R.BOYCOTT_INCOME_LOSS * (1 - R.BOYCOTT_STORED_CUT * t.met) * (c.pat >= R.PATRIOT_ENDS.high ? 1 - R.PATRIOT_ENDS.boycottCut : 1); rp.boycottLoss = (c.coin - coinBefore) * lossShare; c.coin -= rp.boycottLoss; }
+      c.iy = r2(Math.max(0, c.coin - coinBefore));
     });
 
     // Debt grows with interest but has a floor, so a broke colony always keeps playing. A colony deep in debt
@@ -2137,6 +2145,8 @@ var DolSim = (function () {
     if (E.favor) favor += L.favorPts * c.fav * E.favor;
     if (c.st && c.path === 2) favor = Math.max(favor, L.favorAlways * c.fav + Math.min(R.COMEBACK_CAP, R.LOYALIST_FAVOR_MULT) * L.favorPts * c.fav);
     var defenseBonus = E.defenseBonus ? L.defenseBonusPts * c.def : 0;
+    var W = R.SCORE.weight;
+    wealth *= W.wealth; people *= W.people; service *= W.service; influence *= W.influence; mission *= W.mission;
     var total = wealth * E.mult.wealth + people * E.mult.people + service * E.mult.service + influence * E.mult.influence + mission * E.mult.mission + favor + defenseBonus;
     return { wealth: r2(wealth), people: r2(people), service: r2(service), influence: r2(influence), mission: r2(mission), favor: r2(favor), defenseBonus: r2(defenseBonus), total: r2(total) };
   }

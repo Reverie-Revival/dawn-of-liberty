@@ -1050,7 +1050,12 @@
     const a = r.rankBefore, b = r.rankAfter;
     const move = b < a ? "You rose from " + ordinal(a) + " to " + ordinal(b) : b > a ? "You fell from " + ordinal(a) + " to " + ordinal(b) : "You held " + ordinal(b);
     const lead = r.leader && r.leader.name ? (b === 1 ? ". You lead the colonies" : ". " + r.leader.name + " leads") : "";
-    return el("p", "rankline", move + lead + ".");
+    let near = "";
+    try {
+      const sb = DolPlay.scoreboard(), last = DolPlay.lastResult();
+      if (sb.ahead && sb.ahead.name && last && last.year === r.year && b > 1) near = " Just ahead: " + sb.ahead.name + (sb.ahead.pile ? ", mostly in " + sb.ahead.pile : "") + ".";
+    } catch (x) { near = ""; }
+    return el("p", "rankline", move + lead + "." + near);
   }
   function beforeAfter(label, a, b, d, raw) {
     const box = el("div", "bacell"); box.appendChild(el("small", null, label));
