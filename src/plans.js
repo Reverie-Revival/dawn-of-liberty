@@ -167,7 +167,7 @@ var DolPlans = (function () {
         rs("merchant", "goodwill", "gw", "trade", { list: (L.deals || []).filter(function (d) { return d.legal && d.answer && d.answer.accept !== false; }).slice(0, 1).map(function (d) { return { type: "deal", with: d.with, give: d.give, get: d.get }; }) }, "Win Goodwill {n}", "Swap goods with another colony on Trade and Works.")
       ];
       if (vent) table.push(rs("statesman", "venture", "jv", "letters", { list: [{ type: "venture", with: vent.with }] }, "Start a joint venture", "Join a neighbour in Letters.", "exact"));
-      table.push(rs("merchant", "mission", "ms", "assembly", { list: [{ type: "mission" }] }, "Take a step on your secret Mission", "Work on your mission on the Assembly desk.", "exact"));
+      table.push(rs("merchant", "mission", "ms", "mission", { list: [{ type: "mission" }] }, "Take a step on your secret Mission", "Work on your mission on the Secret Mission board.", "exact"));
       // the chosen plan first, then the other plans from this year's turn; within a plan in the table's order
       var order = R.PLAN_TRACKS.map(function (t) { return t.id; }), start = plan ? order.indexOf(plan) : rot % order.length;
       order = order.slice(start).concat(order.slice(0, start));

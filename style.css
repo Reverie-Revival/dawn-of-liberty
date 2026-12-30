@@ -659,3 +659,9 @@ body.matopen .tray .tchip, body:has(.adv-bubble:not([hidden])) .tray .tchip { vi
 .pw-medals .pw-mname { font-weight: 700; font-size: 12.5px; }
 .pw-medals small { font-size: 11.5px; opacity: 0.85; }
 .pw-medal.small { width: 22px; height: 22px; font-size: 10px; }
+
+/* The year-end card's Continue button stays on screen; the ending's table of piles. */
+#modalCard.changed .bigbtn { position: sticky; bottom: 0; }
+#modalCard .endwhy table { margin: 0 auto; border-collapse: collapse; }
+#modalCard .endwhy th, #modalCard .endwhy td { padding: 3px 12px; text-align: right; border-bottom: 1px solid rgba(128,100,50,0.4); }
+#modalCard .endwhy td:first-child { text-align: left; }

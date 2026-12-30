@@ -62,7 +62,7 @@
       blurb: "Who may settle, how land is sold, and schools. Happy, growing towns are the heart of the colony." },
     { key: "assembly", name: "The Assembly", title: "The Assembly", icon: "deskAssembly", legacy: "assembly",
       blurb: "How your colony answers Britain, and who sits on your Council." },
-    { key: "letters", name: "Letters", title: "Letters from London", icon: "deskLetters", legacy: "letters",
+    { key: "letters", name: "Letters", title: "Letters", icon: "deskLetters", legacy: "letters",
       blurb: "What Britain is doing, and your letters to the Crown and to the other colonies." },
     { key: "militia", name: "Militia", title: "The Militia", icon: "deskMilitia", legacy: null,
       blurb: "Drill your men and raise militia companies, so your colony can defend itself." },
@@ -663,12 +663,14 @@
       const u = uses[g.good] || { have: g.stock, made: 0, needed: 0, spare: g.stock, by: [] };
       return { good: g.good, name: g.name, cap: g.cap, keeps: g.keeps, usual: g.usual, spoils: g.spoils, raidRisk: g.raidRisk,
         have: u.have, made: u.made, needed: u.needed, spare: u.spare, by: u.by || [], later: (u.by || []).reduce(function (a, b) { return a + (b.optional ? b.units : 0); }, 0),
-        short: u.needed - (u.by || []).reduce(function (a, b) { return a + (b.optional ? b.units : 0); }, 0) > u.have + u.made + 0.05 };
+        short: (g.good !== "imports" || boycotting()) && u.needed - (u.by || []).reduce(function (a, b) { return a + (b.optional ? b.units : 0); }, 0) > u.have + u.made + 0.05 };
     });
   }
+  // Imported Goods you lack are simply bought for you, unless you have joined a boycott.
+  function boycotting() { let t = null; try { t = DolPlay.boycottTally(); } catch (e) { t = null; } return !!(t && t.mine); }
   function needWords(g) {
     if (g.have < 0.05 && g.made < 0.05 && g.needed < 0.05) return "None comes in yet";
-    return num(g.have) + (g.made >= 0.05 ? " + " + num(g.made) + " made" : " in store") + ", " + (g.needed - g.later >= 0.05 ? num(g.needed - g.later) + " needed" : g.later >= 0.05 ? num(g.later) + " more to build" : "none needed");
+    return num(g.have) + (g.made >= 0.05 ? " + " + num(g.made) + " made" : " in store") + ", " + (g.needed - g.later >= 0.05 ? num(g.needed - g.later) + " needed" + (g.good === "imports" && !g.short && g.needed - g.later > g.have + g.made + 0.05 ? " (the rest is bought for you)" : "") : g.later >= 0.05 ? num(g.later) + " more to build" : "none needed");
   }
   // What is in store (solid) plus what is coming (pale), with a mark where the need is.
   function needBar(g) {
@@ -945,7 +947,7 @@
       row.appendChild(t);
     });
     box.appendChild(row);
-    if (chosen !== pol.current) box.appendChild(el("p", "pnow", "Now: " + (lab.options[pol.current] || pol.current) + ". This changes when you press DONE."));
+    if (chosen !== pol.current) box.appendChild(el("p", "pnow", "Now: " + (lab.options[pol.current] || pol.current) + ". This changes when you press End the year."));
     body.appendChild(box);
   }
 
@@ -1096,6 +1098,21 @@
     c.appendChild(el("p", "dhelp", "Choose carefully. Every colony's vote counts."));
   }
 
+  // Where the places came from: your piles beside the winner's (or the runner-up's, if you won), and what the vote made count for more or less.
+  function whyPiles(res) {
+    const rows = res.scores || [], mine = rows.filter(function (x) { return x.human || isMine(x.id); })[0], E = DolRules.ENDINGS[res.ending];
+    if (!mine || !E || rows.length < 2) return null;
+    const other = mine.rank === 1 ? rows[1] : rows[0], names = { wealth: "Wealth", people: "People", service: "Service", influence: "Influence", mission: "Mission", favor: "Crown Favor", defenseBonus: "Defense" };
+    const box = el("div", "endwhy"); box.appendChild(el("h3", null, "What made the difference"));
+    const tbl = el("table"), head = el("tr"); ["", colonyName(DolPlay.player()), other.name].forEach(function (t) { head.appendChild(el("th", null, t)); }); tbl.appendChild(head);
+    Object.keys(names).forEach(function (k) {
+      const m = E.mult[k] === undefined ? 1 : E.mult[k], a = (mine[k] || 0) * m, b = (other[k] || 0) * m;
+      if (a < 0.5 && b < 0.5) return;
+      const tr = el("tr"); tr.appendChild(el("td", null, names[k] + (m > 1 ? " (counted \u00d7" + m + ")" : m < 1 ? " (counted \u00d7" + m + ")" : ""))); tr.appendChild(el("td", null, num(a))); tr.appendChild(el("td", null, num(b))); tbl.appendChild(tr);
+    });
+    box.appendChild(tbl);
+    return box;
+  }
   function renderEnding(res) {
     const c = openCard("ending");
     c.appendChild(el("small", "kicker", "The Road to 1776"));
@@ -1120,6 +1137,7 @@
       right.appendChild(r);
     });
     cols.appendChild(left); cols.appendChild(right); c.appendChild(cols);
+    const why = whyPiles(res); if (why) c.appendChild(why);
     const acts = el("div", "endacts");
     acts.appendChild(button("Close", "bigbtn", closeCard));
     acts.appendChild(button("Play again", "bigbtn", function () { DolPlay.clearSave(); location.href = location.pathname; }));
@@ -1256,10 +1274,17 @@
     body.appendChild(el("p", "bd-foot", (crowd ? crowd.note + " " : "") + "Tap a good to choose sell, keep or hold."));
   }
 
+  // How much a swap does beyond the goods: a partner who cannot make what you give (double Goodwill), or a friend.
+  function swapWorth(o, list) {
+    const n = list.filter(function (x) { return x.id === o.with; })[0];
+    return !n ? 0 : (n.lacks.indexOf(o.give.good) >= 0 ? 2 : 0) + (n.word === "friend" ? 1 : 0);
+  }
   function swapsTab(body, ents, legal, pk) {
+    let near = []; try { near = DolPlay.neighbors(); } catch (x) { near = []; }
+    const worth = function (e) { return e.order ? swapWorth(e.order, near) : 0; };
     const london = ents.colony.filter(function (e) { return e.order && e.order.type === "london"; });   // buy from London with your own crop
     const deals = ents.colony.filter(function (e) { return e.kind === "deal"; }).slice()
-      .sort(function (a, b) { return (b.legal !== false) - (a.legal !== false) || (pk && b.id === pk.entry.id) - (pk && a.id === pk.entry.id); });
+      .sort(function (a, b) { return (b.legal !== false) - (a.legal !== false) || (pk && b.id === pk.entry.id) - (pk && a.id === pk.entry.id) || worth(b) - worth(a); });
     london.forEach(function (e) { deals.unshift(e); });
     if (!deals.length) { body.appendChild(el("p", "bd-foot", "No colony has a swap for you this year. A swap needs something you can spare.")); return; }
     const PER = 3, pages = Math.ceil(deals.length / PER), page = Math.max(0, Math.min(pages - 1, tradeAt.swaps));

@@ -38,6 +38,7 @@
       var head = el("div", "pw-head"); head.appendChild(el("b", null, rg.name));
       head.appendChild(el("em", null, rg.owned ? "Yours" : rg.ordered ? "Ordered" : coin(rg.cost) + " Coin")); body.appendChild(head);
       body.appendChild(el("p", "pw-what", rg.what));
+      if (rg.gives) body.appendChild(el("p", "pw-today", "For you: " + rg.gives + "."));
       if (rg.owned && rg.route !== undefined && r.routes.length) body.appendChild(el("p", "pw-today", "Your routes: " + r.routes.map(function (x) { return x.name + " to " + x.to; }).join("; ") + "."));
       if (!rg.owned) {
         var today = todayWords(rg);

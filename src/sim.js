@@ -146,11 +146,24 @@ var DolSim = (function () {
     }
     road.rungs.forEach(function (rg, n) {
       var parts = rg.deed.map(function (d) { return deedPart(c, d); }), met = n < own || parts.every(function (p) { return p.met; }), cost = orderCoin(c, rg.price);
-      out.rungs.push({ n: n + 1, name: rg.name, what: rg.what, cost: cost, owned: n < own, next: n === own, met: met, parts: parts, progress: n < own ? "" : deedWords(parts), deed: "Needs " + parts.map(function (d) { return d.kind === "act" ? d.word : d.word + " " + d.need; }).join(" and "),
+      out.rungs.push({ n: n + 1, name: rg.name, what: rg.what, gives: givesWords(c, rg, R.FRONTIER_EXPOSURE[R.COLONIES[i].id] || 0), cost: cost, owned: n < own, next: n === own, met: met, parts: parts, progress: n < own ? "" : deedWords(parts), deed: "Needs " + parts.map(function (d) { return d.kind === "act" ? d.word : d.word + " " + d.need; }).join(" and "),
         legal: n === own && met && c.coin >= cost, why: n < own ? "" : n > own ? "buy the one before it first" : !met ? "do the deed first" : c.coin < cost ? "not enough Coin" : "",
         route: !!rg.routes, choices: rg.routes && n >= own ? routeChoices(s, i, rg.mult[rg.mult.length - 1], rg.load || 1) : null, today: n < own ? null : rungToday(s, i, roadId, n) });
     });
     return out;
+  }
+  // What a power gives, in numbers, for this colony.
+  function givesWords(c, rg, ex) {
+    var bits = [], n = function (v) { return String(Math.round(v * 10) / 10); };
+    if (rg.coin) bits.push("+" + n(rg.coin * labour(c)) + " Coin a year");
+    if (rg.svc) bits.push("+" + n(rg.svc) + " Service a year");
+    if (rg.inf) bits.push("+" + n(rg.inf) + " Influence a year");
+    if (rg.def) bits.push("+" + n(rg.def) + " Defense a year");
+    if (rg.gw) bits.push("+" + n(rg.gw) + " Goodwill a year");
+    if (rg.growth) bits.push("people grow " + n(rg.growth * 100) + "% faster");
+    if (rg.furs && ex) bits.push("+" + n(rg.furs * ex * labour(c)) + " Furs a year");
+    if (rg.farms) bits.push("+" + n(rg.farms * 100) + "% Food from farms");
+    return bits.join(", ");
   }
   // WHAT AN ORDER BUILDS TOWARD: for each road, the next rung whose deed this order moves forward. { road, name, text, done (it finishes the deed), cost }.
   function buildsToward(state, colonyId, o) {
@@ -581,7 +594,7 @@ var DolSim = (function () {
   function missionProgress(s, i) {
     var c = s.c[i], ch = R.COLONIES[i].missions[c.mi].check, k = ch[0];
     if (k === "sector") return R.SECTORS[SECTOR_IDX[ch[1]]].name + " level: " + c.s[SECTOR_IDX[ch[1]]] + " of " + ch[2];
-    if (k === "leaders") return "Leaders invited to your Council: " + c.ldr + " of " + ch[1];
+    if (k === "leaders") return "Leaders invited to your Council: " + Math.min(c.ldr, ch[1]) + " of " + ch[1];
     if (k === "service") return "Service: " + Math.round(c.svc) + " of " + ch[1];
     if (k === "popGrowth") return "People grown by " + Math.round((c.pop / c.p0 - 1) * 100) + "% of the " + Math.round((ch[1] - 1) * 100) + "% needed";
     if (k === "defense") return "Defense: " + Math.round(c.def) + " of " + ch[1];
@@ -1970,7 +1983,7 @@ var DolSim = (function () {
           c.ea[k]++;
           if (!c.er[k]) c.ev[k] = Math.min(3, c.ev[k] + 1);
           if (c.ea[k] >= R.EVENT_AGE_MAX) { note(ev, i, R.EVENTS[k].name + " burns itself out."); c.ev[k] = 0; c.ea[k] = 0; c.ec[k] = R.EVENT_COOLDOWN; }
-          else if (!c.er[k]) note(ev, i, R.EVENTS[k].name + " is getting worse: stage " + c.ev[k] + ". Answer it on the desk it names.");
+          else if (!c.er[k]) note(ev, i, R.EVENTS[k].name + " is getting worse: stage " + c.ev[k] + ". Answer it on " + ({ people: "The People", trade: "Trade and Works", frontier: "The Frontier" }[R.EVENTS[k].where] || "its") + " board.");
           if (k === 0 && c.ev[0] >= R.SMALLPOX_SPREAD_AT && !c.er[0]) [i - 1, i + 1].forEach(function (nb) { if (nb >= 0 && nb < N && s.c[nb].s[F_TRADE] >= 1) startNow[0].push(nb); });
         } else if (c.ec[k] > 0) c.ec[k]--;
         else {

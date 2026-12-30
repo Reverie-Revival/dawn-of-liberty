@@ -305,7 +305,7 @@ var DolRules = (function () {
   // steps = Mission steps done; goal = all steps done and the Mission's goal met right now. Population no longer matters: it was only a calendar.
   // coin is times the colony's size, like every order. A slot already open in a save stays open.
   R.SLOTS = { start: 2, computerSpare: 3,   // a computer opens a slot only when its spare Coin is this many times the price (buying early starves its building)
-    steps: [{ name: "Third order slot", steps: 2, coin: 30 }, { name: "Fourth order slot", steps: 4, coin: 60 }, { name: "Fifth order slot", goal: true, coin: 110 }] };
+    steps: [{ name: "Third order slot", steps: 2, coin: 30 }, { name: "Fourth order slot", steps: 4, coin: 30 }, { name: "Fifth order slot", goal: true, coin: 55 }] };
   // POWERS (docs/decisions/2026-12-28-powers-design.md): permanent abilities earned along roads. Do the deed, then pay the price (Coin, times the
   // colony's size). Rungs are taken in order, there is no limit, and a Power uses no order slot. Coin spent on one does not count as Wealth.
   // The Secret Mission road is the order slots (R.SLOTS above). The other six roads are added here later.

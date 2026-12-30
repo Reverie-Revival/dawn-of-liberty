@@ -6,7 +6,7 @@
 
   // ---- 1. Settings and word tables --------------------------------------------------------------------------------------
   var PLAN_ICON = { merchant: "trading", grower: "farms", courtier: "britain", patriot: "mission", statesman: "unity", frontiersman: "frontier" };
-  var DESK_NAMES = { treasury: "Treasury", trade: "Trade and Works", people: "The People", assembly: "The Assembly", letters: "Letters", militia: "Militia", frontier: "Frontier" };
+  var DESK_NAMES = { treasury: "Treasury", trade: "Trade and Works", people: "The People", assembly: "The Assembly", letters: "Letters", militia: "Militia", frontier: "Frontier", mission: "Secret Mission" };
   var COIN_PER_TOKEN = 25, GOOD_PER_TOKEN = 3, MAX_TOKENS = 10;     // how many units one token in a stack stands for, and the tallest stack drawn
 
   // ---- 2. Small helpers ----------------------------------------------------------------------------------------------------

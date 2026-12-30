@@ -645,11 +645,17 @@ var DolPlay = (function () {
   // state (it calls finalVote(null) itself when there is no result), so the real game, and every later result, are untouched.
   // ---------------------------------------------------------------------------------------------------------
   var stCache = null;      // { key, value }: one answer per year per game, because the screens ask often
+  function steadyScores(state) {
+    var as = copy(state); if (!as.res) as.res = { e: "declaration", y: 0, u: 0, d: 0, b: 0, v: "" };
+    return sim().finalScores(as);
+  }
   function standings() {
     need();
     var key = G.player + "|" + G.state.year + "|" + (G.final ? "f" : "");
     if (stCache && stCache.key === key) return copy(stCache.value);
-    var fs = sim().finalScores(copy(G.state)), mine = null, leader = null;
+    // Until the vote, every year is scored the same way (as Declaration Day would), so places move because of what colonies did, not because
+    // the forecast of the vote flipped. No ending is named. The vote itself still decides what counts at the end.
+    var fs = steadyScores(G.state), mine = null, leader = null;
     var rows = fs.scores.map(function (r) {
       var row = { rank: r.rank, id: mapId(r.id), name: r.name, total: r.total, wealth: r.wealth, people: r.people, service: r.service,
         influence: r.influence, mission: r.mission, you: r.id === G.eid };
@@ -1022,7 +1028,7 @@ var DolPlay = (function () {
       var y = nextBoycott(); if (!y) return { id: id, name: "The boycotts are over", needs: [], ready: true, desk: "assembly" };
       var IMP2 = R2.GOODS.map(function (x) { return x.id; }).indexOf("imports"), want = c.pop * R2.IMPORT_NEED, have = c.g[IMP2];
       var br = G.state.br.bj || [], last = br.filter(function (x) { return x; }).length, friends = neighbors().filter(function (n) { return n.word === "friend"; }).length;
-      var list = [need_(goodName(GOOD_KEYS.imports) + " in store " + one(have) + " of " + one(want), have >= want, "Buy from London with your cash crop, or swap for it. A full store softens the boycott."),
+      var list = [need_(goodName(GOOD_KEYS.imports) + " in store " + one(have) + " of " + one(want), have >= want, "Set your crop to Keep in the Treasury, send it to London next year, or swap for it. A full store softens the boycott."),
         need_("Friends who may follow you: " + friends, friends >= 2, "Swap with other colonies, especially goods they cannot make.")];
       if (last) list.push(need_("Colonies that joined last time: " + last + " (" + R2.BOYCOTT_NEEDED + " make it work)", last >= R2.BOYCOTT_NEEDED, "Each join makes others likelier next time."));
       return { id: id, name: "Be ready for the " + y + " boycott", needs: list, ready: have >= want, desk: "assembly" };
@@ -1125,7 +1131,7 @@ var DolPlay = (function () {
       out.goods[key] = { name: goodName(key), now: c0.g[g], end: c1.g[g], made: x.made, used: x.used, sold: x.sold, bought: x.bought, taken: x.taken,
         ordered: x.ordered };   // ordered = goods your draft's orders take out of the stock (buildings, deals): the screens show stock minus this
     });
-    var fs = sim().finalScores(r.state), rankEnd = 0, ptsEnd = 0;
+    var fs = steadyScores(r.state), rankEnd = 0, ptsEnd = 0;
     fs.scores.forEach(function (row) { if (row.id === G.eid) { rankEnd = row.rank; ptsEnd = row.total; } });
     out.rank = { now: standings().rank, end: rankEnd };
     out.points = { now: standings().mine.total, end: ptsEnd };       // your Legacy points if the game ended then (buildings count at their full value)

@@ -880,6 +880,7 @@ var DolActions = (function () {
       if (b.length) return tidyToward(b[0].text) + (b[0].done ? " (this finishes it)" : "");
     }
     if (o.type === "mission") { var ms = safe(function () { return DolPlay.mission(); }, null); if (ms) return "your Mission: " + Math.min(ms.needed, ms.done + 1) + " of " + ms.needed + " steps"; }
+    if (o.type === "muster") return "your Service score";
     var next = nextBuilding(e); if (next) return next;
     var step = safe(function () { return planStep(e); }, ""); if (step) return step;
     var score = now.filter(function (c) { return !c.bad && c.score; })[0];
