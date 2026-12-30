@@ -365,7 +365,7 @@ var DolCards = (function () {
     const col = typeof T13 !== "undefined" ? T13.colonyById[id] : null;
     if (!col) return null;
     const town = T13.townById[col.capital].name, a = advisorHere(year);
-    const card = { picture: scrollPicture("news", String(year)), name: town + ", spring of " + year, role: "A note for you", story: [], dyk: "", actions: [], extras: [], checked: true };
+    const card = { scroll: true, noBack: false, name: town + ", spring of " + year, role: "A note for you", extras: [] };
     ["Young leader,",
       col.name + " is yours to lead. Twelve other colonies want to be the one history remembers best. So do we.",
       "Grow our towns. Fill the Treasury. Win friends among the colonies. And keep an eye on London: the King's ministers are restless.",
@@ -380,27 +380,89 @@ var DolCards = (function () {
   // Word of trouble: what has begun, what it does now, what happens if it is left alone, and which desk can answer it.
   function buildTrouble() {
     const list = typeof DolActions !== "undefined" && DolActions.events ? safe(function () { return DolActions.events(); }, []) : [];
-    const card = { picture: scrollPicture("law"), name: "Trouble in the colony", role: "A worried letter", story: [], dyk: "", actions: [], extras: [], checked: true };
-    if (!list.length) card.story.push("The trouble has passed.");
+    const card = { scroll: true, name: "Trouble in the colony", role: "A worried letter", extras: [] };
+    if (!list.length) card.extras.push(el("p", "sc-news", "The trouble has passed."));
+    const DESK_WORDS = { people: "The People", trade: "Trade and Works", frontier: "Frontier" };
     list.forEach(function (t) {
-      const box = el("div", "dc-trouble"); box.appendChild(el("b", null, t.name + " (stage " + t.stage + " of " + t.of + ")"));
-      box.appendChild(el("p", null, t.now)); box.appendChild(el("p", null, t.ifIgnored));
-      if (t.desk && typeof DolPanels !== "undefined") box.appendChild(button("See what you can do", "dc-btn", function () { close(); DolPanels.showDecisions(t.desk); }));
-      card.extras.push(box);
+      card.extras.push(el("p", "sc-news", t.name + " (stage " + t.stage + " of " + t.of + "). " + t.now));
+      card.extras.push(el("h4", "sc-head", "What this means for " + colonyName()));
+      card.extras.push(el("p", "sc-means", t.ifIgnored));
+      if (t.desk) {
+        card.extras.push(el("h4", "sc-head", "What you can do"));
+        card.extras.push(doButton("Open " + (DESK_WORDS[t.desk] || "the desk"), "The answers to " + t.name + " are at the top of that desk.", t.desk, null));
+      }
     });
     return card;
   }
+  function colonyName() {
+    const D = plays(), col = D && typeof T13 !== "undefined" ? T13.colonyById[safe(function () { return D.player(); }, null)] : null;
+    return col ? col.name : "your colony";
+  }
+  // A "What you can do" button: it opens the desk and, for a law, lights up that choice.
+  function doButton(label, why, desk, law) {
+    const b = button("", "sc-do", function () { close(); goDesk(desk, law); });
+    b.appendChild(el("b", null, label)); b.appendChild(el("span", null, why));
+    b.setAttribute("data-desk", desk); if (law) b.setAttribute("data-law", law[0] + ":" + law[1]);
+    return b;
+  }
+  function goDesk(desk, law) {
+    if (typeof DolPanels === "undefined") return;
+    DolPanels.showDecisions(desk);
+    if (!law) return;
+    // The desk may draw itself again just after opening (the screen:open listeners), so light the choice once things settle.
+    const light = function () {
+      const t = document.querySelector('#decide [data-key="pol:' + law[0] + ":" + law[1] + '"]');
+      if (t) { t.scrollIntoView({ block: "center" }); t.classList.add("dol-flash"); }
+    };
+    light(); setTimeout(light, 150); setTimeout(light, 600);
+  }
 
+  // The list of this year's letters (each can be opened again).
+  function buildLetterList() {
+    const list = typeof DolLetters !== "undefined" ? DolLetters.list() : [];
+    const card = { scroll: true, noBack: true, name: "This year's letters", role: "Your post", extras: [] };
+    if (!list.length) card.extras.push(el("p", "sc-news", "No letters yet this year."));
+    list.forEach(function (l) {
+      const title = l.kind === "note" ? "A note for you" : l.kind === "trouble" ? "Trouble in the colony" : newsTitle(l.spec.id);
+      const b = button("", "sc-do sc-row", function () { DolLetters.open(l.id); });
+      b.appendChild(el("b", null, title)); b.appendChild(el("span", null, l.read ? "Read" : "Not yet read"));
+      card.extras.push(b);
+    });
+    return card;
+  }
+  function newsTitle(year) {
+    const w = typeof DolLetterWords !== "undefined" ? DolLetterWords.YEARS[year] : null;
+    return w ? w.title : "The news of " + year;
+  }
+  // What is true now, for the words of a letter (letter-words.js).
+  function letterFacts(b) {
+    const D = plays(), lines = (b && b.lines) || [], has_ = function (re) { return lines.some(function (l) { return re.test(l); }); };
+    const id = safe(function () { return D.player(); }, "");
+    const eid = String(id).replace(/-/g, ""), R = rulesNow(), law = {};
+    const pol = safe(function () { return D.legal().policies; }, {}) || {};
+    Object.keys(pol).forEach(function (k) { law[k] = pol[k].current; });
+    Object.assign(law, safe(function () { return D.draft().pol; }, {}));
+    return { c: colonyName(), cash: safe(function () { return D.goodName("cash"); }, "cash crops"), west: !R || (R.FRONTIER_EXPOSURE[eid] || 0) > 0,
+      def: safe(function () { return D.meters().defense; }, 0), worked: has_(/earlier boycott worked/), stampOn: has_(/Stamp Act is in force/), law: law };
+  }
   function buildNews(year) {
     const D = plays(), y = Number(year);
-    const card = { picture: scrollPicture("news", String(y)), name: "The news of " + y, role: "Letters and newspapers", story: [], dyk: "", actions: [], extras: [], checked: false };
+    const card = { scroll: true, name: newsTitle(y), role: "From London, " + y, extras: [] };
     const now = safe(function () { return D.year(); }, null);
     const b = has(D, "britain") && (now === y || now == null) ? safe(function () { return D.britain(); }, null) : null;
-    if (b) { card.name = b.headline; card.story.push("Each year begins with news from Britain. Here is what it means for you."); b.lines.forEach(function (l) { card.story.push(l); }); }
-    else card.story.push(NEWS_FALLBACK);
+    const w = b && typeof DolLetterWords !== "undefined" ? DolLetterWords.get(y, letterFacts(b)) : null;
+    if (!w) { card.extras.push(el("p", "sc-news", b ? b.headline : NEWS_FALLBACK)); return card; }
+    card.extras.push(el("p", "sc-news", w.news));
+    // the live numbers from London (troops, Parliament's resolve)
+    const troops = b.lines.filter(function (l) { return /^Troops in the colonies/.test(l); })[0];
+    if (troops) card.extras.push(el("p", "sc-small", troops));
+    card.extras.push(el("h4", "sc-head", "What this means for " + colonyName()));
+    card.extras.push(el("p", "sc-means", w.means));
+    card.extras.push(el("h4", "sc-head", "What you can do"));
+    w.actions.forEach(function (a) { card.extras.push(doButton(a.label, a.why, a.desk, a.law)); });
     const says = randolphSays(y);
-    if (says) card.extras.push(el("p", "dc-says", says));
-    card.dyk = "News crossed the ocean by ship, so a law passed in London could take two months or more to reach the colonies.";
+    if (says) card.extras.push(el("p", "sc-small sc-says", says));
+    card.story = [w.story, "News crossed the ocean by ship, so a law passed in London could take two months or more to reach the colonies.", "Facts still being checked."];
     return card;
   }
 
@@ -940,6 +1002,12 @@ var DolCards = (function () {
     // One Escape does one thing. The map's own key handler (game.js) listens on window and would zoom out right after
     // this closes the card, so we stop the key here and mark it handled.
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen()) { close(); e.preventDefault(); e.stopPropagation(); } });
+    // A letter also closes when you press anywhere else (not on an envelope or on the advisor, who may be opening one).
+    document.addEventListener("pointerdown", function (e) {
+      if (!current || typeof DolLetters === "undefined" || !DolLetters.isLetter(current.kind)) return;
+      if (layer.contains(e.target) || (e.target.closest && e.target.closest("#mailbox, #dolAdvisor"))) return;
+      close();
+    }, true);
     // Taking an order back out of the tray changes what the open card should offer (the button works again).
     if (typeof DolBus !== "undefined" && DolBus && DolBus.on) {
       DolBus.on("game:start", function () { hist = {}; });
@@ -954,8 +1022,9 @@ var DolCards = (function () {
     actCache = {}; proconMarked = false;   // the catalogue is asked once per card drawn
     const card = spec.kind === "person" ? buildPerson(spec.id) : spec.kind === "town" ? buildTown(spec.id) : spec.kind === "building" ? buildBuilding(spec.id, spec.town)
       : spec.kind === "news" ? buildNews(spec.id) : spec.kind === "note" ? buildNote() : spec.kind === "trouble" ? buildTrouble() : spec.kind === "law" ? buildLaw(spec.id) : spec.kind === "overview" ? buildOverview()
-      : spec.kind === "treasury" ? buildTreasury() : spec.kind === "storehouse" ? buildStorehouse() : null;
+      : spec.kind === "treasury" ? buildTreasury() : spec.kind === "storehouse" ? buildStorehouse() : spec.kind === "letterlist" ? buildLetterList() : null;
     if (!card) return false;
+    if (card.scroll) return renderScroll(spec, card);
     const L = ensureLayer(); L.textContent = ""; L.dataset.kind = spec.kind;
     L.appendChild(button("\u00d7", "dc-close", close)).setAttribute("aria-label", "Close card");
     // picture: a framed portrait for people, a painted scene for everything else
@@ -1039,6 +1108,37 @@ var DolCards = (function () {
     else if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
     if (a.act) { const tn = touchesNode(a.act); if (tn) wrap.appendChild(tn); const f = foldout(a.act, a.ctx, { touches: tn }); if (f) wrap.appendChild(f); }
     return wrap;
+  }
+
+  // A letter: an old scroll with a quill and an ink blot (our own drawing), and the same three ways out under every one.
+  const QUILL = '<svg viewBox="0 0 92 92" aria-hidden="true"><path d="M84 6C60 10 38 34 28 66l5 2C58 60 80 36 84 6z" fill="#fff8e2" stroke="#6a4f24" stroke-width="1.5"/><path d="M84 6L24 76M70 14l-6 14M58 26l-7 16M47 40l-6 15" fill="none" stroke="#6a4f24" stroke-width="1.3"/><path d="M14 76c5-7 16-6 19 0 6 0 7 9 0 10-4 5-15 4-17-1-7 0-8-8-2-9z" fill="#1f1a2c"/><circle cx="43" cy="82" r="2.4" fill="#1f1a2c"/><circle cx="7" cy="70" r="1.6" fill="#1f1a2c"/></svg>';
+  function renderScroll(spec, card) {
+    const L = ensureLayer(); L.textContent = ""; L.dataset.kind = spec.kind;
+    const body = el("div", "dc-body sc-body");
+    const quill = el("span", "sc-quill"); quill.innerHTML = QUILL; body.appendChild(quill);
+    body.appendChild(el("p", "dc-role", card.role)); body.appendChild(el("h3", "dc-name", card.name));
+    card.extras.forEach(function (n) { body.appendChild(n); });
+    let story = null;
+    if (card.story) {
+      story = el("div", "sc-story"); story.hidden = true;
+      card.story.forEach(function (t) { story.appendChild(el("p", null, t)); });
+      body.appendChild(story);
+    }
+    L.appendChild(body);
+    const foot = el("div", "sc-foot");
+    if (!card.noBack) foot.appendChild(button("Back to all letters", "sc-link sc-back", function () { close(); open({ kind: "letterlist" }); }));
+    if (story) {
+      const t = button("The true story", "sc-link sc-true", function () {
+        story.hidden = !story.hidden; t.setAttribute("aria-expanded", story.hidden ? "false" : "true");
+        t.textContent = story.hidden ? "The true story" : "Hide the true story";
+        if (!story.hidden) story.scrollIntoView({ block: "nearest" });
+      });
+      t.setAttribute("aria-expanded", "false"); foot.appendChild(t);
+    }
+    foot.appendChild(button("Close", "sc-link sc-close", close));
+    L.appendChild(foot);
+    L.hidden = false;
+    return true;
   }
 
   // ---- 6. Public functions ----------------------------------------------------------------------------------------

@@ -295,15 +295,31 @@ body[data-state="title"] #tray, body[data-state="title"] #council, body[data-sta
 
 /* Town badges floating over your towns at colony zoom */
 .badgelayer { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
-.tbadge { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 2px 4px; cursor: pointer; will-change: transform;
+.tbadge { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 1px; padding: 1px 1px; cursor: pointer; will-change: transform;
   background: rgba(23,32,43,0.9); border: 1px solid var(--gold); border-radius: 14px; box-shadow: 0 2px 7px rgba(0,0,0,0.5); color: var(--paper); font-family: var(--serif); }
 .tbadge:hover { background: rgba(60,74,92,0.97); border-color: #fff1c4; }
-.tbadge::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg); background: rgba(23,32,43,0.9); border-right: 1px solid var(--gold); border-bottom: 1px solid var(--gold); }
 .tbadge .bchip { display: flex; align-items: center; } .tbadge .bchip.off { opacity: 0.4; filter: grayscale(0.6); }
 .tbadge .bchip.tick b { font-size: 11px; color: #e0bd65; margin: 0 2px 0 -2px; }
 .tbadge .bmore { font-size: 11px; padding: 0 4px; color: var(--paper2); }
 .tbadge .dolicon { display: block; }
+.badgelayer .tbadge .btrouble { width: 20px; height: 20px; border-radius: 10px; font-size: 13px; }
 .tbadge.pulse { animation: bpulse 0.7s ease-out 3; }
+/* The list behind a town's face (markers.js): what can be built there, the mood and why, and the growth bar. */
+.townpop { position: fixed; z-index: 6; width: 252px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 6px; color: #2a1d10; font-family: var(--serif);
+  background: linear-gradient(#f6ebc9, #e6d5a2); border: 2px solid #8a6a2e; border-radius: 9px; box-shadow: 0 8px 24px rgba(0,0,0,0.55); font-size: 13.5px; line-height: 1.3; }
+.townpop[hidden] { display: none; }
+.townpop .tp-name { font-size: 18px; color: #3a2610; }
+.townpop .tp-mood { display: flex; gap: 7px; align-items: flex-start; } .townpop .tp-mood b, .townpop .tp-mood span { display: block; } .townpop .tp-mood span { font-size: 12.5px; color: #5a4320; }
+.townpop .tp-label { font-variant: small-caps; letter-spacing: 0.08em; color: #8a6a2e; font-weight: 700; border-top: 1px solid #b89a52; padding-top: 4px; }
+.townpop .tp-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; }
+.townpop .tp-list li { display: flex; align-items: center; gap: 4px; line-height: 1.15; } .townpop .tp-list li.off { opacity: 0.55; }
+.townpop .tp-faded { font-size: 11.5px; color: #6a4f24; font-style: italic; }
+.townpop .tp-placed { font-weight: 700; color: #3f6a22; }
+.townpop .tp-mile { font-size: 12.5px; color: #5a4320; } .townpop .tp-bar { display: block; height: 7px; border-radius: 4px; background: #c9b47a; overflow: hidden; margin-bottom: 3px; } .townpop .tp-bar i { display: block; height: 100%; background: #5e8a34; }
+.townpop button { min-height: 36px; border-radius: 6px; border: 1px solid #c9a24b; background: linear-gradient(#26323f, #1a2430); color: #f3e6c4; font-size: 14px; font-family: var(--serif); cursor: pointer; touch-action: manipulation; }
+.townpop .tp-trouble { background: #a5382a; color: #fff; font-weight: 700; padding: 4px 8px; }
+.townpop button:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 2px; }
+body.sweeping .townpop, body[data-state="title"] .townpop, body[data-phase="opening"] .townpop { display: none; }
 @keyframes bpulse { 0%, 100% { filter: none; } 50% { filter: drop-shadow(0 0 8px #fff1c4) brightness(1.5); } }
 
 /* The sweep at the end of the year */
@@ -528,9 +544,6 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 .dc-milebar i { display: block; height: 100%; background: linear-gradient(90deg, #b9892b, #e0bd65); border-radius: 5px; }
 .dc-miletext { display: block; font-size: 13px; font-weight: 600; }
 .dc-mile small { display: block; margin-top: 3px; opacity: 0.8; }
-.tbadge.hasmile { padding-bottom: 7px; }
-.tbadge .bmile { position: absolute; left: 4px; right: 4px; bottom: 2px; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.22); overflow: hidden; }
-.tbadge .bmile i { display: block; height: 100%; background: #e0bd65; }
 .growthcard { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 8px; background: rgba(23,32,43,0.55); }
 .growthcard .ghead { display: flex; justify-content: space-between; align-items: baseline; }
 .growthcard .glabel { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.8; }

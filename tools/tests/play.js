@@ -907,7 +907,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
     const sm = st.showMe; if (!sm) return;
     check(!(sm.openScreen === "tray" || sm.openScreen === "council"), "advisor step " + st.id + " offers a Show me that only flashes something already ringed (" + sm.openScreen + ")");
     check(!(st.tour && sm.goLevel === 2), "advisor step " + st.id + " offers Show me to the colony level, which the tour is already on");
-    check(sm.openMat || sm.openCard || sm.openScreen || sm.openTown || sm.goTown || sm.goLevel, "advisor step " + st.id + " has an empty showMe");
+    check(sm.openMat || sm.openCard || sm.openScreen || sm.openTown || sm.goTown || sm.goLevel || sm.openLetter, "advisor step " + st.id + " has an empty showMe");
   });
   Object.keys(DolAdvisorScript.aliases).forEach((k) => check(ids[DolAdvisorScript.aliases[k]], "advisor alias " + k + " points at a missing step " + DolAdvisorScript.aliases[k]));
   check(!ids.storehouse && DolAdvisorScript.aliases.storehouse === "resources", "the duplicate storehouse step should be gone, with an alias for old saves");

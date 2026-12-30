@@ -92,7 +92,7 @@
   Town.plan = function (seed, env, peekOnly) {
     env = env || {};
     const key = seed + "|" + (env.coastal ? "c" : "") + (env.river ? "r" : "") + (env.style || "") + "|" +
-      (env.shoreAngle != null ? env.shoreAngle.toFixed(2) : "") + (env.shoreDist != null ? "d" + env.shoreDist : "") + "|" + (env.riverAngle != null ? env.riverAngle.toFixed(2) : "") + (env.notable ? "n" : "");
+      (env.shoreAngle != null ? env.shoreAngle.toFixed(2) : "") + (env.shoreDist != null ? "d" + env.shoreDist : "") + "|" + (env.riverAngle != null ? env.riverAngle.toFixed(2) : "") + (env.notable ? "n" : "") + (env.pop ? "p" + env.pop : "");
     if (planCache[key]) return planCache[key];
     if (peekOnly) return null; // the caller only wanted to know whether the plan already exists
     return (planCache[key] = buildPlan(String(seed), env));
@@ -209,14 +209,17 @@
     addSpecial("tavern", -half.u - 90, half.v + 20, 14, 9, 0, 150, { sign: 1 });
 
     // Wharves, warehouses and ships for harbour towns; a mill for river towns.
+    // The player's harbour buildings are given the best waterfront first; a wharf or warehouse that would sit on one is left out.
+    plan.builtSlots = {};
+    if (coastal) placeWaterSlots(plan, reserved, env.pop || 1500);
     plan.ships = [];
     if (coastal) {
       const wu = [0, 60, -62, 124, -128, 190, -196, 250];
       wu.forEach(function (u, i) {
         const sv = plan.shoreV(u);
         const len = 38 + rand() * 40;
-        addSpecial("wharf", u, sv - 6 + len / 2, 7, len + 12, 0, 300 + i * 1500, { len: len, shoreV: sv });
-        addSpecial("warehouse", u + 17, sv - 24, 20, 11, 0, 700 + i * 1500);
+        if (!onSlot(plan, u, sv - 8, 7, 12)) addSpecial("wharf", u, sv - 6 + len / 2, 7, len + 12, 0, 300 + i * 1500, { len: len, shoreV: sv });
+        if (!onSlot(plan, u + 17, sv - 24, 20, 11)) addSpecial("warehouse", u + 17, sv - 24, 20, 11, 0, 700 + i * 1500);
         plan.ships.push({ u: u - 11, v: sv + len * 0.55, len: 22 + rand() * 8, a: Math.PI / 2 + (rand() - 0.5) * 0.15, unlock: 400 + i * 1600 });
         plan.ships.push({ u: u + 12, v: sv + len * 0.8, len: 14 + rand() * 7, a: Math.PI / 2 + (rand() - 0.5) * 0.2, unlock: 1100 + i * 1500 });
       });
@@ -229,7 +232,7 @@
     }
     plan.specials = specials;
     plan.reserved = reserved;
-    plan.builtSlots = placeBuiltSlots(plan, streets, coastal, river, riverHalf);
+    placeBuiltSlots(plan, streets, coastal, river, riverHalf, env.pop || 1500);
 
     // Every possible house lot along every street (both sides). They are filtered and ordered in finishPlan.
     const spots = [];
@@ -258,18 +261,62 @@
   // Where things the player builds will stand. Worked out once when the town's plan is made (always the same places, no
   // dice), and kept free of houses, fields and trees by adding each spot to plan.reserved. A kind a town cannot use
   // (no harbour: no shipyard) gets no spot. Spots are tried in order and the first free one is used.
-  function placeBuiltSlots(plan, streets, coastal, river, riverHalf) {
-    const out = {};
-    function free(u, v, w, d, onShore) {
-      const x0 = u - w / 2, x1 = u + w / 2, y0 = v - d / 2, y1 = v + d / 2;
-      const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-      for (let i = 0; i < 4; i++) if (!plan.landOK(corners[i][0], corners[i][1], 5)) return false;
-      if (Math.hypot(u, v) > R_MAX * 0.8) return false;
-      for (let i = 0; i < plan.reserved.length; i++) {
-        const r = plan.reserved[i];
-        if (x1 + 5 > r.u0 && x0 - 5 < r.u1 && y1 + 5 > r.v0 && y0 - 5 < r.v1) return false;
+  // The rule (tools/tests/town.js checks it for every town): harbour buildings stand on dry land with their front at the
+  // water; mills by the river or the shore; schools and drill greens inside town; farms, plantations and lumber yards out past
+  // the houses, as far as a street view can still show them.
+  const HARBOUR_AT = { shipyards: -64, trading: 62, fisheries: -146, mills: 146 };   // favourite places along the shore (metres from the middle)
+  const WATER_GAP = 6;            // metres of beach between a waterfront building and the water
+  const OUTER_MIN = 150, OUTER_MAX = 235;   // how far out farms and lumber stand: past a small town's houses, never off the screen
+  const OUTER_AT = { farms: 0, plantations: 180, lumber: 150 };   // favourite direction ON SCREEN (degrees, 0 = east): sideways, where there is most room
+  const INNER_AT = { schools: 200, militia: 80 };   // favourite direction in the town's own frame
+
+  // The town's name sign floats over the top middle of a street view: a lot there would have its pin pushed somewhere else.
+  function underSign(plan, u, v, pop) {
+    const r = Town.viewRadius(pop), x = u * Math.cos(plan.theta) - v * Math.sin(plan.theta), y = u * Math.sin(plan.theta) + v * Math.cos(plan.theta);
+    return Math.abs(x) < r * 0.6 && y < -r * 0.55;
+  }
+  function boxFree(plan, u, v, w, d, pad) {
+    for (let i = 0; i < plan.reservedList.length; i++) {
+      const r = plan.reservedList[i];
+      if (u + w / 2 + pad > r.u0 && u - w / 2 - pad < r.u1 && v + d / 2 + pad > r.v0 && v - d / 2 - pad < r.v1) return false;
+    }
+    return true;
+  }
+  function dryBox(plan, u, v, w, d) {
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(function (c) { return plan.landOK(u + c[0] * w / 2, v + c[1] * d / 2, 5); });
+  }
+  function onSlot(plan, u, v, w, d) {
+    return Object.keys(plan.builtSlots).some(function (k) {
+      return plan.builtSlots[k].some(function (s) { return Math.abs(s.u - u) < (s.w + w) / 2 + 3 && Math.abs(s.v - v) < (s.d + d) / 2 + 3; });
+    });
+  }
+  function takeSlot(plan, sector, u, v, w, d, extra) {
+    const slot = { kind: BUILT[sector].kind, sector: sector, u: u, v: v, w: w, d: d, a: 0, slot: 0 };
+    if (extra) for (const k in extra) slot[k] = extra[k];
+    plan.builtSlots[sector] = [slot];
+    plan.reservedList.push({ u0: u - w / 2, u1: u + w / 2, v0: v - d / 2, v1: v + d / 2 });
+  }
+  // Harbour towns: shipyard, trading house, fishery and mill along the shore, near the middle of the town.
+  function placeWaterSlots(plan, reserved, pop) {
+    plan.reservedList = reserved;
+    Object.keys(HARBOUR_AT).forEach(function (sector) {
+      const b = BUILT[sector];
+      let w = b.w * BUILT_SCALE, d = b.d * BUILT_SCALE;
+      for (let shrink = 0; shrink < 5; shrink++, w *= 0.85, d *= 0.85) {
+        const far = shrink < 4 ? 190 : 400;   // shrink rather than wander off; the last try looks further
+        for (let k = 0; k < 120; k++) {
+          const u = HARBOUR_AT[sector] + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 8;
+          if (Math.abs(u) > far) continue;
+          if (shrink < 2 && underSign(plan, u, plan.shoreV(u) - WATER_GAP - d / 2, pop)) continue;
+          const v = Math.min(plan.shoreV(u - w / 2), plan.shoreV(u), plan.shoreV(u + w / 2)) - WATER_GAP - d / 2;
+          if (dryBox(plan, u, v, w, d) && boxFree(plan, u, v, w, d, 3)) { takeSlot(plan, sector, u, v, w, d, { wheel: 1 }); return; }
+        }
       }
-      if (onShore) return true;   // a waterfront road often runs right along the shore: a shipyard or quay may sit on it
+    });
+  }
+  function placeBuiltSlots(plan, streets, coastal, river, riverHalf, pop) {
+    plan.reservedList = plan.reserved;
+    function offStreets(u, v, w, d) {
       const reach = Math.max(w, d) / 2 + 4;
       for (let i = 0; i < streets.length; i++) {
         const pts = streets[i].pts;
@@ -277,52 +324,58 @@
       }
       return true;
     }
-    Object.keys(BUILT).forEach(function (sector) {
+    // Try each candidate; if a crowded town has no free ground, try again a fifth smaller, up to three times, so that
+    // everything you may build here has a lot (and a pin). The last try may cross a street.
+    function place(sector, candidates) {
       const b = BUILT[sector];
-      if (b.near === "shore" && !coastal) return;
-      if (sector === "mills" && !river && !coastal) return;
-      const list = [];
-      let bw = b.w * BUILT_SCALE, bd = b.d * BUILT_SCALE;   // the real footprint in metres
-      const tryAt = function (u, v, extra) {
-        if (list.length >= b.count || !free(u, v, bw, bd, b.near === "shore" || (extra && extra.wheel && !river))) return false;
-        const slot = { kind: b.kind, sector: sector, u: u, v: v, w: bw, d: bd, a: 0, slot: list.length };
-        if (extra) for (const k in extra) slot[k] = extra[k];
-        list.push(slot);
-        plan.reserved.push({ u0: u - bw / 2, u1: u + bw / 2, v0: v - bd / 2, v1: v + bd / 2 });
-        return true;
-      };
-      // A crowded town may have no free ground for a big footprint: try again a fifth smaller, up to three times,
-      // so that everything you may build here has a lot (and a pin).
-      for (let shrink = 0; shrink < 4 && !list.length; shrink++) {
-        if (shrink) { bw *= 0.8; bd *= 0.8; }
-        if (b.near === "shore" || (sector === "mills" && !river)) {
-          // along the harbour: sit just behind the shore line, scanning outwards from a favourite spot for each kind
-          const start = { shipyards: 300, fisheries: -240, trading: 120, mills: -300 }[sector] || 0;
-          for (let k = 0; k < 60 && list.length < b.count; k++) {
-            const u = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 36;
-            const sv = Math.min(plan.shoreV(u - bw / 2), plan.shoreV(u), plan.shoreV(u + bw / 2));
-            tryAt(u, sv - 8 - bd / 2, { wheel: 1 });
-          }
-        } else if (b.near === "river") {
-          const start = { mills: 40 }[sector] || 0;
-          for (let k = 0; k < 60 && list.length < b.count; k++) {
-            const u = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 30;
-            const rc = plan.riverC(u), sg = rc > 0 ? 1 : -1;   // which side of the river the town is on (the wheel faces the water)
-            tryAt(u, rc - sg * (riverHalf + 6 + bd / 2), { wheel: sg });
-          }
-        } else {
-          for (let ring = 0; ring < 9 && list.length < b.count; ring++) {
-            const R = b.from + ring * 55;
-            for (let k = 0; k < 24 && list.length < b.count; k++) {
-              const ang = (b.phase + k * 15) * Math.PI / 180;
-              tryAt(Math.cos(ang) * R, Math.sin(ang) * R, null);
-            }
-          }
+      let w = b.w * BUILT_SCALE, d = b.d * BUILT_SCALE;
+      for (let shrink = 0; shrink < 5; shrink++, w *= 0.8, d *= 0.8) {
+        const list = candidates(w, d);
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
+          if (Math.hypot(c[0], c[1]) > R_MAX * 0.8 || !dryBox(plan, c[0], c[1], w, d) || !boxFree(plan, c[0], c[1], w, d, 5)) continue;
+          if (shrink < 2 && underSign(plan, c[0], c[1], pop)) continue;
+          if (shrink < 3 && sector !== "mills" && !offStreets(c[0], c[1], w, d)) continue;   // a mill stands on the bank, road or no road
+          takeSlot(plan, sector, c[0], c[1], w, d, c[2]);
+          return;
         }
       }
-      if (list.length) out[sector] = list;
+    }
+    if (river) place("mills", function (w, d) {
+      const out = [];
+      for (let k = 0; k < 60; k++) {
+        const u = 40 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 14;
+        const rc = plan.riverC(u), sg = rc > 0 ? 1 : -1;   // which side of the river the town is on (the wheel faces the water)
+        out.push([u, rc - sg * (riverHalf + WATER_GAP + d / 2), { wheel: sg }]);
+      }
+      return out;
     });
-    return out;
+    const houses = Town.radiusFor(pop);
+    Object.keys(INNER_AT).forEach(function (sector) {
+      place(sector, function () {
+        const out = [], from = clamp(houses * 0.55, 80, 130);
+        for (let ring = 0; ring < 24; ring++) for (let k = 0; k < 48; k++) {
+          const R = from + ring * 8, ang = (INNER_AT[sector] + k * 7.5) * Math.PI / 180;
+          out.push([Math.cos(ang) * R, Math.sin(ang) * R]);
+        }
+        return out;
+      });
+    });
+    const outer = clamp(houses + 30, OUTER_MIN, OUTER_MAX), rim = clamp(houses - 10, 120, 180), ct = Math.cos(plan.theta), st = Math.sin(plan.theta);
+    Object.keys(OUTER_AT).forEach(function (sector) {
+      place(sector, function () {
+        const out = [];
+        [0, 18, -18, 36, -36, 55, 80].forEach(function (dr) {
+          for (let k = 0; k < 37; k++) {
+            const a = (OUTER_AT[sector] + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 10) * Math.PI / 180;
+            const x = Math.cos(a) * (outer + dr), y = Math.sin(a) * (outer + dr) * 0.8;   // screens are wider than tall
+            if (Math.hypot(x, y) >= rim) out.push([x * ct + y * st, -x * st + y * ct]);       // screen direction into the town's frame
+          }
+        });
+        return out;
+      });
+    });
+    delete plan.reservedList;
   }
 
   function makeHash(cell) {
@@ -488,7 +541,7 @@
   // The real surroundings of a town on the map: which way is the sea, which way does the river run.
   Town.envFor = function (town, colony) {
     const GEO = T13.GEO, region = colony ? colony.region : "";
-    const env = { notable: (T13.NOTABLE || {})[town.id] || null, coastal: !!town.coastal, river: !!town.river, style: region === "New England" ? "common" : region === "Middle" ? "grid" : "square" };
+    const env = { pop: town.pop, notable: (T13.NOTABLE || {})[town.id] || null, coastal: !!town.coastal, river: !!town.river, style: region === "New England" ? "common" : region === "Middle" ? "grid" : "square" };
     if (!GEO) return env;
     if (town.coastal) {
       // nearest real shoreline (Natural Earth land outlines when loaded), then which side of it is open water

@@ -33,6 +33,8 @@ var DolAdvisor = (function () {
   var pendingJump = null;               // ?tut=<id> waits until the game has started
   var showTimer = 0, rafId = 0, pollTimer = 0, stable = 0, lastKey = "";
   var saving = true;                    // false for URL test links: they must not overwrite the player's real progress
+  var forcedOff = false;                // ?tutorial=off (screenshots, tests): stays off even for a new game
+  var CLERK = { name: "Your Clerk", role: "Clerk of the Assembly" };   // tells the introduction where no named advisor exists
   // Wait events that already happened, by name: { "order:add": [{ year, data }] }. A step whose event the player already
   // caused (closed the card early, pressed Fisheries before the advisor asked) is skipped instead of waiting forever.
   // Every event any step waits for is remembered (see init); a step that uses an event up "consumes" it, so the next step
@@ -138,7 +140,10 @@ var DolAdvisor = (function () {
   // ---- Which step is next? --------------------------------------------------------------------------------------
   // A step waits for its year. If the player has moved past a step's year (a loaded game, or they raced ahead), skip it.
   function settle() {
-    while (idx < steps.length && steps[idx].year < year && !steps[idx].tour && steps[idx].id !== "tour-offer") idx++;   // tour steps are for any year (a replay)
+    var named = !!findAdvisor();
+    function notThisColony(s) { return named ? !!s.plain : !s.any; }
+    function gone(s) { return s.year < year && !s.tour && s.id !== "tour-offer"; }   // tour steps are for any year (a replay)
+    while (idx < steps.length && (notThisColony(steps[idx]) || gone(steps[idx]))) idx++;
     if (idx >= steps.length) finished = true;
   }
 
@@ -150,6 +155,7 @@ var DolAdvisor = (function () {
   // ---- Waiting his turn: the advisor never speaks over a letter, a card, "What happened" or the player mat. ------------
   // A step may show beside one of those only when it is about it (its target is inside), or his own "Show me" opened it.
   function otherUp(s) {
+    var overPost = !!s && s.year === 1763 && !s.tip && !s.oneOff;   // the introduction and first year do not wait for the post to be read
     if (typeof DolLetters === "undefined") return false;
     var t = (s && s.target) || {}, mine = !!(s && s._shown);
     var card = typeof DolCards !== "undefined" && DolCards.isOpen() ? document.querySelector(".dolcard") : null;
@@ -164,16 +170,17 @@ var DolAdvisor = (function () {
       sweeping: !!(hasPage() && T13.page.state && T13.page.state.sweeping),
       card: kind, cardStep: inCard,
       modal: !!(modal && !modal.hidden), modalStep: t.tut === "changed-card",
-      mat: typeof DolMat !== "undefined" && DolMat.isOpen(), matStep: mine || t.tut === "mat"
+      mat: typeof DolMat !== "undefined" && DolMat.isOpen(), matStep: mine || t.tut === "mat", overPost: overPost
     });
   }
 
   function showCurrent() {
     if (!started || !on || !inited) { hideBubble(); return; }
     if (advising) return;                            // the advice chain owns the bubble until it ends
-    advisorPerson = findAdvisor();
-    if (!advisorPerson) { hideBubble(); return; }   // only colonies with an advisor get one
-    if (pendingAdvice && !otherUp(null)) { pendingAdvice = false; if (startAdvice(false)) return; }
+    var named = findAdvisor();
+    advisorPerson = named || (colony ? CLERK : null);
+    if (!advisorPerson) { hideBubble(); return; }
+    if (pendingAdvice && named && !otherUp(null)) { pendingAdvice = false; if (startAdvice(false)) return; }
     if (finished) { hideBubble(); updateButton(); return; }
     settle();
     if (finished) { hideBubble(); save(); updateButton(); return; }
@@ -201,7 +208,8 @@ var DolAdvisor = (function () {
     // A step about something in the tray or the top bar: an open card (a bottom sheet on a small screen) could sit on
     // top of it, so close it first. Closing sends card:close; that is harmless to the step we are about to show.
     if (s.target && s.target.tut && TRAY_TARGETS.indexOf(s.target.tut) >= 0 && typeof DolCards !== "undefined" && DolCards.isOpen && DolCards.isOpen()) DolCards.close();
-    var text = typeof s.say === "function" ? s.say({ name: advisorPerson.name || "your advisor", mr: "Mr. " + String(advisorPerson.name || "").split(" ").pop() }) : s.say;
+    var colonyData = typeof T13 !== "undefined" && T13.colonyById ? T13.colonyById[colony] : null;
+    var text = typeof s.say === "function" ? s.say({ name: advisorPerson.name || "your advisor", mr: "Mr. " + String(advisorPerson.name || "").split(" ").pop(), colony: colonyData ? colonyData.name : "your colony" }) : s.say;
     fillPortrait(els.portrait, advisorPerson, 64);
     els.name.textContent = advisorPerson.name || "Your advisor";
     els.role.textContent = advisorPerson.role || "";
@@ -216,7 +224,7 @@ var DolAdvisor = (function () {
       els.row.insertBefore(b, els.show);
     });
     els.next.hidden = !!(s.choices && s.choices.length) || !(waitsNext || s.canSkip);
-    els.show.hidden = !s.showMe;
+    els.show.hidden = !canShow(s.showMe);
     els.btn.hidden = true;
     els.bubble.hidden = false;
     // Restart the slide-in animation by toggling the class (reading offsetWidth forces the browser to notice).
@@ -233,8 +241,9 @@ var DolAdvisor = (function () {
   }
 
   function updateButton() {
-    if (started && !advisorPerson) advisorPerson = findAdvisor();
-    if (!started || !advisorPerson || otherUp(null)) { els.btn.hidden = true; return; }
+    var named = started ? findAdvisor() : null;
+    if (named) advisorPerson = named;
+    if (!named || otherUp(null)) { els.btn.hidden = true; return; }
     // Visible whenever the bubble is not (off, or waiting for a later year).
     els.btn.hidden = !els.bubble.hidden;
     if (!els.btn.hidden) fillPortrait(els.btn, advisorPerson, 52);
@@ -458,6 +467,17 @@ var DolAdvisor = (function () {
     }
   }
 
+  // "Show me" is only offered when it can really show: a town that is yours, a letter that is in the post.
+  function canShow(m) {
+    if (!m) return false;
+    if (m.openLetter) return typeof DolLetters !== "undefined" && !!DolLetters.list && DolLetters.list().some(function (l) { return l.id === m.openLetter; });
+    var town = m.openTown || m.goTown;
+    if (town && !(typeof T13 !== "undefined" && T13.townById && T13.townById[town] && T13.townById[town].colony === colony)) return false;
+    if (m.openCard) return typeof DolCards !== "undefined";
+    if (m.openMat) return typeof DolMat !== "undefined";
+    return true;
+  }
+
   // "Show me": do the step for the player using the page helpers (all guarded: they may not exist yet).
   function runShowMe(s) {
     if (!s || !s.showMe) return;
@@ -465,6 +485,7 @@ var DolAdvisor = (function () {
     s._shown = true;          // what opens now is his own doing, so the bubble may stay beside it
     if (m.openCard && typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: m.openCard, id: m.openCard });
     if (m.openMat && typeof DolMat !== "undefined") DolMat.open();
+    if (m.openLetter && typeof DolLetters !== "undefined") DolLetters.open(m.openLetter);
     if (m.goTown && (f = page("goTown"))) f(m.goTown);
     if (m.goLevel && (f = page("goLevel"))) f(m.goLevel);
     if (m.openTown && (f = page("openTown"))) f(m.openTown);
@@ -735,7 +756,8 @@ var DolAdvisor = (function () {
     d = d || {};
     colony = d.colony || colony;
     started = true;
-    if (!d.loaded) { idx = 0; finished = false; }          // a brand-new game gets the lesson from the top
+    // a brand-new game gets the lesson from the top with the advisor on; a carried-on game keeps the player's choice
+    if (!d.loaded) { idx = 0; finished = false; on = !forcedOff; seen = {}; advising = false; pendingAdvice = false; year = 1763; adviceYear = 0; save(); }
     if (pendingJump) { var j = pendingJump; pendingJump = null; jump(j); return; }
     maybeShow(250);                                         // a beat of quiet so a loaded year:start can arrive first
   }
@@ -749,7 +771,7 @@ var DolAdvisor = (function () {
     try {
       var q = new URLSearchParams(window.location.search);
       if (q.get("tutorial") === "reset") { idx = 0; finished = false; on = true; save(); }
-      if (q.get("tutorial") === "off") { on = false; }   // screenshots and tests: no advisor bubble (not saved)
+      if (q.get("tutorial") === "off") { on = false; forcedOff = true; }   // screenshots and tests: no advisor bubble (not saved)
       if (q.get("tut")) pendingJump = q.get("tut");
     } catch (e) { /* old browser: skip the options */ }
 

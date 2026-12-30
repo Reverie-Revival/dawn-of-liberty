@@ -6,22 +6,7 @@
 # 3. Confirms the manifest parses and the app icons exist.
 # 4. Makes sure every page's script and style ?v= tags match the files (tools/stamp-versions.sh fixes them).
 # 5. Looks for personal details that must never go in a public repo.
-# 6. Plays robot games of the rules engine (tools/tests/sim.js).
-# 7. Tests the map data and town generator (tools/tests/map.js).
-# 8. Tests the join between map and engine (tools/tests/play.js).
-# 9. Tests trouble (events), acts and the Crown's veto (tools/tests/events.js).
-# 10. Tests Crown Favor, joint ventures, Committees and the common cause (tools/tests/crown.js).
-# 11. Tests the Growth line, town milestones, the western chain and the furs trade (tools/tests/growth.js).
-# 12. Tests order slots (tools/tests/slots.js).
-# 13. Tests the player mat: six plan tracks, this year's goals and stars, set-your-focus (tools/tests/mat.js).
-# 14. Tests the mailbox: letters one at a time, the advisor waits his turn (tools/tests/letters.js).
-# 15. Tests the Overview score page (tools/tests/overview.js).
-# 16. Tests the desk panel's one-card-per-building grouping (tools/tests/desk.js).
-# 17. Tests town lots: flipping between towns and the build-here pins (tools/tests/lots.js).
-# 18. Tests Council jobs (tools/tests/jobs.js).
-# 19. Tests game feel: the next-step chip, the boycott tally and trouble markers (tools/tests/juice.js).
-# 20. Tests moving prices: repeatable, told a year ahead, and true (tools/tests/prices.js).
-# 21. Tests Powers: deed then pay, the Trade road, old saves (tools/tests/powers.js).
+# 6 on. The tests in tools/tests/, three at a time (each file says what it guards).
 # Uses macOS's built-in JavaScript engine (jsc), so nothing needs installing.
 cd "$(dirname "$0")/.." || exit 1
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
@@ -32,7 +17,7 @@ echo "1. Syntax check"
 while IFS= read -r f; do
   out=$("$JSC" -e "checkSyntax('$f')" 2>&1)
   [ -n "$out" ] && say_problem "$f: $out"
-done < <(find . -name "*.js" -not -path "./shared/vendor/*" -not -path "./.git/*")
+done < <(find . -name "*.js" -not -path "./shared/vendor/*" -not -path "./.git/*" -not -path "./.claude/*")
 echo "   done"
 
 echo "2. PeerJS copy unchanged"
@@ -63,85 +48,44 @@ hits=$(echo "$files" | grep -v -E '^tools/check.sh$|\.(jpg|jpeg|png|gif|webp|ico
   | xargs grep -l -I -i -E "Jim's|Belden|beja0502|year-old|my son|our son" 2>/dev/null)
 [ -z "$hits" ] && echo "   ok" || say_problem "check these files for personal details: $hits"
 
-echo "6. Rules engine (robot games: same seed gives same game, bad orders rejected, all four endings reachable)"
-result=$("$JSC" tools/tests/sim.js -- "$PWD" quick 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "rules engine test failed"
-
-echo "7. Map (towns on land and in their colony, borders, colours, zoom limits, stable town growth)"
-result=$("$JSC" tools/tests/map.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "FAIL|Exception|Error" && say_problem "map test failed"
-
-echo "8. The join (DolPlay matches the engine exactly, bad orders rejected, saves restore, towns grow sensibly)"
-result=$("$JSC" tools/tests/play.js -- "$PWD" quick 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "play (join) test failed"
-
-echo "9. Trouble and acts (events grow and shrink, the Crown's veto is visible, old saves upgrade)"
-result=$("$JSC" tools/tests/events.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "events test failed"
-
-echo "10. Crown Favor pays, joint ventures, Committees of Correspondence, resolves that fade, the common cause"
-result=$("$JSC" tools/tests/crown.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "crown test failed"
-
-echo "11. Growth line, market days, town milestones, the western chain, Native trust and the furs trade (tools/tests/growth.js)"
-result=$("$JSC" tools/tests/growth.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "growth test failed"
-
-echo "12. Order slots: two to start, five at most, opened by Mission deeds and Coin (tools/tests/slots.js)"
-result=$("$JSC" tools/tests/slots.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "slots test failed"
-
-echo "13. Player mat: six plan tracks fill, yearly goals can be met and are judged, focus, old saves (tools/tests/mat.js)"
-result=$("$JSC" tools/tests/mat.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "mat test failed"
-
-echo "14. Mailbox: letters read one at a time, the advisor waits his turn (tools/tests/letters.js)"
-result=$("$JSC" tools/tests/letters.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "letters test failed"
-
-echo "15. Overview: no place before a year is played, parts add up, unmet colonies unnamed (tools/tests/overview.js)"
-result=$("$JSC" tools/tests/overview.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "overview test failed"
-
-echo "16. Desk panel: one card per building, town picker default (tools/tests/desk.js)"
-result=$("$JSC" tools/tests/desk.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "desk test failed"
-
-echo "17. Town lots: arrows between towns, pins never overlap (tools/tests/lots.js)"
-result=$("$JSC" tools/tests/lots.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "lots test failed"
-
-echo "18. Council jobs: one a year each, they use order slots (tools/tests/jobs.js)"
-result=$("$JSC" tools/tests/jobs.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "jobs test failed"
-
-echo "19. Game feel: the next-step chip, the boycott tally, trouble markers (tools/tests/juice.js)"
-result=$("$JSC" tools/tests/juice.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "game feel test failed"
-
-echo "20. Prices move, and the news of them comes true (tools/tests/prices.js)"
-result=$("$JSC" tools/tests/prices.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "price test failed"
-
-echo "21. Powers: deed, then pay; the Trade road (tools/tests/powers.js)"
-result=$("$JSC" tools/tests/powers.js -- "$PWD" 2>&1)
-echo "$result" | sed 's/^/   /'
-echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "Powers test failed"
+# The tests below only read the game files, so they run side by side, three at a time (this is a light laptop),
+# and their results are printed in order afterwards.
+OUT=$(mktemp -d) || exit 1
+trap 'rm -rf "$OUT"' EXIT
+AT_ONCE=3
+NAMES=(); TITLES=()
+test_one() {   # test_one <file in tools/tests> "<title>" [extra argument]
+  local n=${#NAMES[@]}
+  NAMES+=("$1"); TITLES+=("$2")
+  while [ "$(jobs -rp | wc -l)" -ge "$AT_ONCE" ]; do sleep 0.3; done
+  ( "$JSC" "tools/tests/$1.js" -- "$PWD" $3 >"$OUT/$n" 2>&1 || echo "Exception: the test did not finish" >>"$OUT/$n" ) &
+}
+test_one sim      "Rules engine (robot games: same seed gives same game, bad orders rejected, all four endings reachable)" quick
+test_one map      "Map (towns on land and in their colony, borders, colours, zoom limits, stable town growth)"
+test_one play     "The join (DolPlay matches the engine exactly, bad orders rejected, saves restore, towns grow sensibly)" quick
+test_one events   "Trouble and acts (events grow and shrink, the Crown's veto is visible, old saves upgrade)"
+test_one crown    "Crown Favor pays, joint ventures, Committees of Correspondence, resolves that fade, the common cause"
+test_one growth   "Growth line, market days, town milestones, the western chain, Native trust and the furs trade"
+test_one slots    "Order slots: two to start, five at most, opened by Mission deeds and Coin"
+test_one mat      "Player mat: six plan tracks fill, yearly goals can be met and are judged, focus, old saves"
+test_one letters  "Mailbox: letters read one at a time, the advisor waits his turn"
+test_one letter-words "Letters: every year has the news, what it means, what to do, and buttons that lead somewhere"
+test_one advisor  "Advisor: every new game starts the introduction; a carried-on game keeps the choice"
+test_one overview "Overview: no place before a year is played, parts add up, unmet colonies unnamed"
+test_one desk     "Desk panel: one card per building, town picker default"
+test_one lots     "Town lots and faces: arrows between towns, pins never overlap, faces never cover a town name"
+test_one town     "Buildings stand in sensible places in every town"
+test_one jobs     "Council jobs: one a year each, they use order slots"
+test_one juice    "Game feel: the next-step chip, the boycott tally, trouble markers"
+test_one prices   "Prices move, and the news of them comes true"
+test_one powers   "Powers: deed, then pay; the Trade road"
+wait
+for n in "${!NAMES[@]}"; do
+  echo "$((n + 6)). ${TITLES[$n]} (tools/tests/${NAMES[$n]}.js)"
+  result=$(cat "$OUT/$n")
+  echo "$result" | sed 's/^/   /'
+  echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "${NAMES[$n]} test failed"
+done
 
 echo
 if [ "$problems" -eq 0 ]; then echo "All checks passed."; else echo "$problems problem(s) found."; exit 1; fi

@@ -21,6 +21,8 @@ const quiet = { opening: false, unread: 0, sweeping: false, card: null, cardStep
 const may = (o) => L.mayAdvise(Object.assign({}, quiet, o));
 check(may({}), "a clear screen: he may speak");
 check(!may({ opening: true }) && !may({ unread: 1 }) && !may({ sweeping: true }), "not during the opening, with sealed letters, or while the year plays out");
+check(may({ unread: 1, overPost: true }) && !may({ unread: 1, overPost: true, card: "news" }) && !may({ opening: true, overPost: true }), "the introduction speaks beside sealed envelopes, never over an open letter");
+check(!may({ card: "letterlist", cardStep: true }), "never over the list of letters");
 check(!may({ card: "treasury" }) && may({ card: "treasury", cardStep: true }), "over a card only when the step is about it");
 check(!may({ card: "news", cardStep: true }) && !may({ card: "note", cardStep: true }), "never over a letter");
 check(!may({ modal: true }) && may({ modal: true, modalStep: true }), "What happened");

@@ -23,3 +23,21 @@ const badge = { l: 0, t: 100, r: 200, b: 300 };
 const k = DolMarkers._spreadPins([{ x: 100, y: 200 }], W, H, box, [badge])[0];
 check(k.x - W / 2 >= badge.r || k.y - H / 2 >= badge.b || k.y + H / 2 <= badge.t, "a pin sits on a floating button");
 print(problems ? problems + " problem(s)" : "  ok: town lots and pins");
+
+// Town badges (the mood face): never on a town name or symbol, its own or a neighbour's, and never on each other.
+{
+  const boxes = [], towns = [];
+  [[400, 400], [440, 418], [380, 440], [600, 200]].forEach(([x, y], i) => {
+    boxes.push({ id: "t" + i, part: "glyph", l: x - 12, t: y - 12, r: x + 12, b: y + 11 }, { id: "t" + i, part: "name", l: x - 40, t: y + 13, r: x + 40, b: y + 30 });
+    towns.push({ id: "t" + i, x: x, y: y, w: i ? 24 : 70 });
+  });
+  const at = DolMarkers._placeFaces(towns, boxes, 24);
+  const rects = towns.map((t) => ({ l: at[t.id].x, t: at[t.id].y, r: at[t.id].x + t.w, b: at[t.id].y + 24 }));
+  const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+  rects.forEach((r, i) => {
+    if (boxes.some((b) => hit(r, b))) { problems++; print("  BUG: face " + i + " covers a town or its name"); }
+    if (rects.some((q, j) => j > i && hit(r, q))) { problems++; print("  BUG: two faces overlap"); }
+    if (Math.hypot((r.l + r.r) / 2 - towns[i].x, (r.t + r.b) / 2 - towns[i].y) > 110) { problems++; print("  BUG: face " + i + " strayed from its town"); }
+  });
+  print(problems ? problems + " problem(s)" : "  ok: town faces");
+}

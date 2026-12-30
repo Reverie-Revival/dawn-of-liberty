@@ -40,9 +40,22 @@ var DolAdvisorScript = (function () {
   // first year played by hand. Tour steps carry tour:true: the engine ignores what the player does while one is showing
   // (Show me opens things itself), closes whatever Show me opened before the next step, and lets a replay start any year.
   // `or` on a target is the fallback to ring while the thing Show me opens is not on screen yet.
+  // The first three are the introduction every new game starts with. any: told to every colony (a colony without a named
+  // advisor hears it from its Clerk). plain: only for those colonies. All other steps need the named advisor (Virginia's).
+  function noSealedLetter() { return typeof DolLetters !== "undefined" && DolLetters.unread() === 0; }
   var steps = [
+    { id: "intro-win", year: 1763, any: true, target: null, wait: "next",
+      say: function (p) { return "Good day! I am " + (p.name === "Your Clerk" ? "the Clerk of your Assembly" : p.name) + ". You lead " + p.colony + ". In 1776 the colonies vote and all thirteen are ranked: finish first!"; } },
+
+    { id: "intro-letter", year: 1763, any: true, target: { sel: "#mailbox .envelope.unread", or: { sel: "#mailbox .envelope" } }, wait: "news:close", canSkip: true,
+      skipIf: noSealedLetter, showMe: { openLetter: "news:1763" },
+      say: "Each year you read the news, give your orders and press End the year. Then all thirteen colonies play that year together. Start here: open the sealed letter on the right." },
+
+    { id: "intro-go", year: 1763, any: true, plain: true, target: { sel: ".tdesks" }, wait: "next",
+      say: "Then click a town on the map to build there, or open a desk below to set your laws. When you are ready, End the year." },
+
     { id: "tour-offer", year: 1763, target: null, wait: "next",
-      say: "Good day to you! Shall I show you around your desk? It takes about two minutes, and I will point at everything.",
+      say: "Shall I show you around your desk? It takes about two minutes, and I will point at everything.",
       choices: [{ label: "Show me around", go: "next" }, { label: "Skip the tour", go: "first-year" }] },
 
     // ---------------------------------------------------------------- the tour
@@ -65,7 +78,7 @@ var DolAdvisorScript = (function () {
       say: "Three zoom levels: all the colonies, your own colony, and one town up close. Press Show me to see all thirteen. I will take you back." },
 
     { id: "tour-badges", year: 1763, tour: true, target: { town: "norfolk" }, wait: "next",
-      say: "Little badges on a town show what it can do this year: a ship, a sheaf of wheat, a book. Click a town to fly in and see more." },
+      say: "Each of our towns wears a face showing its mood. Hover over a face, or tap it, to see what can be built there. Click the town to fly in." },
 
     { id: "tour-mood", year: 1763, tour: true, target: { tut: "town-mood" }, wait: "next", showMe: { openTown: "norfolk" },
       say: "A town's face shows its mood. Green means happy, yellow means uneasy, red means angry. The card tells you why, so you can fix it." },

@@ -2,10 +2,11 @@
 // the start of a year arrives as an envelope on the right: the opening note, the news from London, word of trouble.
 // Envelopes are opened one at a time; each letter folds back into its envelope. The advisor waits until all are read.
 // The words of the letters are drawn by DolCards (kinds "note", "news", "trouble"); this file only keeps the post.
-// Public: DolLetters.deliver(list), .open(id), .clear(), .unread(), .mayAdvise(state), .isLetter(kind), .queue()
+// Public: DolLetters.deliver(list), .open(id), .list(), .clear(), .unread(), .mayAdvise(state), .isLetter(kind), .queue()
+// "letterlist" is the list of this year's letters: a card like a letter, so the advisor never talks over it.
 (function () {
   "use strict";
-  const KINDS = { note: true, news: true, trouble: true };   // the card kinds that are letters
+  const KINDS = { note: true, news: true, trouble: true, letterlist: true };   // the card kinds that are letters
   const FLY_MS = 320;                                         // an envelope unfolding into its letter, and folding back
   const NAMES = { note: "A note", news: "From London", trouble: "Trouble" };
 
@@ -36,9 +37,11 @@
   }
 
   // The advisor's turn. state: { opening, unread, sweeping, card (kind of the open card, or null), cardStep (the step is about
-  // that card), modal, modalStep, mat, matStep }. He speaks only when nothing else is speaking, or about the thing on screen.
+  // that card), modal, modalStep, mat, matStep, overPost }. He speaks only when nothing else is speaking, or about the thing on
+  // screen. overPost: a step of the first year's introduction, which may speak beside sealed envelopes (never over an open one),
+  // so a player who leaves the letters unread still gets it.
   function mayAdvise(s) {
-    if (s.opening || s.sweeping || s.unread > 0) return false;
+    if (s.opening || s.sweeping || (s.unread > 0 && !s.overPost)) return false;
     if (s.card && (KINDS[s.card] || !s.cardStep)) return false;
     if (s.modal && !s.modalStep) return false;
     if (s.mat && !s.matStep) return false;
@@ -48,6 +51,7 @@
   // ---- 2. The mailbox on the page -----------------------------------------------------------------------------------------
   const hasPage = typeof document !== "undefined" && !!document.body;
   let box = null, folded = false, openRect = null, openId = null;
+  const listNow = function () { return post.list(); };
   const post = queue(function () { folded = true; if (handlers.allRead) handlers.allRead(); });
   const handlers = { allRead: null, changed: null };
 
@@ -63,8 +67,8 @@
     if (!list.length) return;
     if (folded && !post.unread()) {   // all read: one small envelope that opens the year's post again
       const b = envelope({ kind: "news", read: true }, "Letters");
-      b.classList.add("folded"); b.title = "Read this year's letters again";
-      b.addEventListener("click", function () { folded = false; render(); changed(); });
+      b.classList.add("folded"); b.title = "See this year's letters";
+      b.addEventListener("click", function () { if (typeof DolCards !== "undefined") DolCards.open({ kind: "letterlist" }); });
       box.appendChild(b);
       return;
     }
@@ -118,7 +122,7 @@
     if (was !== post.unread()) changed();
   });
 
-  globalThis.DolLetters = { deliver: deliver, open: open, clear: clear, unread: post.unread, mayAdvise: mayAdvise, queue: queue,
+  globalThis.DolLetters = { deliver: deliver, open: open, list: listNow, clear: clear, unread: post.unread, mayAdvise: mayAdvise, queue: queue,
     isLetter: function (kind) { return !!KINDS[kind]; },
     on: function (name, fn) { handlers[name] = fn; } };
 })();

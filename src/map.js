@@ -828,9 +828,11 @@
     // Towns on the map: a little symbol sized by population, named when there is room.
     function uiScale() { return clamp(Math.min(width, height) / 760, 0.6, 1); } // smaller symbols and labels on small screens
     function glyphSize(pop, zr) { return (12 + 5 * Math.sqrt(pop / 1000)) * clamp(Math.pow(Math.max(zr, 1) / 2.3, 0.28), 0.9, 1.8) * uiScale(); }
+    let townBoxList = [];   // screen boxes of the town symbols and names in the last picture: markers.js keeps its badges off them
     function drawTowns(c, a, zr, level, detail) {
       const showAll = level >= 2;
       const placed = [];
+      townBoxList = [];
       const list = T13.TOWNS.slice().sort(function (p, q) { return (view.pops[q.id] || q.pop) - (view.pops[p.id] || p.pop); });
       const baseA = 1;
       list.forEach(function (t) {
@@ -854,6 +856,7 @@
           c.save(); c.globalAlpha = al;
           Town.drawGlyph(c, x, y, size, t, pop, { selected: sel, hover: hov, capital: isCap });
           c.restore();
+          townBoxList.push({ id: t.id, part: "glyph", l: x - size * 0.6, t: y - size * 0.6, r: x + size * 0.6, b: y + size * 0.55 });
           // name, placed where it does not collide with one already placed
           const fs = (showAll ? clamp(11 + zr * 0.16, 11, 14.5) : 9.5) * Math.max(0.82, uiScale());
           const tw = textWidth(c, t.name, fs, true);
@@ -867,6 +870,7 @@
             for (let k = 0; k < placed.length && !clash; k++) { const q = placed[k]; clash = !(box[2] < q[0] || box[0] > q[2] || box[3] < q[1] || box[1] > q[3]); }
             if (clash) continue;
             placed.push(box);
+            townBoxList.push({ id: t.id, part: "name", l: box[0], t: box[1], r: box[2], b: box[3] });
             drawLabel(c, t.name, s[2] === "center" ? x : s[2] === "left" ? x + s[0] : x + s[0], y + s[1], { size: fs, italic: true, caps: false, fill: sel ? "#5a3a05" : "#2d2418", align: s[2], alpha: al * (isCap ? 1 : 0.95), weight: isCap ? "700" : "600", halo: "rgba(244,234,200,0.85)", haloWidth: 3.2 });
             break;
           }
@@ -1233,6 +1237,7 @@
         renderBase(); bctx.getImageData(0, 0, 1, 1); const t0 = performance.now(); for (let i = 0; i < n; i++) { renderBase(); bctx.getImageData(0, 0, 1, 1); } return (performance.now() - t0) / n; // reading a pixel forces the drawing to really finish
       },
       townScreen: function (id) { const p = townWorld[id]; return toScreen(p.x, p.y); },
+      townBoxes: function () { return townBoxList; },
       townWorldPos: function (id) { const p = townWorld[id]; return p ? { x: p.x, y: p.y } : null; },
       level3Zoom: LEVEL3_ZOOM,
       // onCamera(fn): fn() runs after a picture is drawn in which the camera (or the window) changed. Returns a function that stops it.

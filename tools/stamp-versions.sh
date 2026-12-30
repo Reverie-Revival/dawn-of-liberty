@@ -27,6 +27,6 @@ while IFS= read -r page; do
     stale=$((stale + 1))
     if [ "$mode" = write ]; then printf '%s\n' "$new" > "$page"; echo "  stamped $page"; else echo "  out of date: $page"; fi
   fi
-done < <(find . -name "*.html" -not -path "./.git/*" -not -path "*/vendor/*" -not -path "./node_modules/*")
+done < <(find . -name "*.html" -not -path "./.git/*" -not -path "*/vendor/*" -not -path "./node_modules/*" -not -path "./.claude/*")
 [ "$mode" = check ] && [ "$stale" -gt 0 ] && exit 1
 exit 0

@@ -24,18 +24,51 @@ body[data-phase="opening"] #council, body[data-phase="opening"] #standbadge, bod
 body.sweeping .adv-bubble, body.sweeping .adv-dim, body.sweeping .adv-btn, body.sweeping .mailbox { display: none; }
 body[data-state="title"] .mailbox, body.matopen .mailbox { display: none; }
 
-.dolcard .dc-note-words { font-size: 16.5px; line-height: 1.5; }
 .dolcard .dc-note-sign { margin: 10px 0 2px; font-style: italic; }
 .dolcard .dc-note-ps { font-size: 13.5px; font-style: italic; color: #6a5124; }
 .dolcard .dc-begin { margin-top: 10px; text-align: center; font-weight: 700; font-size: 17px; }
-.dolcard .dc-says { margin: 10px 0; padding: 8px 10px; border-left: 4px solid #c9a24b; background: rgba(201,162,75,0.14); font-style: italic; }
-.dolcard .dc-trouble { padding: 8px 0; border-bottom: 1px dotted #b89a52; }
-.dolcard .dc-trouble p { margin: 3px 0; }
 
 @media (max-width: 899px) { .mailbox { right: 6px; } .envelope { min-width: 66px; } .envpaper { width: 54px; height: 37px; } }
 @media (prefers-reduced-motion: reduce) { .envelope.unread .envpaper { animation: none; } }
 
-/* The note is short and its Begin button must be on screen without scrolling: no picture, tighter lines. */
-.dolcard[data-kind="note"] .dc-picwrap { display: none; }
-.dolcard[data-kind="note"] .dc-body { padding-top: 26px; }
+
+/* ---- Letters are old scrolls (cards.js renderScroll): curled rods top and bottom, a quill and an ink blot. ---- */
+.dolcard[data-kind="note"], .dolcard[data-kind="news"], .dolcard[data-kind="trouble"], .dolcard[data-kind="letterlist"] {
+  display: flex; flex-direction: column; overflow: visible; top: calc(72px + var(--res-h, 32px)); bottom: auto; right: 26px;
+  width: 440px; max-width: calc(100vw - 52px); max-height: calc(100vh - 96px - var(--res-h, 32px)); padding: 14px 0 12px;
+  color: #3a2714; border: 0; border-radius: 5px; background: radial-gradient(circle at 50% 40%, #f8edcb, #e7d19a 85%, #cfae6d); box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+}
+.dolcard[hidden] { display: none; }
+.dolcard[data-kind="note"]::before, .dolcard[data-kind="news"]::before, .dolcard[data-kind="trouble"]::before, .dolcard[data-kind="letterlist"]::before,
+.dolcard[data-kind="note"]::after, .dolcard[data-kind="news"]::after, .dolcard[data-kind="trouble"]::after, .dolcard[data-kind="letterlist"]::after {
+  content: ""; position: absolute; left: -12px; right: -12px; height: 20px; border-radius: 11px; pointer-events: none;
+  background: linear-gradient(#a9824a, #f0dba6 45%, #8e6a38); box-shadow: 0 3px 6px rgba(0,0,0,0.35); }
+.dolcard[data-kind]::before { top: -10px; } .dolcard[data-kind]::after { bottom: -10px; }
+.dolcard .sc-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 26px 4px; font-size: 15.5px; line-height: 1.38; }
+.dolcard .sc-quill { float: right; width: 66px; height: 66px; margin: 0 -8px 2px 8px; } .dolcard .sc-quill svg { width: 100%; height: 100%; }
+.dolcard .sc-body .dc-role { margin: 0 0 2px; font-size: 14px; }
+.dolcard .sc-body .dc-name { margin: 0 0 8px; font-size: 23px; line-height: 1.12; }
+.dolcard .sc-news { margin: 0 0 6px; }
+.dolcard .sc-head { clear: both; margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid #a9824a; font-size: 16.5px; }
+.dolcard .sc-head + .sc-do { margin-top: 2px; }
+.dolcard .sc-means { margin: 0; font-size: 15px; }
+.dolcard .sc-small { margin: 4px 0 0; font-size: 12.5px; font-style: italic; color: #6a5124; }
+.dolcard .sc-says { margin-top: 8px; }
+.dolcard .sc-do { display: block; width: 100%; min-height: 44px; margin: 0 0 6px; padding: 6px 10px; text-align: left; cursor: pointer; touch-action: manipulation; font-family: inherit;
+  color: #2a1d10; background: rgba(255,250,228,0.55); border: 2px solid #8a6a2e; border-radius: 8px; box-shadow: none; }
+.dolcard .sc-do b { display: block; font-size: 15.5px; } .dolcard .sc-do span { display: block; font-size: 13px; line-height: 1.25; color: #5a4320; }
+.dolcard .sc-do:hover { background: #f3d77a; }
+.dolcard .sc-story { margin-top: 10px; padding: 8px 11px; border-left: 4px solid #c9a24b; background: rgba(201,162,75,0.2); font-size: 14px; }
+.dolcard .sc-story p { margin: 4px 0; }
+.dolcard .sc-foot { flex: none; display: flex; justify-content: space-between; gap: 8px; padding: 6px 24px 4px; }
+.dolcard .sc-link { min-height: 36px; padding: 4px 2px; background: none; border: 0; box-shadow: none; color: #3a2610; font-family: inherit; font-size: 14.5px; text-decoration: underline; cursor: pointer; }
+.dolcard .sc-link:only-child { margin-left: auto; }
 .dolcard[data-kind="note"] .dc-note-words { margin: 8px 0; font-size: 15.5px; line-height: 1.42; }
+/* The choice a letter sent you to. */
+.dol-flash { animation: dolflash 0.9s ease-in-out 4; outline: 3px solid #f3b51c !important; outline-offset: 2px; }
+@keyframes dolflash { 50% { box-shadow: 0 0 16px 6px rgba(255,200,40,0.9); } }
+@media (max-width: 899px) {
+  .dolcard[data-kind="note"], .dolcard[data-kind="news"], .dolcard[data-kind="trouble"], .dolcard[data-kind="letterlist"] {
+    top: calc(72px + var(--res-h, 32px)); left: 50%; right: auto; transform: translateX(-50%); width: min(480px, calc(100vw - 40px)); border-radius: 5px; }
+  .dolcard[data-kind].show { animation: none; }
+}

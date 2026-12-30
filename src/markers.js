@@ -1,8 +1,9 @@
 // DAWN OF LIBERTY: markers. The small badges that float over your colony's towns on the map, and the little icons
 // (drawn here, in code, with the canvas: no pictures are downloaded) that the Orders tray, the badges and the cards share.
 //
-// What a badge says: the icons are what the town could do this year (from DolPlay.townActions) and a gold tick means
-// you already placed an order there. Click a badge (or the town) to open the town card.
+// What a badge says: only how the town feels (a mood face), plus a red mark for trouble and a tick for an order placed.
+// Hover it (or tap once) for the labelled list of what can be built there, why the town feels so, and how it is growing;
+// click (or tap again), or click the town itself, to open the town card.
 //
 // The badges are ordinary HTML elements laid over the map canvas. They follow the map because map.js tells us when the
 // camera moved (map.onCamera); nothing runs on a timer, so an idle map costs nothing.
@@ -12,8 +13,8 @@ var DolMarkers = (function () {
   "use strict";
 
   // ---- 1. Settings -------------------------------------------------------------------------------------------
-  var MAX_ICONS = 4;            // icons shown on one badge; the rest become "+n"
-  var BADGE_LIFT_PX = 30;       // how far above the town's centre the badge sits
+  var FACE_H = 24, FACE_W = 24;  // the badge is just the mood face (wider when it also carries a tick or a trouble mark)
+  var CLOSE_MS = 260;            // the list stays this long after the pointer leaves, so it can be reached
   var BADGE_LEVEL = 2;          // badges show only at the colony zoom level
   var SECTOR_RANK = ["shipyards", "trading", "fisheries", "mills", "schools", "plantations", "farms", "lumber", "militia"]; // most interesting first
 
@@ -236,6 +237,7 @@ var DolMarkers = (function () {
 
   // ---- 3. The badges on the map ---------------------------------------------------------------------------------
   var map = null, layer = null, opts = null, badges = {}, hidden = false, towns = [];
+  var pop = null, popTown = null, popTimer = 0, lastPointer = "mouse";
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function havePlay() { return typeof DolPlay !== "undefined"; }
@@ -303,7 +305,92 @@ var DolMarkers = (function () {
     document.body.appendChild(pinLayer);
     layer = el("div", "badgelayer"); layer.setAttribute("data-layer", "badges");
     document.body.appendChild(layer);
+    pop = el("div", "townpop"); pop.hidden = true; pop.setAttribute("role", "dialog");
+    pop.addEventListener("mouseenter", function () { clearTimeout(popTimer); });
+    pop.addEventListener("mouseleave", function () { closeSoon(); });
+    document.body.appendChild(pop);
+    // a press anywhere else, or Esc, puts the list away
+    document.addEventListener("pointerdown", function (e) { lastPointer = e.pointerType || "mouse"; if (popTown && !pop.contains(e.target) && !(badges[popTown] && badges[popTown].root.contains(e.target))) closePop(); }, true);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && popTown) { closePop(); e.stopPropagation(); e.preventDefault(); } }, true);
+    if (typeof DolBus !== "undefined") ["card:open", "screen:open", "year:done"].forEach(function (n) { DolBus.on(n, function () { closePop(); }); });
     map.onCamera(update);
+  }
+
+  // ---- The list behind a face: what can be built here, how the town feels and why, and how close it is to the next size.
+  function openPop(id) {
+    var b = badges[id]; if (!b || !pop) return;
+    clearTimeout(popTimer); popTown = id; fillPop(id);
+    pop.hidden = false; placePop(b.root);
+  }
+  function closePop() { clearTimeout(popTimer); popTown = null; if (pop) pop.hidden = true; }
+  function closeSoon() { clearTimeout(popTimer); popTimer = setTimeout(closePop, CLOSE_MS); }
+  function goTownCard(id) { closePop(); if (opts.onTown) opts.onTown(id); }
+  function fillPop(id) {
+    var i = badges[id].info; pop.textContent = "";
+    pop.appendChild(el("b", "tp-name", i.name));
+    if (i.hit) {
+      var warn = el("button", "tp-trouble", "! " + i.hit.name + " (stage " + i.hit.stage + " of 3): what you can do"); warn.type = "button";
+      warn.addEventListener("click", function () { closePop(); if (typeof DolPanels !== "undefined") DolPanels.showDecisions(i.hit.desk); });
+      pop.appendChild(warn);
+    }
+    if (i.mood && MOODS[i.mood.face]) {
+      var m = el("div", "tp-mood"); m.appendChild(face(i.mood.face, 20));
+      var words = el("div"); words.appendChild(el("b", null, "Mood: " + moodWord(i.mood.face)));
+      (i.mood.reasons || []).slice(0, 4).forEach(function (r) { words.appendChild(el("span", null, r)); });
+      m.appendChild(words); pop.appendChild(m);
+    }
+    if (i.placed) pop.appendChild(el("span", "tp-placed", "Order placed here" + (i.placed > 1 ? " (x" + i.placed + ")" : "")));
+    pop.appendChild(el("span", "tp-label", "Can be built here"));
+    var ul = el("ul", "tp-list");
+    i.list.forEach(function (a) {
+      var li = el("li", a.legal ? null : "off"); li.appendChild(icon(a.sector, 20));
+      li.appendChild(el("span", null, KIND_NAMES[a.sector] || a.sector));
+      if (!a.legal) li.title = "Not possible right now: open the town to see why";
+      ul.appendChild(li);
+    });
+    if (!i.list.length) ul.appendChild(el("li", "off", "Nothing just now"));
+    pop.appendChild(ul);
+    if (i.list.some(function (a) { return !a.legal; })) pop.appendChild(el("span", "tp-faded", "Faded ones can't be built right now."));
+    if (i.mile) {
+      var mb = el("div", "tp-mile");
+      if (i.mile.next) { var bar = el("span", "tp-bar"), fill = el("i"); fill.style.width = Math.max(4, i.mile.pct) + "%"; bar.appendChild(fill); mb.appendChild(bar); }
+      mb.appendChild(el("span", null, i.mile.text));
+      pop.appendChild(mb);
+    }
+    var go = el("button", "tp-open", "Open " + i.name); go.type = "button"; go.addEventListener("click", function () { goTownCard(id); });
+    pop.appendChild(go);
+  }
+  function placePop(anchor) {
+    var a = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    var band = opts.band ? opts.band() : { t: 0 };
+    // open on the side away from the town, so the list does not sit on the town it is about
+    var town = popTown && map ? map.townScreen(popTown) : null, goLeft = town ? (a.left + a.right) / 2 < town[0] : false;
+    var x = goLeft ? (a.left - 8 - w >= 8 ? a.left - 8 - w : a.right + 8) : (a.right + 8 + w <= vw - 8 ? a.right + 8 : a.left - 8 - w);
+    var y = Math.min(Math.max(a.top - 10, (band.t || 0) + 4), vh - h - 8);
+    pop.style.left = Math.round(Math.max(8, x)) + "px"; pop.style.top = Math.round(Math.max(8, y)) + "px";
+  }
+
+  // Where each face goes: the first spot round its town that covers no town name, no town symbol and no other face.
+  // towns: [{ id, x, y, w }] in screen pixels; boxes: the map's town symbols and names { l, t, r, b }. Pure.
+  function placeFaces(list, boxes, h) {
+    var taken = boxes.slice(), out = {};
+    var hits = function (r) { return taken.some(function (q) { return r.l < q.r && r.r > q.l && r.t < q.b && r.b > q.t; }); };
+    list.forEach(function (p) {
+      var own = boxes.filter(function (q) { return q.id === p.id && q.part === "glyph"; })[0];
+      var gx = own ? (own.r - own.l) / 2 : 12, gy = own ? (own.b - own.t) / 2 : 12, w = p.w, best = null;
+      for (var far = 0; far < 8 && !best; far++) {
+        var dx = gx + w / 2 + 1 + far * 9, dy = gy + h / 2 + 1 + far * 9;
+        // above left, above right, left, right, above, below right, below left, below
+        var spots = [[-dx * 0.85, -dy * 0.85], [dx * 0.85, -dy * 0.85], [-dx, 0], [dx, 0], [0, -dy], [dx * 0.85, dy * 0.85], [-dx * 0.85, dy * 0.85], [0, dy]];
+        for (var i = 0; i < spots.length && !best; i++) {
+          var cx = p.x + spots[i][0], cy = p.y + spots[i][1], r = { l: cx - w / 2, r: cx + w / 2, t: cy - h / 2, b: cy + h / 2 };
+          if (!hits(r)) best = r;
+        }
+      }
+      if (!best) best = { l: p.x - w / 2, r: p.x + w / 2, t: p.y - gy - h - 40, b: p.y - gy - 40 };
+      taken.push(best); out[p.id] = { x: best.l, y: best.t };
+    });
+    return out;
   }
 
   // Rebuild what each badge says (call after orders change, or a new year starts).
@@ -335,60 +422,67 @@ var DolMarkers = (function () {
       var b = badges[id];
       if (!b) {
         var root = el("button", "tbadge"); root.type = "button"; root.setAttribute("data-town", id);
-        root.addEventListener("click", function (e) { e.stopPropagation(); if (opts.onTown) opts.onTown(id); });
-        layer.appendChild(root); b = badges[id] = { root: root, key: "" };
+        makeBadgeEvents(root, id);
+        layer.appendChild(root); b = badges[id] = { root: root, key: "", info: null };
       }
       // actions the player can actually do come first, then the ones that cost too much right now
       var list = actions.slice().sort(function (p, q) {
         if (!!q.legal !== !!p.legal) return q.legal ? 1 : -1;
         return SECTOR_RANK.indexOf(p.sector) - SECTOR_RANK.indexOf(q.sector);
       });
-      // The town's mood face (DolPlay.townMood, from the Foundation builder): shown first on the badge, reasons in the tag.
+      // The town's mood face (DolPlay.townMood): the only thing on the badge; the reasons are in the list behind it.
       var mood = null;
       if (typeof DolPlay.townMood === "function") { try { mood = DolPlay.townMood(id); } catch (e) { mood = null; } }
       var mile = null;
       if (typeof DolPlay.townMilestone === "function") { try { mile = DolPlay.townMilestone(id); } catch (e) { mile = null; } }
-      var key = list.map(function (a) { return a.sector + (a.legal ? "1" : "0"); }).join(",") + "|" + placed + "|" + (mood ? mood.face : "") + "|" + (mile && mile.next ? mile.pct : "x") + "|" + (trouble[id] ? trouble[id].id + trouble[id].stage : "");
       var hit = trouble[id], building = draft.some(function (o) { return o.town === id && o.type === "invest"; });
+      b.info = { name: name, list: list, mood: mood, mile: mile, hit: hit, placed: placed };
+      var key = (mood ? mood.face : "") + "|" + placed + "|" + (hit ? hit.id + hit.stage : "");
       if (key !== b.key) {
         var fresh = placed > (b.placed || 0); b.key = key; b.placed = placed; b.root.textContent = "";
-        if (hit) {
-          var warn = el("span", "bchip btrouble", "!"); warn.title = hit.name + ": tap to see what you can do";
-          warn.addEventListener("click", (function (desk) { return function (e) { e.stopPropagation(); if (typeof DolPanels !== "undefined") DolPanels.showDecisions(desk); }; })(hit.desk));
-          b.root.appendChild(warn);
-        }
-        if (mood && MOODS[mood.face]) { var fc = el("span", "bchip bface"); fc.appendChild(face(mood.face, 20)); b.root.appendChild(fc); }
-        if (placed) { var t = el("span", "bchip tick" + (fresh ? " new" : "")); t.appendChild(icon(building ? "hammer" : "tick", 20)); if (placed > 1) t.appendChild(el("b", null, "x" + placed)); b.root.appendChild(t); }
-        list.slice(0, MAX_ICONS).forEach(function (a) { var chip = el("span", "bchip" + (a.legal ? "" : " off")); chip.appendChild(icon(a.sector, 20)); b.root.appendChild(chip); });
-        if (list.length > MAX_ICONS) b.root.appendChild(el("span", "bmore", "+" + (list.length - MAX_ICONS)));
-        if (!list.length && !placed) b.root.appendChild(el("span", "bmore", "-"));
-        b.root.classList.toggle("hasmile", !!(mile && mile.next));
-        if (mile && mile.next) { var mb = el("span", "bmile"); var mf = el("i"); mf.style.width = Math.max(4, mile.pct) + "%"; mb.appendChild(mf); b.root.appendChild(mb); }
+        if (hit) { var warn = el("span", "bchip btrouble", "!"); b.root.appendChild(warn); }
+        var fc = el("span", "bchip bface"); fc.appendChild(face(mood && MOODS[mood.face] ? mood.face : "uneasy", 20)); b.root.appendChild(fc);
+        if (placed) { var t = el("span", "bchip tick" + (fresh ? " new" : "")); t.appendChild(icon(building ? "hammer" : "tick", 18)); if (placed > 1) t.appendChild(el("b", null, "x" + placed)); b.root.appendChild(t); }
       }
       var words = list.map(function (a) { return KIND_NAMES[a.sector] || a.sector; }).join(", ");
       var moodText = mood && MOODS[mood.face] ? moodWord(mood.face) + (mood.reasons && mood.reasons.length ? " (" + mood.reasons.join("; ") + ")" : "") : "";
-      var mileText = mile ? ". " + mile.text : "";
-      b.root.title = (hit ? hit.name + " (stage " + hit.stage + " of 3). " : "") + name + mileText + (moodText ? ". Mood: " + moodText : "") + (words ? ". Can do: " + words : "") + (placed ? " (order placed)" : "");
-      b.root.setAttribute("aria-label", name + (hit ? ", trouble: " + hit.name : "") + (moodText ? ", mood: " + moodText : "") + (words ? ", can do: " + words : "") + (placed ? ", order placed" : "") + ". Open the town card.");
+      b.root.setAttribute("aria-label", name + (hit ? ", trouble: " + hit.name : "") + (moodText ? ", mood: " + moodText : "") + (words ? ", can do: " + words : "") + (mile ? ". " + mile.text : "") + (placed ? ", order placed" : "") + ". Open the town card.");
     });
     if (JSON.stringify(map.view.lotFit) !== JSON.stringify(fits)) { map.view.lotFit = fits; map.view.version++; map.requestDraw(); }
     update();
+    if (popTown) { if (badges[popTown]) fillPop(popTown); else closePop(); }
   }
 
-  // Put each badge over its town (or hide it). Called whenever the camera moves.
+  function makeBadgeEvents(root, id) {
+    root.addEventListener("mouseenter", function () { if (lastPointer === "mouse") openPop(id); });
+    root.addEventListener("mouseleave", function () { if (lastPointer === "mouse") closeSoon(); });
+    root.addEventListener("focus", function () { if (lastPointer === "mouse") openPop(id); });
+    root.addEventListener("click", function (e) {
+      e.stopPropagation();
+      // a finger has no hover: the first tap opens the list, the second the town card
+      if (lastPointer !== "mouse" && popTown !== id) { openPop(id); return; }
+      goTownCard(id);
+    });
+  }
+
+  // Put each badge beside its town (or hide it). Called whenever the camera moves.
   function update() {
     if (!layer || !map) return;
     updatePins();
     var show = !hidden && map.level() === BADGE_LEVEL;
     layer.hidden = !show;
-    if (!show) return;
+    if (!show) { closePop(); return; }
     var w = window.innerWidth, h = window.innerHeight;
+    var list = [];
     towns.forEach(function (id) {
       var b = badges[id]; if (!b) return;
       var p = map.townScreen(id), inView = p[0] > -40 && p[0] < w + 40 && p[1] > -40 && p[1] < h + 40;
       b.root.style.display = inView ? "" : "none";
-      if (inView) b.root.style.transform = "translate(" + Math.round(p[0]) + "px," + Math.round(p[1] - BADGE_LIFT_PX) + "px) translate(-50%,-100%)";
+      if (inView) list.push({ id: id, x: p[0], y: p[1], w: b.root.offsetWidth || FACE_W });
     });
+    var at = placeFaces(list, map.townBoxes ? map.townBoxes() : [], FACE_H);
+    list.forEach(function (p) { badges[p.id].root.style.transform = "translate(" + Math.round(at[p.id].x) + "px," + Math.round(at[p.id].y) + "px)"; });
+    if (popTown && badges[popTown]) placePop(badges[popTown].root);
   }
   function setHidden(on) { hidden = !!on; update(); }
   // Make the badges bounce once (used when an empty order slot is clicked: "pick a town").
@@ -396,5 +490,5 @@ var DolMarkers = (function () {
     Object.keys(badges).forEach(function (id) { var r = badges[id].root; r.classList.remove("pulse"); void r.offsetWidth; r.classList.add("pulse"); });
   }
 
-  return { init: init, _spreadPins: spreadPins, refresh: refresh, update: update, setHidden: setHidden, icon: icon, face: face, moodWord: moodWord, iconKinds: Object.keys(GLYPHS), kindName: function (k) { return KIND_NAMES[k] || k; }, pulse: pulse };
+  return { init: init, _placeFaces: placeFaces, openList: openPop, _spreadPins: spreadPins, refresh: refresh, update: update, setHidden: setHidden, icon: icon, face: face, moodWord: moodWord, iconKinds: Object.keys(GLYPHS), kindName: function (k) { return KIND_NAMES[k] || k; }, pulse: pulse };
 })();
