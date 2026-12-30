@@ -1009,9 +1009,10 @@ var DolPlay = (function () {
     if (kind === "power") {
       var r = road(key); if (!r) return null;
       var rg = r.rungs.filter(function (x) { return !x.owned; })[0];
-      if (!rg) return { id: id, name: r.name + ": every power is yours", needs: [], ready: true, desk: key === "trade" ? "trade" : "mission" };
+      var home = rules().ROADS.filter(function (x) { return x.id === key; })[0].desk, desk = key === "mission" ? "mission" : home, tab = key === "mission" ? "slots" : key === "trade" ? "ships" : "powers";
+      if (!rg) return { id: id, name: r.name + ": every power is yours", needs: [], ready: true, desk: desk, tab: tab };
       return { id: id, name: rg.name, needs: [need_(rg.progress || rg.deed, rg.met, rg.deed + "."), need_("Coin " + one(rg.cost) + " (you have " + one(c.coin) + ")", c.coin >= rg.cost, "Earn more, or spend less this year.")],
-        ready: rg.met && c.coin >= rg.cost, desk: key === "trade" ? "trade" : "mission", tab: key === "trade" ? "ships" : null };
+        ready: rg.met && c.coin >= rg.cost, desk: desk, tab: tab };
     }
     if (kind === "boycott") {
       var y = nextBoycott(); if (!y) return { id: id, name: "The boycotts are over", needs: [], ready: true, desk: "assembly" };

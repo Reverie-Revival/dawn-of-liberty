@@ -149,7 +149,10 @@
     if (o.type === "job") return personName(o.person) + ": " + (typeof DolActions !== "undefined" ? DolActions.jobName(o.job) : "a job").toLowerCase();
     if (o.type === "mission") return "Work on your mission";
     if (o.type === "slot") return "Open a new order slot";
-    if (o.type === "power") return "Buy a " + (o.road === "trade" ? "Trade" : "new") + " power" + (o.route ? " (" + goodWord(o.route) + " route)" : "");
+    if (o.type === "power") {
+      let name = "a power"; try { const r = DolPlay.road(o.road); const rg = r.rungs.filter(function (x) { return !x.owned; })[0]; if (rg) name = rg.name; } catch (x) { name = "a power"; }
+      return "Buy " + name + (o.route ? " (" + goodWord(o.route) + " route)" : "");
+    }
     if (o.type === "act") { const a = (typeof DolSim !== "undefined" ? DolSim.acts : []).filter(function (x) { return x.id === o.act; })[0]; return a ? a.name : "A new law"; }
     return o.type;
   }
@@ -1545,7 +1548,11 @@
     if (o.type === "aid") return o.to === "common" ? "Common cause" : colonyName(o.to);
     if (o.type === "deal" || o.type === "venture") return colonyName(o.with);
     if (o.type === "london") return "Imported Goods";
-    if (o.type === "power") return o.route ? goodWord(o.route) + " route" : "Trade";
+    if (o.type === "power") {
+      if (o.route) return goodWord(o.route) + " route";
+      const road = DolRules.ROADS.filter(function (r) { return r.id === o.road; })[0];
+      return road ? road.name.replace(" and Works", "") : "Power";
+    }
     return "";
   }
   function iconEl(kind, px) { return typeof DolMarkers !== "undefined" ? DolMarkers.icon(kind, px) : el("span", "dolicon"); }
