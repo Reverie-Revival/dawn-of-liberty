@@ -263,6 +263,7 @@ var DolSim = (function () {
       if (!c.jv) c.jv = [];                                       // joint ventures (chunk J): the neighbours this colony shares a road or bridge with
       if (c.nt === undefined) c.nt = R.NATIVE.start;               // Native trust (chunk K)
       if (c.fr === undefined) c.fr = 1;                            // last year's Food grown as a share of what the colony eats (chunk K)
+      if (c.fs === undefined) c.fs = 0;                            // Full storehouse last autumn (chunk 4)
       if (!c.sl) c.sl = 0;                                        // extra order slots opened (old saves start with none)
       if (!c.pw) c.pw = {};                                        // Powers owned by road, your routes, years on the Named route, swaps made
       if (!c.rt) c.rt = [];
@@ -289,6 +290,7 @@ var DolSim = (function () {
     add("content", "Contentment", R.GROWTH_CONTENT * (c.con - 50));
     add("happy", "happy towns", H.per * Math.max(0, c.con - H.at));
     add("food", "plenty of Food", R.GROWTH_FOOD * plenty);
+    add("store", "a full storehouse", c.fs ? R.GROWTH_STORE : 0);
     add("schools", "schools", R.SCHOOL_GROWTH * CURVE[c.s[F_SCHOOL]]);
     add("tax", c.pol[P_TAX] === 0 ? "light taxes" : "heavy taxes", R.TAX_GROWTH[c.pol[P_TAX]] || 0);
     add("tol", "open tolerance", R.TOL_GROWTH[c.pol[P_TOL]] || 0);
@@ -313,6 +315,7 @@ var DolSim = (function () {
     if (c.hg > 0.05) tips.push("Debt is making people go hungry: clear it.");
     if (c.con < R.GROWTH_HAPPY.at) tips.push("Contentment " + Math.round(c.con) + " is under " + R.GROWTH_HAPPY.at + ": above it every point adds growth (poor relief, market days and low taxes lift it).");
     if ((c.fr === undefined ? 1 : c.fr) < 1.2) tips.push("Farms make little more than people eat: more Food adds growth.");
+    if (!c.fs && s.year > R.YEAR_START) tips.push("Keep a year of Food in store after the autumn: a full storehouse adds " + r2(R.GROWTH_STORE * 100) + "% growth.");
     return { total: r2(g.total * 100), base: r2(R.GROWTH_BASE * 100), parts: g.parts.map(function (p) { return { id: p.id, label: p.label, pct: r2(p.v * 100), outside: p.outside }; }), pushes: pushes, holds: holds, words: words, tips: tips,
       contentment: r2(c.con), foodRatio: r2(c.fr === undefined ? 1 : c.fr), happyAt: R.GROWTH_HAPPY.at };
   }
@@ -468,10 +471,11 @@ var DolSim = (function () {
     var nationalMood = (rnd() - 0.5) * 2 * R.START_MOOD_NATIONAL;
     R.COLONIES.forEach(function (d, i) {
       var pol = []; PK.forEach(function (key) { pol.push(R.POLICY_DEFAULT[key]); });
+      R.NEW_KEEP.forEach(function (gid) { pol[PK.indexOf("hold_" + gid)] = 1; });      // new games keep what they need (chunk 4)
       var c = { pop: d.pop, coin: d.coin, gw: d.goodwill, g: [0, 0, 0, 0, 0, 0], s: d.sectors.slice(), pat: clamp(d.pat + nationalMood + (rnd() - 0.5) * 2 * R.START_MOOD_SPREAD, 2, 98), con: d.con,
         def: 0, sus: d.sus, fav: 8, pol: pol, ldr: 0, svc: 0, inf: 0, ms: 0, md: 0, mi: rnd() < 0.5 ? 0 : 1,
         st: 0, path: 0, pu: 0, inv: 0, w0: 0, p0: d.pop, ap: 50, hg: 0, sm: 0, ys: 0, cn: 0, au: 0, hs: 0,
-        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, sl: 0, pw: {}, rt: [], ru: 0, sw: 0, nt: R.NATIVE.start, fr: 1 };
+        sa: R.ACTS.map(function () { return 0; }), ev: [0, 0, 0], ea: [0, 0, 0], ec: [0, 0, 0], er: [0, 0, 0], pl: R.PRICE_LEVEL_REST, qt: 0, rn: 0, fp: 0, jv: [], rv: 0, sl: 0, pw: {}, rt: [], ru: 0, sw: 0, nt: R.NATIVE.start, fr: 1, fs: 0 };
       c.def = Math.max(R.DEFENSE_START_MIN, 8 + 6 * CURVE[c.s[F_MIL]]);
       c.fp = r2(frontierTarget(c, R.COLONIES.indexOf(d)));
       c.g[PROV] = Math.ceil(c.pop * R.FOOD_NEED * 1.5);
@@ -631,6 +635,39 @@ var DolSim = (function () {
     var coin = sec.cost * mult * size * R.COST_SCALE * relief;   // a big colony pays more, because its sectors also produce more
     return { coin: r2(coin), goods: goods, total: r2(coin + missingCoin), nominal: r2(sec.cost * mult * size * R.COST_SCALE) };
   }
+  // THE BUYING LIMIT (chunk 4): how many units of EACH good a colony may buy for its orders this year.
+  function buyCap(c) { return Math.ceil((R.BUY_LIMIT.base + R.BUY_LIMIT.perTrading * c.s[F_TRADE]) * labour(c) - 1e-9); }
+  function limitWords(c, g, want) {
+    return "you can buy only " + buyCap(c) + " " + R.GOOD_SHORT[g] + " a year and this needs " + want + " bought. Build less this year, " +
+      (g === TIMB ? "raise a lumber camp and use its Timber next year" : g === RUM ? "raise a mill or swap for Rum and use it next year" : "keep or swap for some and build next year") +
+      ", or raise your trading house for a bigger limit";
+  }
+  // RUM (chunk 4). Units one use takes (0 kinds do not exist), and which of this year's orders get it: buildings take Rum first, then the leader, then the
+  // muster (the order the year resolves in). `left` is the Rum in the storehouse after deals and buildings, so the check and the year always agree.
+  function rumUnits(c, use) { return Math.max(1, Math.round(R.RUM_USE[use].units * labour(c))); }
+  function rumPlan(c, list, left) {
+    var out = { recruit: 0, muster: 0, left: left };
+    list = (Array.isArray(list) ? list : []).filter(function (o) { return !!o; });
+    var wants = { recruit: list.some(function (o) { return o.type === "recruit"; }),
+      muster: list.some(function (o) { var j = o.type === "job" ? jobById(o.job) : null; return o.type === "muster" || (!!j && j.kind === "muster"); }) };
+    ["recruit", "muster"].forEach(function (use) { var u = rumUnits(c, use); if (wants[use] && out.left >= u - 1e-9) { out[use] = u; out.left -= u; } });
+    return out;
+  }
+  // What the storehouse's Rum will be for this year's orders: today's Rum, less what deals give away, less what the draft's buildings take.
+  function rumForOrders(s, c, list) {
+    var left = c.g[RUM], lvl = c.s.slice();
+    list = (Array.isArray(list) ? list : []).filter(function (o) { return !!o; });
+    list.forEach(function (o) { if (o.type === "deal" && o.give && o.give.good === "rum") left -= o.give.amount; });
+    list.forEach(function (o) {
+      if (o.type !== "invest" || !own(SECTOR_IDX, o.sector)) return;
+      var k = SECTOR_IDX[o.sector]; if (lvl[k] >= sectorMax(k)) return;
+      left -= investCost(s, c, k, lvl[k]).goods[RUM]; lvl[k]++;
+    });
+    return Math.max(0, left);
+  }
+  // The Rum line a card shows for one use: units it takes and whether the storehouse has them.
+  function rumInfo(c, use) { var u = rumUnits(c, use); return { units: u, have: c.g[RUM] >= u - 1e-9, bonus: R.RUM_USE[use] }; }
+
   // SECTOR YIELD (chunk H, report only, changes no rule): what ONE more level of a kind of building is worth each year, in Coin,
   // using the same production formula as resolveYear (output = per-level amount x curve step x labour x Contentment factor) and
   // today's market prices (what the goods would sell for, less the Crown's usual share of enumerated goods). `level` is the level
@@ -678,15 +715,22 @@ var DolSim = (function () {
   // KEEP A RESERVE (chunk I): what "keep" holds back of a good: a few years of what the buildings burn, the next building's need, and for Food a
   // full year of eating; never less than a handful to swap (R.RESERVE_FLOOR), never more than the storehouse holds.
   function reserveAmount(s, c, g) {
-    var need = 0, k, nextB = 0;
+    var need = 0, k, sum = 0, n = 0, i = s.c.indexOf(c);
     for (k = 0; k < SN; k++) {
       if (c.s[k]) need += R.SECTORS[k].needs[g] * CURVE[c.s[k]];
-      if (c.s[k] < sectorMax(k)) nextB = Math.max(nextB, R.SECTORS[k].goods[g] ? investCost(s, c, k).goods[g] : 0);
+      if (c.s[k] >= sectorMax(k) || (i >= 0 && noGround(i, k)) || !R.SECTORS[k].goods[g]) continue;
+      var st = stepInfo(s.year, c.s, k, c.s[k], c.sa);
+      if (st && !unmetText(st.needs)) { sum += investCost(s, c, k).goods[g]; n++; }
     }
-    var r = need * R.RESERVE_YEARS + nextB, floor = R.RESERVE_FLOOR[g];
+    // enough for one building of ordinary size (the average of those open now), not the dearest: goods sitting in store earn nothing
+    var r = need * R.RESERVE_YEARS + (n ? Math.ceil(sum / n - 1e-9) : 0), floor = Math.ceil(R.RESERVE_FLOOR[g] * Math.min(1, labour(c)) - 1e-9);
     if (g === PROV) r += c.pop * R.FOOD_NEED * (c.rn ? 0.9 : 1);
-    return Math.min(storageCap(c, g), Math.max(R.GOODS[g].keep, floor, r));
+    if (g === RUM) r += rumYear(c);                              // market days, a muster, a leader (chunk 4)
+    if (g === IMP) r += c.pop * R.IMPORT_NEED;                   // the people use some every year
+    return Math.min(storageCap(c, g), Math.max(Math.min(R.GOODS[g].keep, floor), floor, r));
   }
+  // The Rum a colony could use in a year: market days if in place, a muster, and a leader while there is room for one.
+  function rumYear(c) { return (c.sa[ACT_IDX.market] ? rumUnits(c, "market") : 0) + rumUnits(c, "muster") + (c.ldr < R.LEADER_MAX ? rumUnits(c, "recruit") : 0); }
   // THE MARKET STRIP: per good, the shared price rung, plain words for it, a hint, and how many colonies sold the same good last year.
   // The building a colony can afford now whose goods would be sold off by the usual rule: the one honest reason to keep a good.
   function neededBy(s, c, g) {
@@ -732,7 +776,9 @@ var DolSim = (function () {
   // How many units of each good the colony will lack this year for its next building and its people, after stock and expected surplus (0 = fine).
   function needShortfall(s, i, sur) {
     var c = s.c[i], need = [0, 0, 0, 0, 0, 0], out = [], g, k;
-    for (k = 0; k < SN; k++) if (c.s[k] < sectorMax(k)) { var gg = investCost(s, c, k).goods; for (g = 0; g < GN; g++) need[g] = Math.max(need[g], gg[g]); }
+    for (k = 0; k < SN; k++) if (c.s[k] < sectorMax(k) && !noGround(i, k)) { var gg = investCost(s, c, k).goods; for (g = 0; g < GN; g++) need[g] = Math.max(need[g], gg[g]); }
+    need[RUM] = Math.max(need[RUM], rumYear(c));
+    need[IMP] += c.pop * R.IMPORT_NEED;
     for (g = 0; g < GN; g++) out.push(Math.max(0, need[g] - c.g[g] - sur[g]));
     return out;
   }
@@ -801,6 +847,7 @@ var DolSim = (function () {
       else if (unmetText(st.needs)) why = unmetText(st.needs);
       else if (ic.total > c.coin) why = "not enough Coin";
       else if (blocked && ic.goods[IMP] > c.g[IMP]) why = "the boycott blocks buying Imported Goods";
+      else for (var bg = 0; bg < GN && !why; bg++) if (ic.goods[bg] - c.g[bg] > buyCap(c)) why = limitWords(c, bg, Math.ceil(ic.goods[bg] - c.g[bg] - 1e-9));
       out.invest.push({ type: "invest", sector: R.SECTORS[k].id, level: c.s[k], cost: ic.total, coin: ic.coin, goods: ic.goods, legal: why === "", why: why,
         tier: st ? st.tier : null, needs: st ? st.needs : [], nextNeeds: st ? st.nextNeeds : [] });
     }
@@ -813,12 +860,14 @@ var DolSim = (function () {
     });
     var rc = orderCoin(c, R.RECRUIT_COIN), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
     out.recruit = { type: "recruit", cost: rc, goodwill: R.RECRUIT_GOODWILL, legal: c.ldr < R.LEADER_MAX && c.coin >= rc && c.gw >= R.RECRUIT_GOODWILL,
-      why: c.ldr >= R.LEADER_MAX ? "no room for more leaders" : c.gw < R.RECRUIT_GOODWILL ? "needs Goodwill" : c.coin < rc ? "not enough Coin" : "" };
+      why: c.ldr >= R.LEADER_MAX ? "no room for more leaders" : c.gw < R.RECRUIT_GOODWILL ? "needs Goodwill" : c.coin < rc ? "not enough Coin" : "", rum: rumInfo(c, "recruit") };
     R.AID_AMOUNTS.forEach(function (amt) { out.aid.push({ type: "aid", to: "common", amount: amt, cost: amt, legal: c.coin >= amt, why: c.coin >= amt ? "" : "not enough Coin" }); });
     for (var j = 0; j < N; j++) if (j !== i && s.c[j].st) {
       R.AID_AMOUNTS.forEach(function (amt) { out.sympathy.push({ type: "aid", to: R.COLONIES[j].id, amount: amt, cost: amt, legal: c.coin >= amt, why: c.coin >= amt ? "" : "not enough Coin" }); });
     }
-    out.muster = { type: "muster", cost: mc, legal: c.coin >= mc, why: c.coin >= mc ? "" : "not enough Coin" };
+    out.muster = { type: "muster", cost: mc, legal: c.coin >= mc, why: c.coin >= mc ? "" : "not enough Coin", rum: rumInfo(c, "muster") };
+    out.rum = { have: r2(c.g[RUM]), market: rumInfo(c, "market"), muster: rumInfo(c, "muster"), recruit: rumInfo(c, "recruit"), host: rumInfo(c, "host") };
+    out.buyLimit = buyCap(c);
     out.petition = { type: "petition", cost: 0, legal: true, why: "" };
     out.jobs = R.JOBS.filter(function (j) { return j.colony === colonyId; }).map(function (j) {
       var w = jobWhy(s, c, j), cost = jobCost(c, j);
@@ -909,12 +958,23 @@ var DolSim = (function () {
     // runs against goodsLeft, in draft order, so an over-promise is reported on the deal). Prices for goods that must be bought
     // are walked up a SCRATCH copy of the price ladder, the way buyUnits will at resolve, so the cost shown is the real cost
     // if this colony buys first. (Other colonies buying earlier can push prices up; resolve turns that into debt, see there.)
-    var ladder = { pr: state.pr.slice() };
+    var ladder = { pr: state.pr.slice() }, bought = [0, 0, 0, 0, 0, 0];
+    // Timber that acts burn (the fort) is set aside first, as in the year itself, so buildings never count it twice.
+    var actT = 0;
+    if (Array.isArray(list)) list.forEach(function (o) { if (o && o.type === "act" && typeof o.act === "string" && own(ACT_IDX, o.act)) actT += actTimber(c, R.ACTS[ACT_IDX[o.act]]); });
     if (Array.isArray(list)) list.forEach(function (o) {
       if (o && o.type === "deal" && o.give && typeof o.give.good === "string" && own(GOOD_IDX, o.give.good) && isInt(o.give.amount) && o.give.amount > 0) {
         var gv = GOOD_IDX[o.give.good]; stockLeft[gv] = Math.max(0, stockLeft[gv] - o.give.amount);
       }
     });
+    if (actT > stockLeft[TIMB] + 1e-9) bad("not enough Timber in the storehouse for what this year's orders burn");
+    stockLeft[TIMB] = Math.max(0, stockLeft[TIMB] - actT);
+    // Buying goods for one order, within the year's limit. Returns the words of the refusal, or "".
+    function overLimit(gg, miss) {
+      if (miss <= 0) return "";
+      if (bought[gg] + miss > buyCap(c) + 1e-9) return limitWords(c, gg, Math.ceil(bought[gg] + miss - 1e-9));
+      bought[gg] += miss; return "";
+    }
     if (list.length > R.ORDERS_HARD_LIMIT) { bad("too many orders"); return { ok: false, errors: errors, cost: 0 }; }
     list.forEach(function (o, n) {
       var tag = "order " + (n + 1) + ": ";
@@ -961,7 +1021,8 @@ var DolSim = (function () {
         if (boycottBlocks(state, c, state.year) && ic.goods[IMP] > stockLeft[IMP]) return bad(tag + "the boycott blocks buying Imported Goods");
         var buyCoin = 0;
         for (var gg = 0; gg < GN; gg++) {
-          var miss = ic.goods[gg] - stockLeft[gg];
+          var miss = ic.goods[gg] - stockLeft[gg], over = overLimit(gg, miss);
+          if (over) return bad(tag + over);
           if (miss > 0) buyCoin += buyUnits(ladder, gg, miss);
           stockLeft[gg] = Math.max(0, stockLeft[gg] - ic.goods[gg]);
         }
@@ -1010,6 +1071,7 @@ var DolSim = (function () {
         ventN++;
         if ((c.jv || []).length + ventN > R.VENTURE.max) return bad(tag + "too many joint ventures");
         var vqq = ventureCost(state, c, stockLeft), gvv = GOOD_IDX[vqq.good];
+        var overV = overLimit(gvv, vqq.units - stockLeft[gvv]); if (overV) return bad(tag + overV);
         stockLeft[gvv] = Math.max(0, stockLeft[gvv] - vqq.units);
         cost += vqq.coin + vqq.buyCoin;
       } else if (o.type === "act") {
@@ -1038,7 +1100,8 @@ var DolSim = (function () {
     if (oneOff > openSlots(c) + opening) bad("No order slots left this year");
     if (cost > Math.max(0, c.coin) + 1e-9) bad("cannot afford: costs " + r2(cost) + " Coin, have " + r2(c.coin));
     // The cost is rounded UP to a whole hundredth: a colony holding exactly the quoted Coin must still pass the check above.
-    return { ok: errors.length === 0, errors: errors, cost: Math.ceil(cost * 100 - 1e-7) / 100 };
+    var rp = rumPlan(c, list, rumForOrders(state, c, list));
+    return { ok: errors.length === 0, errors: errors, cost: Math.ceil(cost * 100 - 1e-7) / 100, bought: bought, buyLimit: buyCap(c), rum: { recruit: rp.recruit, muster: rp.muster } };
   }
 
   // The planner: turns "preferences" into a legal list of orders. Computer colonies use their personality as the
@@ -1056,14 +1119,16 @@ var DolSim = (function () {
     pol.boycott = join ? "join" : "no";
     // Sell or hold (chunk I). A computer with P.hold keeps a reserve of the goods its buildings burn (it would otherwise sell them and buy them back
     // dearer), and holds cash crops and furs while their price is cheap, unless raiders are about (held goods are a target) or the storehouse is nearly full.
-    if (P.hold && !rebuilding(c) && c.coin >= R.HOLD_MIN_COIN) {      // a poor or rebuilding colony needs Coin now, so it sells
+    var comfy = !rebuilding(c) && c.coin >= R.HOLD_MIN_COIN;
+    R.NEW_KEEP.forEach(function (gid) { pol["hold_" + gid] = comfy ? "keep" : "sell"; });      // computers keep what they need, by the same rules (chunk 4)
+    if (P.hold && comfy) {      // a poor or rebuilding colony needs Coin now, so it sells
       var mk = marketReport(s), shortOf = needShortfall(s, i, expectedSurplus(s, i));
       R.GOODS.forEach(function (gd, g) {
-        var mode = "sell";
+        var mode = R.NEW_KEEP.indexOf(gd.id) >= 0 ? "keep" : "sell";
         if (g !== PROV && shortOf[g] > 0 && P.hold >= 1) mode = "keep";                 // a building needs it and this year's harvest will not cover it: do not sell it and buy it back dearer
         else if (g !== PROV && P.hold >= 2 && mk[g].level === "cheap" && c.fp >= R.FRONTIER.raidsBelow && c.g[g] < 0.7 * storageCap(c, g)) mode = "hold";   // wait for a better price
         var rum = priceRumor(s);
-        if (g !== PROV && P.hold >= 2 && rum && rum.good === g) mode = worthHolding(s, c, g, true) ? "hold" : "sell";      // computers hear the same news
+        if (g !== PROV && P.hold >= 2 && rum && rum.good === g) mode = worthHolding(s, c, g, true) ? "hold" : mode;      // computers hear the same news
         pol["hold_" + gd.id] = mode;
       });
     }
@@ -1250,6 +1315,10 @@ var DolSim = (function () {
       if (rg.routes) c.rt.push(GOOD_IDX[o.route]);
       note(ev, ci, "You now have " + rg.name + (rg.routes ? ": " + R.GOODS[GOOD_IDX[o.route]].name + " to " + R.ROUTES[o.route].to : "") + ".");
     });
+    // The buying limit is set by the trading house a colony starts the year with. A computer that is asked into a swap or a venture it did not plan
+    // may buy that much more (it could not count on it when it planned).
+    var cap = s.c.map(function (x) { return buyCap(x); }), boughtY = s.c.map(function () { return [0, 0, 0, 0, 0, 0]; });
+    function listed(ci, type, cj) { return (ords[ci].list || []).some(function (q) { return q.type === type && q.with === R.COLONIES[cj].id; }); }
     // deals: need both sides to agree (a human target must send the mirror deal; a computer accepts by a fixed rule)
     var dealDone = {}, owe = [], expectB = [];
     for (i = 0; i < N; i++) { owe.push([0, 0, 0, 0, 0, 0]); expectB.push(expectedSurplus(s, i)); }
@@ -1275,6 +1344,7 @@ var DolSim = (function () {
       var fromA = Math.min(a.g[gi], o.give.amount), fromB = Math.min(b.g[gt], o.get.amount);
       a.g[gi] -= fromA; owe[ci][gi] += o.give.amount - fromA; b.g[gt] -= fromB; owe[cj][gt] += o.get.amount - fromB;
       b.g[gi] += o.give.amount; a.g[gt] += o.get.amount;
+      if (!listed(cj, "deal", ci)) boughtY[cj][gt] -= fromB;
       // report only: what each side gave and got, so the storehouse can add up (a gives gi and gets gt; b the reverse)
       REP[ci].ordered[gi] += o.give.amount; REP[ci].traded[gi] -= o.give.amount; REP[ci].traded[gt] += o.get.amount;
       REP[cj].traded[gi] += o.give.amount; REP[cj].traded[gt] -= o.get.amount;
@@ -1282,6 +1352,20 @@ var DolSim = (function () {
       note(ev, ci, "Trade with " + R.COLONIES[cj].name + ": gave " + o.give.amount + " " + R.GOODS[gi].name + ", got " + o.get.amount + " " + R.GOODS[gt].name + ".");
       note(ev, cj, "Trade with " + R.COLONIES[ci].name + ": got " + o.give.amount + " " + R.GOODS[gi].name + ", gave " + o.get.amount + " " + R.GOODS[gt].name + ".");
     });
+    // Set aside what this year's orders burn or drink, exactly as the order check counted it: act Timber (the fort) and the Rum for a leader and a muster.
+    var setT = [], rumUse = [];
+    for (i = 0; i < N; i++) {
+      var burnT = 0;
+      (ords[i].list || []).forEach(function (q) { if (q.type === "act") burnT += actTimber(s.c[i], R.ACTS[ACT_IDX[q.act]]); });
+      setT.push(Math.min(s.c[i].g[TIMB], burnT)); s.c[i].g[TIMB] -= setT[i];
+      var at0 = upgrade(state).c[i];
+      rumUse.push(rumPlan(at0, ords[i].list, rumForOrders(state, at0, ords[i].list)));
+    }
+    function takeRum(ci, use) {
+      var x = s.c[ci], u = rumUse[ci][use];
+      if (!u || x.g[RUM] < u - 1e-9) return false;
+      x.g[RUM] -= u; REP[ci].used[RUM] += u; REP[ci].ordered[RUM] += u; return true;
+    }
     eachOrder("aid", function (ci, o) {
       c = s.c[ci]; if (c.coin < o.amount) return;
       if (o.to === "common") {
@@ -1307,12 +1391,14 @@ var DolSim = (function () {
       else agreed = ventureAnswer(s, ci, cj).accept === true;
       if (!agreed) { note(ev, ci, R.COLONIES[cj].name + " did not take part in your joint venture."); return; }
       var qa = ventureCost(s, a), qb = ventureCost(s, b);
+      if (qa.units - a.g[gvT] > cap[ci] - boughtY[ci][gvT] + 1e-9) { note(ev, ci, "The joint venture with " + R.COLONIES[cj].name + " fell through: you could not buy enough " + R.GOOD_SHORT[gvT] + " this year."); return; }
       if (a.coin < qa.coin + qa.buyCoin - 1e-9 || b.coin < qb.coin + qb.buyCoin - 1e-9) { note(ev, ci, "The joint venture with " + R.COLONIES[cj].name + " fell through: not enough Coin."); return; }
       ventDone[key] = 1;
       [[ci, cj, qa], [cj, ci, qb]].forEach(function (p) {
         var x = s.c[p[0]], q = p[2], fromStock = Math.min(x.g[gvT], q.units), missing = q.units - fromStock;
         REP[p[0]].orders += q.coin + q.buyCoin; x.coin -= q.coin + q.buyCoin; x.g[gvT] -= fromStock;
         REP[p[0]].used[gvT] += fromStock; REP[p[0]].ordered[gvT] += fromStock; if (missing > 0) REP[p[0]].bought[gvT] += missing;
+        if (listed(p[0], "venture", p[1])) boughtY[p[0]][gvT] += missing; else boughtY[p[0]][gvT] -= fromStock;
         x.sw += 2; x.gw += R.VENTURE.gw; addInfluence(x, R.VENTURE.inf); x.jv.push(p[1]);
         note(ev, p[0], "Joint venture with " + R.COLONIES[p[1]].name + ": a road and bridge across the border, " + R.GOODS[gvT].name + " and Coin from both sides.");
       });
@@ -1332,11 +1418,12 @@ var DolSim = (function () {
       for (qg = 0; qg < GN; qg++) if (ic.goods[qg] > c.g[qg]) quote += buyUnits(lad, qg, ic.goods[qg] - c.g[qg]);
       if (quote > c.coin + overrun[ci] + 1e-9) { lad.pr = saved; note(ev, ci, "Could not afford " + R.SECTORS[k].name + "."); return; }
       if (boycottBlocks(s, c, year) && ic.goods[IMP] > c.g[IMP]) { lad.pr = saved; note(ev, ci, "The boycott blocked the Imported Goods " + R.SECTORS[k].name + " needed."); return; }
+      for (qg = 0; qg < GN; qg++) if (ic.goods[qg] - c.g[qg] > 1e-9 && boughtY[ci][qg] + ic.goods[qg] - c.g[qg] > cap[ci] + 1e-9) { lad.pr = saved; note(ev, ci, R.SECTORS[k].name + " could not grow: you could not buy enough " + R.GOOD_SHORT[qg] + " this year."); return; }
       var paid = ic.coin;
       for (g = 0; g < GN; g++) {
         var missing = ic.goods[g] - c.g[g];
         REP[ci].used[g] += Math.min(ic.goods[g], c.g[g]); REP[ci].ordered[g] += Math.min(ic.goods[g], c.g[g]); if (missing > 0) REP[ci].bought[g] += missing;
-        if (missing > 0) { paid += buyUnits(s, g, missing); c.g[g] = 0; } else c.g[g] -= ic.goods[g];
+        if (missing > 0) { paid += buyUnits(s, g, missing); c.g[g] = 0; boughtY[ci][g] += missing; } else c.g[g] -= ic.goods[g];
       }
       REP[ci].orders += paid;
       c.coin -= paid; c.inv += Math.max(paid, ic.nominal); c.s[k]++;      // a rebuilding colony's cheaper price still builds the full level
@@ -1346,15 +1433,20 @@ var DolSim = (function () {
       if (paid > quote + 0.005 && c.coin < 0) note(ev, ci, "Prices rose before your order: you went " + r2(Math.min(paid - quote, -c.coin)) + " Coin into debt.");
       note(ev, ci, R.SECTORS[k].name + " grew to level " + c.s[k] + " (cost " + Math.round(paid) + " Coin).");
     });
+    for (i = 0; i < N; i++) s.c[i].g[TIMB] += setT[i];      // the Timber set aside for acts comes back for them to burn
     eachOrder("recruit", function (ci) {
       c = s.c[ci]; var rcost = orderCoin(c, R.RECRUIT_COIN); if (c.ldr >= R.LEADER_MAX || c.coin < rcost || c.gw < R.RECRUIT_GOODWILL) return;
       REP[ci].orders += rcost; c.coin -= rcost; c.gw -= R.RECRUIT_GOODWILL; c.ldr++; addInfluence(c, R.LEADER_INFLUENCE);
-      note(ev, ci, "A new leader rises (now " + c.ldr + ").");
+      var toast = takeRum(ci, "recruit");
+      if (toast) addInfluence(c, R.RUM_USE.recruit.inf);
+      note(ev, ci, "A new leader rises (now " + c.ldr + ")." + (toast ? " Toasts of Rum win them more friends." : ""));
     });
     function doMuster(ci, share) {
       c = s.c[ci]; var mcost = r2(orderCoin(c, R.MUSTER_COIN) * share); if (c.coin < mcost) return;
       REP[ci].orders += mcost; c.coin -= mcost; c.def = Math.min(100, c.def + R.MUSTER_DEFENSE); c.sus += R.MUSTER_SUSPICION; c.fav = Math.max(0, c.fav - R.MUSTER_FAVOR); addService(c, R.MUSTER_SERVICE);
-      note(ev, ci, "The militia musters and drills: Defense rises.");
+      var grog = takeRum(ci, "muster");
+      if (grog) { c.def = Math.min(100, c.def + R.RUM_USE.muster.def); addService(c, R.RUM_USE.muster.svc); }
+      note(ev, ci, "The militia musters and drills: Defense rises." + (grog ? " With Rum for the men, more turn out." : ""));
     }
     function doPetition(ci, extra) {
       c = s.c[ci]; c.sus = Math.max(0, c.sus + R.PETITION_SUSPICION + extra); if (!westPushed(c)) c.fav += R.PETITION_FAVOR;      // no Favor while you settle past the King's Line
@@ -1378,7 +1470,7 @@ var DolSim = (function () {
       var veto = crownWhy(s, c, a, susAtStart[ci]);
       if (veto) { c.gw = Math.max(0, c.gw - R.VETO_GOODWILL); note(ev, ci, a.name + ": the Crown strikes it down. " + veto.replace("The Crown will probably strike this down: ", "") + " It cost you a year and some Goodwill."); return; }
       REP[ci].orders += cost; c.coin -= cost;
-      if (a.timber) c.g[TIMB] -= actTimber(c, a);
+      if (a.timber) { var burnt = actTimber(c, a); c.g[TIMB] -= burnt; REP[ci].used[TIMB] += burnt; REP[ci].ordered[TIMB] += burnt; }
       var fade = 1;
       if (a.id === "resolves") { fade = Math.pow(R.RESOLVE_FADE, c.rv || 0); c.rv = (c.rv || 0) + 1; }      // resolves land softer each time they are passed
       if (a.gain) { var gn = orderCoin(c, a.gain); c.coin += gn; REP[ci].acts += gn; }
@@ -1532,6 +1624,9 @@ var DolSim = (function () {
       rp.used[PROV] += eat;
       var foodShort = foodNeed - eat;
       for (g = 0; g < GN; g++) c.g[g] += Math.max(0, prod[g]);
+      // market days take their Rum before anything is sold (chunk 4)
+      if (c.sa[ACT_IDX.market] && c.g[RUM] >= rumUnits(c, "market") - 1e-9) { var mr = rumUnits(c, "market"); c.g[RUM] -= mr; rp.used[RUM] += mr; t.fair = 1; }
+      c.fs = 0;
       if (rebuilding(c)) { rp.relief += orderCoin(c, R.RELIEF_GRANT); coinIn += orderCoin(c, R.RELIEF_GRANT); note(ev, ci, "Rebuilding: a relief grant of " + orderCoin(c, R.RELIEF_GRANT) + " Coin arrives and investments cost less."); }
       c.coin += coinIn; t.income = coinIn;
       // the market, in market order
@@ -1559,6 +1654,7 @@ var DolSim = (function () {
         }
         if (sell > 0) { var rev = sellUnits(s, g, sell) * (1 + Math.min(R.TRADE_MARGIN_MAX, R.TRADE_MARGIN * CURVE[c.s[F_TRADE]])) * (1 + (focusFx(c).sales || 0)); c.coin += rev; c.g[g] -= sell; rp.sold += rev; rp.soldUnits[g] += sell; mkU[g] += sell; if (sell >= 1) mkN[g]++; }
         if (c.g[g] > cap) { rp.lost[g] += c.g[g] - cap; c.g[g] = cap; }   // report only: what the storehouse could not hold
+        if (g === PROV && foodNeed > 0 && c.g[g] >= foodNeed - 0.005) { c.fs = 1; note(ev, ci, "Full storehouse: a year of Food is put by, and families grow."); }
         // the price of holding: held Food rots, and any held goods are a target when the frontier is unquiet
         var held = mode > 0 ? Math.max(0, c.g[g] - usual) : 0;
         if (held > 0) {
@@ -1674,6 +1770,7 @@ var DolSim = (function () {
         if (y.def) c.def = clamp(c.def + y.def, 0, 100);
         if (y.inf) addInfluence(c, y.inf);
         if (y.popPct) c.pop = Math.max(c.p0 * R.POP_FLOOR, c.pop * (1 + y.popPct / 100));
+        if (a.id === "market" && T[i].fair) { c.con = clamp(c.con + R.RUM_USE.market.con, 0, 100); addInfluence(c, R.RUM_USE.market.inf); note(ev, i, "Rum at the fair: market days lift spirits and bring friends."); }
       });
       // the focus a player chose (R.FOCUS): the small yearly gains and costs not handled elsewhere
       var ff = focusFx(c);
@@ -1724,7 +1821,11 @@ var DolSim = (function () {
       for (i = 0; i < N; i++) if (attends[i]) {
         if (host < 0 || s.c[i].hs < s.c[host].hs || (s.c[i].hs === s.c[host].hs && s.c[i].inf > hv)) { hv = s.c[i].inf; host = i; }
       }
-      if (host >= 0) { s.c[host].hs++; addInfluence(s.c[host], R.CONGRESS_HOST_INFLUENCE); note(ev, host, "You hosted the Congress."); }
+      if (host >= 0) {
+        var hc = s.c[host], hr = rumUnits(hc, "host"), poured = hc.g[RUM] >= hr - 1e-9;
+        if (poured) { hc.g[RUM] -= hr; REP[host].used[RUM] += hr; addInfluence(hc, R.RUM_USE.host.inf); }
+        hc.hs++; addInfluence(hc, R.CONGRESS_HOST_INFLUENCE); note(ev, host, "You hosted the Congress." + (poured ? " Your Rum made the delegates welcome: more Influence." : ""));
+      }
     }
 
     // g. Unity, Britain, Charter Suspended, cleanup
@@ -1895,6 +1996,52 @@ var DolSim = (function () {
     return { ending: ending, endingName: R.ENDINGS[ending].name, yes: s.res.y, unity: s.res.u, defense: s.res.d, britain: s.res.b, scores: rows };
   }
 
+  // THE BUYING LIMIT for a screen: the limit (the same for every good), what the draft buys and what is left. orders is optional.
+  function buyLimit(state, colonyId, orders) {
+    upgrade(state);
+    var c = state.c[IDX[colonyId]], v = orders ? validateOrders(state, colonyId, orders) : null, lim = buyCap(c), used = {}, left = {};
+    R.GOODS.forEach(function (gd, g) { used[gd.id] = r2(v && v.bought ? v.bought[g] : 0); left[gd.id] = r2(Math.max(0, lim - used[gd.id])); });
+    return { limit: lim, used: used, left: left };
+  }
+  // WHAT THIS YEAR NEEDS of each good, and who needs it: { goodId: { have, made, needed, spare, by: [{ what, units }] } }.
+  // made = what the land and buildings are expected to make (before the Crown's cut and the news); orders (optional) adds what the draft takes.
+  function goodUses(state, colonyId, orders) {
+    upgrade(state);
+    var i = IDX[colonyId], c = state.c[i], d = R.COLONIES[i], L = Math.sqrt(c.pop), lab = labour(c), conF = 0.6 + 0.4 * c.con / 100, out = {}, g, k;
+    R.GOODS.forEach(function (gd, gx) {
+      var made = d.land[gx] * L * R.LAND_YIELD * conF;
+      for (var s2 = 0; s2 < SN; s2++) if (c.s[s2]) made += R.SECTORS[s2].out[gx] * CURVE[c.s[s2]] * lab * conF;
+      if (gx === FURS) made += fursTrade(c, i);
+      out[gd.id] = { have: r2(c.g[gx]), made: r2(made), needed: 0, spare: 0, by: [] };
+    });
+    function need(gx, what, units) {
+      if (!(units > 0)) return;
+      var e = out[R.GOODS[gx].id], row = e.by.filter(function (x) { return x.what === what; })[0];
+      if (row) row.units = r2(row.units + units); else e.by.push({ what: what, units: r2(units) });
+    }
+    need(PROV, "your people eat", c.pop * R.FOOD_NEED * (c.rn ? 0.9 : 1));
+    need(IMP, "your people use", c.pop * R.IMPORT_NEED);
+    for (k = 0; k < SN; k++) if (c.s[k]) for (g = 0; g < GN; g++) need(g, R.SECTORS[k].name + " burn", R.SECTORS[k].needs[g] * CURVE[c.s[k]]);
+    var list = orders && orders.list ? orders.list : [], lvl = c.s.slice(), market = !!c.sa[ACT_IDX.market];
+    list.forEach(function (o) {
+      if (o.type === "invest" && own(SECTOR_IDX, o.sector)) {
+        var kk = SECTOR_IDX[o.sector]; if (lvl[kk] >= sectorMax(kk)) return;
+        var goods = investCost(state, c, kk, lvl[kk]).goods; lvl[kk]++;
+        for (var gg = 0; gg < GN; gg++) need(gg, "new buildings", goods[gg]);
+      } else if (o.type === "venture") need(GOOD_IDX[R.VENTURE.good], "joint venture", ventureCost(state, c).units);
+      else if (o.type === "deal" && o.give) need(GOOD_IDX[o.give.good], "swaps you give", o.give.amount);
+      else if (o.type === "act") { if (o.act === "market") market = true; need(TIMB, "the fort", actTimber(c, R.ACTS[ACT_IDX[o.act]] || {})); }
+      else if (o.type === "recruit") need(RUM, "inviting a leader", rumUnits(c, "recruit"));
+      else if (o.type === "muster" || (o.type === "job" && (jobById(o.job) || {}).kind === "muster")) need(RUM, "the muster", rumUnits(c, "muster"));
+    });
+    if (market) need(RUM, "market days", rumUnits(c, "market"));
+    R.GOODS.forEach(function (gd) {
+      var e = out[gd.id]; e.by.forEach(function (x) { e.needed += x.units; });
+      e.needed = r2(e.needed); e.spare = r2(Math.max(0, e.have + e.made - e.needed));
+    });
+    return out;
+  }
+
   // A compact string for saving or sending. Everything in the state is already rounded to 2 decimals.
   function snapshot(state) { return JSON.stringify(state); }
   function restore(text) { return JSON.parse(text); }
@@ -1902,6 +2049,7 @@ var DolSim = (function () {
   return {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
+    buyLimit: buyLimit, goodUses: goodUses, rumInfo: function (state, colonyId, use) { return rumInfo(state.c[IDX[colonyId]], use); },
     priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, roadReport: function (state, colonyId, road) { upgrade(state); return roadReport(state, IDX[colonyId], road); }, buildsToward: buildsToward, powerCount: function (state, colonyId, road) { return powerCount(state.c[IDX[colonyId]], road); }, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     slotsFor: slotsFor, slotInfo: slotInfo, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue

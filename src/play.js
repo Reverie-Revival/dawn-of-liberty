@@ -559,7 +559,7 @@ var DolPlay = (function () {
           var msg = (v.errors || []).join(" ");
           if (msg.indexOf("afford") >= 0) why = "Not enough Coin left this year";
           else if (msg.indexOf("boycott") >= 0) why = "The boycott blocks buying Imported Goods";
-          else why = ((v.errors && v.errors[0]) || "The engine will not take this order now").replace(/^order \d+: /, "");
+          else why = ((v.errors && v.errors[0]) || "The engine will not take this order now").replace(/^order \d+: /, "").replace(/^you can buy/, "You can buy");
         }
       }
       var e = { order: { type: "invest", sector: sec.id, town: t.id }, label: FITS[sec.id].label, sector: sec.id, town: t.id, townName: t.name, cost: cost,
@@ -1170,6 +1170,9 @@ var DolPlay = (function () {
     } finally { c.pol = saved; }
     return out;
   }
+  // Chunk 4: the buying limit and this year's needs, counting the orders in the draft (goods keyed by the plain keys).
+  function byPlainKey(o) { var r = {}; Object.keys(o).forEach(function (gid) { r[GOOD_KEYS[gid]] = o[gid]; }); return r; }
+  function buyLimit() { need(); var b = sim().buyLimit(G.state, G.eid, engineOrders(G.draft)); return { limit: b.limit, used: byPlainKey(b.used), left: byPlainKey(b.left) }; }
   function dealAnswer(deal) { need(); var a = sim().dealAnswer(G.state, G.eid, deal); if (a) a.text = plainGoods(a.text); return a; }
 
   // Tests hand in fakes here (a T13 table, a save store). Passing nothing resets to the real ones.
@@ -1177,29 +1180,15 @@ var DolPlay = (function () {
 
   // ==== CHUNK 2 (the boards): new functions only, nothing above changes ==========================================
   // What each good is needed for this year, for the Treasury storehouse board: per good (engine id, "provisions", "cash" ...)
-  // { have, made, needed, spare, by: [{ what, units }] }. The rules own the real answer (DolSim.goodUses); until that exists
-  // it is worked out here from the forecast, so swapping it in later changes nothing on the screen.
+  // { have, made, needed, spare, by: [{ what, units }] }. The rules work it out (DolSim.goodUses), counting the draft's orders.
+  // One extra line per good says what the dearest building you could order now would take; optional: true, so it never counts as "short".
   function goodUses() {
     need();
-    var out = {};
-    if (typeof sim().goodUses === "function") {
-      var r = sim().goodUses(G.state, G.eid);
-      (Array.isArray(r) ? r : Object.keys(r).map(function (k) { var v = copy(r[k]); v.good = v.good || k; return v; })).forEach(function (x) { out[x.good || x.id] = x; });
-      return out;
-    }
-    var p = null; try { p = isOver() ? null : preview(); } catch (e) { p = null; }
-    if (p && !p.ok) p = null;
-    var me = sim().ids.indexOf(G.eid), c = G.state.c[me];
-    // what the dearest building you could order now would take of each good (the reason to keep some for next time)
-    var next = [], L = isOver() ? { invest: [] } : legal();
+    var out = sim().goodUses(G.state, G.eid, engineOrders(G.draft)), next = [], L = isOver() ? { invest: [] } : legal();
     L.invest.forEach(function (o) { if (o.legal) (o.goods || []).forEach(function (u, g) { if (u > (next[g] ? next[g].units : 0)) next[g] = { units: u, what: "to build " + rules().SECTOR_NOUN[o.sector] }; }); });
     rules().GOODS.forEach(function (gd, g) {
-      var x = p ? p.goods[GOOD_KEYS[gd.id]] : null, made = x ? x.made : 0, by = [];
-      if (x && x.used > 0.001) by.push({ what: gd.id === "provisions" ? "your people eat" : gd.id === "imports" ? "your people and buildings use" : "your buildings use", units: x.used });
-      if (x && x.ordered > 0.001) by.push({ what: "your orders this year take", units: x.ordered });
-      else if (next[g]) by.push({ what: next[g].what, units: next[g].units, optional: true });   // only if you build it
-      var needed = by.reduce(function (a, b) { return a + b.units; }, 0), have = c.g[g];
-      out[gd.id] = { good: gd.id, have: have, made: made, needed: needed, spare: Math.max(0, have + made - needed), by: by };
+      var x = out[gd.id]; x.good = gd.id;
+      if (next[g] && !x.by.some(function (b) { return b.what === "new buildings"; })) { x.by.push({ what: next[g].what, units: next[g].units, optional: true }); x.needed = Math.round((x.needed + next[g].units) * 100) / 100; }
     });
     return out;
   }
@@ -1211,6 +1200,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    market: market, goodUses: goodUses, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
+    market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
   };
 })();

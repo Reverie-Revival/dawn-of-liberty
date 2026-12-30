@@ -340,10 +340,22 @@ var DolActions = (function () {
         out.push({ id: "law:" + key + ":" + opt, level: "colony", kind: "law", label: fill(LAWS[key].title) + ": " + (OPTION_WORDS[opt] || opt),
           what: fill(t.what), cost: { coin: 0, goods: {}, total: 0 }, upkeep: { coin: 0, goods: {} }, pros: fillAll(t.pros), cons: fillAll(t.cons),
           policy: { key: key, value: opt }, current: opt === cur, legal: true, why: "", touches: copy(TOUCHES[key + ":" + opt] || {}) });
+        if (key === "stance" && opt !== "comply") withRum(out[out.length - 1], L, "host");
       });
     });
     return out;
   }
+
+  // RUM (chunk 4): the line a card shows for a use of Rum, with the engine's own units and bonus. Without Rum the order works as before.
+  function rumLine(L, use) {
+    var r = L.rum && L.rum[use]; if (!r) return "";
+    var b = r.bonus, have = " (you have " + num(Math.floor(L.rum.have)) + ")";
+    if (use === "muster") return "Takes " + r.units + " Rum if you have it" + have + ": then " + num(b.def) + " more Defense and " + num(b.svc) + " more Service.";
+    if (use === "recruit") return "Takes " + r.units + " Rum if you have it" + have + ": then " + num(b.inf) + " more Influence.";
+    if (use === "market") return "Each year the fair takes " + r.units + " Rum if you have it" + have + ": then Contentment +" + num(b.con) + " more and " + num(b.inf) + " Influence.";
+    return "If you host the Congress, " + r.units + " Rum" + have + " makes it worth " + num(b.inf) + " more Influence.";
+  }
+  function withRum(e, L, use) { var line = rumLine(L, use); if (line) e.pros.push(line); return e; }
 
   function orderEntry(id, level, kind, label, what, order, cost, texts) {
     return withLegal({ id: id, level: level, kind: kind, label: label, what: what, cost: cost, upkeep: { coin: 0, goods: {} },
@@ -353,8 +365,8 @@ var DolActions = (function () {
   function personName(id) { var P = typeof DolPeople !== "undefined" && DolPeople.get ? DolPeople.get(id) : null; return P ? P.name : id; }
   function inviteEntry(personId) {
     var L = DolPlay.legal();
-    return orderEntry("invite:" + personId, "person", "invite", "Invite " + personName(personId) + " to your Council", OTHER.invite.what,
-      { type: "recruit", person: personId }, { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.invite);
+    return withRum(orderEntry("invite:" + personId, "person", "invite", "Invite " + personName(personId) + " to your Council", OTHER.invite.what,
+      { type: "recruit", person: personId }, { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.invite), L, "recruit");
   }
 
   // Council jobs (chunk P). The numbers come from DolRules.JOBS; only the words are written here. {gain} and {food} are sized for your colony.
@@ -386,6 +398,7 @@ var DolActions = (function () {
     if (DolPlay.council().indexOf(personId) < 0) return [];
     return DolPlay.legal().jobs.filter(function (o) { return o.person === personId; }).map(function (o) {
       var e = jobEntry(o);
+      if (rules().JOBS.some(function (x) { return x.id === o.job && x.kind === "muster"; })) withRum(e, DolPlay.legal(), "muster");
       var mine = DolPlay.draft().list.some(function (d) { return d.type === "job" && d.job === o.job; });
       if (!o.legal) { e.legal = false; e.why = mine ? "Ordered for this year. Take it back in the tray." : "Not now: " + String(o.why).replace(/\.$/, "") + "."; }
       e = decorate(e, null);
@@ -414,6 +427,7 @@ var DolActions = (function () {
       var e = withLegal({ id: "act:" + a.id, level: "colony", kind: "act", label: a.name, what: fillN(t.what), cost: { coin: al.cost, goods: {}, total: al.cost }, upkeep: { coin: 0, goods: {} }, gainNow: a.gain ? Math.round(a.gain * lab) : 0,
         pros: t.pros.map(fillN), cons: cons, touches: copy(t.touches), order: { type: "act", act: a.id }, desk: a.desk, event: a.ev ? a.ev[0] : -1, veto: al.veto || "", standing: a.kind === "standing" });
       if (a.timber) e.cost.goods.timber = Math.max(1, Math.ceil(a.timber * lab - 1e-9));
+      if (a.id === "market") withRum(e, L, "market");
       if (nowFx.gw < 0) e.cost.goodwill = -nowFx.gw;
       if (nowFx.fav < 0 && a.id === "grant") e.cost.favor = -nowFx.fav;
       if (al.inPlace) { e.legal = false; e.why = "Not now: it is already in place."; e.current = true; }
@@ -456,14 +470,14 @@ var DolActions = (function () {
       out.push(orderEntry("aid:" + o.to + ":" + o.amount, "colony", "aid", "Send " + o.amount + " Coin to " + DolPlay.colonyName(o.to), OTHER.aidSympathy.what,
         { type: "aid", to: o.to, amount: o.amount }, { coin: o.amount, goods: {}, total: o.amount }, OTHER.aidSympathy));
     });
-    out.push(orderEntry("muster", "colony", "muster", "Muster the militia", OTHER.muster.what, { type: "muster" }, { coin: L.muster.cost, goods: {}, total: L.muster.cost }, OTHER.muster));
+    out.push(withRum(orderEntry("muster", "colony", "muster", "Muster the militia", OTHER.muster.what, { type: "muster" }, { coin: L.muster.cost, goods: {}, total: L.muster.cost }, OTHER.muster), L, "muster"));
     out.push(orderEntry("petition", "colony", "petition", "Petition the Crown", OTHER.petition.what, { type: "petition" }, { coin: 0, goods: {}, total: 0 }, OTHER.petition));
     out.push(orderEntry("mission", "colony", "mission", "Mission step: " + L.mission.text, OTHER.mission.what, { type: "mission" },
       { coin: L.mission.cost, goods: {}, total: L.mission.cost }, OTHER.mission));
     var people = DolPlay.invitable();
     people.forEach(function (id) { var e = inviteEntry(id); e.level = "colony"; out.push(e); });
-    if (!people.length) out.push(orderEntry("recruit", "colony", "invite", "Gather a new leader", OTHER.leader.what, { type: "recruit" },
-      { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.leader));
+    if (!people.length) out.push(withRum(orderEntry("recruit", "colony", "invite", "Gather a new leader", OTHER.leader.what, { type: "recruit" },
+      { coin: L.recruit.cost, goods: {}, total: L.recruit.cost, goodwill: L.recruit.goodwill }, OTHER.leader), L, "recruit"));
     L.deals.forEach(function (d) {
       if (!d.legal) return;
       var give = d.give.amount + " " + goodNameOf(keyOf(d.give.good)), get = d.get.amount + " " + goodNameOf(keyOf(d.get.good)), who = DolPlay.colonyName(d.with);
@@ -515,7 +529,7 @@ var DolActions = (function () {
       var needs = goodsObj(sec.needs.map(function (n) { return n * step; })), buildGoods = goodsObj(inv.goods);
       var upkeep = { coin: sec.upkeep, goods: needs };
       cons.unshift("Upkeep: " + num(sec.upkeep) + " Coin a year" + (Object.keys(needs).length ? " and " + goodsText(needs) : "") + ".");
-      if (Object.keys(buildGoods).length) cons.unshift("Uses " + goodsText(buildGoods, stock) + " to build; any you lack is bought at the market price.");
+      if (Object.keys(buildGoods).length) cons.unshift("Uses " + goodsText(buildGoods, stock) + " to build; any you lack is bought at the market price, up to " + L.buyLimit + " of each good a year (a bigger trading house raises that).");
       // The next tier up: say what it needs (the design's "Coming soon" idea, in one line on the card).
       if (tierNow && tierNow.nextName && ta.nextNeeds.length) {
         cons.push("The next step up, " + tierNow.nextName + ", " + ta.nextNeeds.map(function (n) { return n.text.charAt(0).toLowerCase() + n.text.slice(1); }).join(" and ") + ".");

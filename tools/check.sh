@@ -80,6 +80,7 @@ test_one juice    "Game feel: the next-step chip, the boycott tally, trouble mar
 test_one prices   "Prices move, and the news of them comes true"
 test_one powers   "Powers: deed, then pay; the Trade road"
 test_one board    "Boards: eight places, ranks, meters, where each law lives, what each good is for"
+test_one goods    "Goods: every good has a job, the buying limit, the full storehouse"
 wait
 for n in "${!NAMES[@]}"; do
   echo "$((n + 6)). ${TITLES[$n]} (tools/tests/${NAMES[$n]}.js)"

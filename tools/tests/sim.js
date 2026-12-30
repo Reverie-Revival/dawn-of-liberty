@@ -205,11 +205,12 @@ function quick() {
   // 3b. Chunk A: no order limit, the same sector twice at rising prices, tier requirements
   const rich = JSON.parse(JSON.stringify(st)), ny = IDS.indexOf("newyork");
   rich.c[ny].coin = 500;
+  rich.c[ny].g = [50, 0, 99, 0, 30, 30];      // chunk 4: a full storehouse, so this asks about an order limit and not about the buying limit
   const lvl0 = rich.c[ny].s.slice();
   const many = ["farms", "lumber", "fisheries", "mills", "trading", "schools", "militia", "farms", "lumber"].map((s) => ({ type: "invest", sector: s }));
   const vm = S.validateOrders(rich, "newyork", { list: many.concat([{ type: "muster" }, { type: "petition" }]) });
   check(vm.ok, "no order limit: a long affordable list was refused (" + vm.errors.join("; ") + ")");
-  const flat = JSON.parse(JSON.stringify(rich)); flat.c[ny].s[0] = 0;       // farms from level 0: levels 1 and 2 are both tier 1
+  const flat = JSON.parse(JSON.stringify(rich)); flat.c[ny].s[0] = 0; flat.c[ny].g = st.c[ny].g.slice();       // farms from level 0: levels 1 and 2 are both tier 1
   const once = S.validateOrders(flat, "newyork", { list: [{ type: "invest", sector: "farms" }] }).cost;
   const tw = S.validateOrders(flat, "newyork", { list: [{ type: "invest", sector: "farms" }, { type: "invest", sector: "farms" }] });
   const twice = tw.cost;
@@ -273,6 +274,7 @@ function quick() {
   const A = JSON.parse(JSON.stringify(tie.c[0])), B = JSON.parse(JSON.stringify(tie.c[1]));
   B.s = A.s.slice(); B.g = A.g.slice(); ["coin", "gw", "pat", "con", "def", "sus", "fav", "svc", "inf", "ms", "ldr", "inv", "mi"].forEach((k) => { B[k] = A[k]; });
   B.pop = A.pop * 2; B.p0 = A.p0 * 2; B.w0 = A.w0; B.st = 0; A.st = 0; B.path = 0; A.path = 0;
+  A.pol = A.pol.map(() => 0); B.pol = B.pol.map(() => 0);      // chunk 4: held goods are valued by the people's needs, so both sell here
   tie.c[0] = A; tie.c[1] = B;
   const tr = S.finalScores(tie).scores;
   const rowA = tr.filter((r) => r.id === IDS[0])[0], rowB = tr.filter((r) => r.id === IDS[1])[0];
@@ -353,6 +355,7 @@ function quick() {
     {
       const s = stateAt(1768, 6), id = "massachusetts", ci = IDS.indexOf(id), c = s.c[ci];
       c.coin = 5000; c.g = c.g.map(() => 0);
+      const gentle = R.BUY_LIMIT; R.BUY_LIMIT = { base: 500, perTrading: 0 };      // chunk 4: this asks about prices, so the buying limit is out of the way (tools/tests/goods.js tests it)
       const list = [];
       for (let rep = 0; rep < 2; rep++) R.SECTORS.forEach((sec) => {
         if (list.length < 9 && S.validateOrders(s, id, { list: list.concat([{ type: "invest", sector: sec.id }]) }).ok) list.push({ type: "invest", sector: sec.id });
@@ -364,6 +367,7 @@ function quick() {
       const before = c.s.reduce((a, b) => a + b, 0), o = {}; IDS.forEach((x) => { o[x] = x === id ? { list } : S.computerOrders(s, x); });
       const r = S.resolveYear(s, o).state, after = r.c[ci].s.reduce((a, b) => a + b, 0);
       check(after - before === list.length, "orders accepted at their exact validated cost should all build: " + (after - before) + " of " + list.length);
+      R.BUY_LIMIT = gentle;
     }
     // 12c. Goods given away in a deal are gone before the building is built.
     {
@@ -414,7 +418,10 @@ function quick() {
     check(PK.length === 14 && PK[13] === "focus" && R.POLICY_NAMES.hold_timber.join() === "sell,keep,hold" && R.POLICY_DEFAULT.hold_timber === 0, "chunk I: six sell-or-hold laws that default to sell");
     // an old save has only seven laws: upgrade pads them with 'sell' and the year plays exactly as a fresh game does
     const play2 = (state) => { let s3 = JSON.parse(JSON.stringify(state)); for (let k = 0; k < 3; k++) { const o = {}; IDS.forEach((id) => { o[id] = S.computerOrders(s3, id); }); s3 = S.resolveYear(s3, o).state; } return s3; };
-    const fresh = S.newGame(11, { humans: [] }), old = JSON.parse(JSON.stringify(fresh));
+    const fresh = S.newGame(11, { humans: [] });
+    check(fresh.c[0].pol[hk("timber")] === 1 && fresh.c[0].pol[hk("cash")] === 0, "chunk 4: a new game keeps Timber and sells cash crops");
+    fresh.c.forEach((c) => { for (let n = 7; n < 13; n++) c.pol[n] = 0; });      // chunk 4: new games keep goods, so compare with one set to the old rule
+    const old = JSON.parse(JSON.stringify(fresh));
     old.c.forEach((c) => { c.pol = c.pol.slice(0, 7); }); delete old.mk;
     S.upgrade(old);
     check(old.c.every((c) => c.pol.length === PK.length && c.pol.slice(7).every((x) => x === 0)) && Array.isArray(old.mk), "chunk I: an old save is padded with sell and gets a market record");
