@@ -32,12 +32,16 @@ print(problems ? problems + " problem(s)" : "  ok: town lots and pins");
     towns.push({ id: "t" + i, x: x, y: y, w: i ? 24 : 70 });
   });
   const at = DolMarkers._placeFaces(towns, boxes, 24);
-  const rects = towns.map((t) => ({ l: at[t.id].x, t: at[t.id].y, r: at[t.id].x + t.w, b: at[t.id].y + 24 }));
+  // A face with no room beside its own town is left off; one carrying news (must) is always there.
+  if (Object.keys(at).length < 3) { problems++; print("  BUG: too many faces left off: " + Object.keys(at).length + " of 4 shown"); }
+  const all = DolMarkers._placeFaces(towns.map((t) => Object.assign({ must: true }, t)), boxes, 24);
+  if (towns.some((t) => !all[t.id])) { problems++; print("  BUG: a face with news was left off"); }
+  const rects = towns.filter((t) => at[t.id]).map((t) => ({ x: t.x, y: t.y, l: at[t.id].x, t: at[t.id].y, r: at[t.id].x + t.w, b: at[t.id].y + 24, w: t.w }));
   const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
   rects.forEach((r, i) => {
     if (boxes.some((b) => hit(r, b))) { problems++; print("  BUG: face " + i + " covers a town or its name"); }
     if (rects.some((q, j) => j > i && hit(r, q))) { problems++; print("  BUG: two faces overlap"); }
-    if (Math.hypot((r.l + r.r) / 2 - towns[i].x, (r.t + r.b) / 2 - towns[i].y) > 110) { problems++; print("  BUG: face " + i + " strayed from its town"); }
+    if (Math.hypot((r.l + r.r) / 2 - r.x, (r.t + r.b) / 2 - r.y) > r.w / 2 + 34) { problems++; print("  BUG: face " + i + " strayed from its town"); }
   });
   print(problems ? problems + " problem(s)" : "  ok: town faces");
 }

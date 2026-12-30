@@ -624,3 +624,272 @@ var DolActions = (function () {
 
   return { list: list, preview: preview, reasons: reasonsTable, events: events, jobName: jobName, plans: PLANS, meterRows: METER_ROWS, favorCard: favorCard, committeeTally: committeeTally };
 })();
+
+// ==== CHUNK 3: THE THREE LINES ON EVERY TILE (contract section 3) ===============================================================
+// DolActions.facts(entry) -> { costs: [{ text, lack }], now: [{ text, bad }], toward: "", why: "" } for ANY entry: a law choice, an order,
+// a building, an act, a swap, a power, a Council job or a Mission step. Cards, boards and town cards all draw these same three lines.
+// Every number comes from the engine: the building yield formula, the rules tables, or a dry run of the year (DolPlay.effects).
+(function () {
+  "use strict";
+  var A = DolActions;
+  var KEY = { provisions: "food", cash: "cash", timber: "timber", furs: "furs", rum: "rum", imports: "imports" };
+  var GOODS = ["food", "cash", "timber", "furs", "rum", "imports"];
+  function rules() { return DolSim.rules; }
+  function num(x) { var a = Math.abs(x); return a >= 10 ? String(Math.round(x)) : String(Math.round(x * 10) / 10); }
+  function coinWord(x) { return Math.abs(x) >= 1 ? String(Math.round(x)) : num(x); }
+  function name(k) { return DolPlay.goodName(k); }
+  function cap(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
+  function join(list) { return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]; }
+  function safe(fn, d) { try { var v = fn(); return v === undefined || v === null ? d : v; } catch (e) { return d; } }
+  function labour() { var m = DolPlay.meters(), R = rules(); return Math.min(R.LABOUR_MAX, Math.max(R.LABOUR_MIN, Math.sqrt(m.people / 1000) / 10)); }
+
+  // ---- 1. Deeds as plain sentences ("Make 2 swaps and build a trading house") -------------------------------------------------
+  var HOUSE = { trading: "trading house", shipyards: "shipyard", mills: "mill", fisheries: "fishery", lumber: "lumber camp", farms: "farm", plantations: "plantation", schools: "school", militia: "militia green" };
+  function deedSentence(parts) {
+    return cap(join((parts || []).map(function (p) {
+      if (p.kind === "swaps") return "make " + p.need + " swaps";
+      if (p.kind === "routeYears") return "ship on your route for " + p.need + " years";
+      var h = HOUSE[p.sector] || p.sector;
+      return p.need <= 1 ? "build a " + h : "grow your " + h + " to level " + p.need;
+    })));
+  }
+  function deedProgress(parts) {
+    return (parts || []).map(function (p) {
+      if (p.kind === "swaps") return p.have + " of " + p.need + " swaps";
+      if (p.kind === "routeYears") return p.have + " of " + p.need + " years";
+      var h = HOUSE[p.sector] || p.sector;
+      return p.need <= 1 ? (p.have >= 1 ? h + " built" : "no " + h + " yet") : h + " level " + p.have + " of " + p.need;
+    }).join(", ");
+  }
+  // One rung of a road (DolPlay.road(id).rungs[n]) -> the sentence for its deed. Order slot rungs say "Needs ...": turn it into "Do ...".
+  function rungDeed(rg) {
+    if (rg.parts) return deedSentence(rg.parts);
+    var d = String(rg.deed || "").replace(/^Needs /, "");
+    return /Mission steps?$/.test(d) ? "Do " + d : /goal met$/.test(d) ? "Meet " + d.replace(/ met$/, "") : cap(d);
+  }
+  // The engine's "Price Letters (swaps (a venture counts as two) 1 of 2)" -> "Price Letters: 1 of 2 swaps".
+  function tidyToward(t) {
+    var s = t.replace(" (a venture counts as two)", ""), m = /^(.*?) \((.*?) (\d+) of (\d+)\)$/.exec(s);
+    if (!m) return s;
+    var word = m[2].replace(" with a slipway", "");
+    if (word === "swaps" || word === "Mission steps" || /^years/.test(word)) return m[1] + ": " + m[3] + " of " + m[4] + " " + word;
+    return m[1] + ": " + word + (+m[4] > 1 ? " level " + m[3] + " of " + m[4] : "");
+  }
+
+  // ---- 2. Is this entry already in the draft (or the law you have chosen)? -----------------------------------------------------
+  function sameOrder(a, b) { return !!a && !!b && a.type === b.type && Object.keys(a).every(function (k) { return k === "cost" || k === "why" || k === "legal" || JSON.stringify(a[k]) === JSON.stringify(b[k]); }); }
+  function lawNow(key) { var d = DolPlay.draft(), L = DolPlay.legal(); return d.pol && d.pol[key] != null ? d.pol[key] : L.policies[key] ? L.policies[key].current : ""; }
+  function inDraft(e) {
+    if (e.policy) return lawNow(e.policy.key) === e.policy.value;
+    return DolPlay.draft().list.some(function (o) { return sameOrder(e.order, o); });
+  }
+  function oneOff(e) { var t = e.order && e.order.type; return !!t && t !== "invest" && t !== "power" && t !== "slot"; }
+  function rumUse(e) {
+    var o = e.order || {};
+    if (o.type === "muster") return "muster";
+    if (o.type === "job") return rules().JOBS.some(function (j) { return j.id === o.job && j.kind === "muster"; }) ? "muster" : null;
+    if (o.type === "recruit") return "recruit";
+    if (o.type === "act" && o.act === "market") return "market";
+    return null;
+  }
+
+  // ---- 3. Costs -----------------------------------------------------------------------------------------------------------------
+  function costsOf(e) {
+    var out = [], push = function (text, lack) { out.push({ text: text, lack: !!lack }); };
+    if (e.policy) return [{ text: "Free: it is a law", lack: false }];
+    var o = e.order || {}, c = e.cost || {}, m = DolPlay.meters(), chk = DolPlay.check(), mine = inDraft(e);
+    var total = c.total > 0 ? c.total : c.coin || 0, have = m.coin - (chk && chk.cost || 0) + (mine ? total : 0);
+    var goods = {}; Object.keys(c.goods || {}).forEach(function (k) { if (c.goods[k] > 0) goods[k] = c.goods[k]; });
+    if (o.type === "deal") { goods = {}; goods[KEY[o.give.good]] = o.give.amount; }
+    var pv = safe(function () { return DolPlay.preview(); }, null), short = false;
+    var goodRows = Object.keys(goods).map(function (k) {
+      var g = pv && pv.ok ? pv.goods[k] : null, stock = g ? g.now - g.ordered + (mine ? goods[k] : 0) : 0;
+      var lack = !!g && stock < goods[k] - 0.05; if (lack) short = true;
+      return { text: num(goods[k]) + " " + name(k), lack: lack };
+    });
+    var coin = c.coin || 0;
+    if (coin > 0) push(coinWord(coin) + " Coin", total > have + 0.001 && !short);
+    out = out.concat(goodRows);
+    if (short && o.type !== "deal" && total > coin + 0.5) push(coinWord(total) + " Coin with buying", total > have + 0.001);
+    if (c.goodwill) push(num(c.goodwill) + " Goodwill", m.goodwill < c.goodwill);
+    if (c.favor) push(num(c.favor) + " Crown Favor", m.favor < c.favor);
+    var use = rumUse(e), L = DolPlay.legal(), r = use && L.rum && L.rum[use];
+    if (r) push(r.units + " Rum" + (use === "market" ? " a year" : "") + " if you have it");
+    // yearly upkeep
+    var y = e.yieldNow;
+    if (e.kind === "build") {
+      var up = y ? y.upkeep : e.upkeep && e.upkeep.coin, used = y ? y.used : e.upkeep && e.upkeep.goods;
+      if (up > 0) push(num(up) + " Coin a year");
+      Object.keys(used || {}).forEach(function (k) { if (used[k] > 0) push(num(used[k]) + " " + name(k) + " a year"); });
+    } else if (o.type === "act") {
+      var a = rules().ACTS.filter(function (x) { return x.id === o.act; })[0];
+      if (a && a.yearly && a.yearly.coin < 0) push(num(-a.yearly.coin * labour()) + " Coin a year");
+    }
+    if (oneOff(e)) push("1 order slot");
+    if (!out.length) push("Free");
+    else if (out.length === 1 && out[0].text === "1 order slot") out.unshift({ text: "No Coin", lack: false });
+    return out;
+  }
+
+  // ---- 4. Now ------------------------------------------------------------------------------------------------------------------
+  var METERS = [["mood", "Contentment"], ["people", "people"], ["defense", "Defense"], ["patriot", "Patriot feeling"], ["influence", "Influence"], ["service", "Service"],
+    ["goodwill", "Goodwill"], ["favor", "Crown Favor"], ["frontier", "Frontier Peace"], ["trust", "Native trust"], ["suspicion", "Crown Suspicion", true], ["prices", "Prices", true]];
+  function sgn(v) { return (v > 0 ? "+" : "\u2212"); }
+  // The difference between two snapshots as chips. skip = goods already listed under Costs.
+  function diffChips(a, b, spent, skip, chips) {
+    var coin = b.coin - a.coin + spent;
+    if (Math.abs(coin) >= 1) chips.push({ text: sgn(coin) + coinWord(Math.abs(coin)) + " Coin this year", bad: coin < 0, score: "Wealth" });
+    GOODS.forEach(function (k) {
+      var made = b.goods[k].made - a.goods[k].made, end = b.goods[k].end - a.goods[k].end;
+      if (Math.abs(made) >= 0.1) chips.push({ text: sgn(made) + num(Math.abs(made)) + " " + name(k) + " made", bad: made < 0 });
+      else if (Math.abs(end) >= 0.1 && !skip[k]) chips.push({ text: sgn(end) + num(Math.abs(end)) + " " + name(k) + " in store", bad: end < 0 });
+    });
+    METERS.forEach(function (m) {
+      var d = b[m[0]] - a[m[0]], big = m[0] === "people" ? 50 : 0.1;
+      if (!(Math.abs(d) >= big) || (m[0] === "goodwill" && d < 0 && skip.goodwill) || (m[0] === "favor" && d < 0 && skip.favor)) return;
+      var v = m[0] === "people" ? String(Math.round(Math.abs(d))) : num(Math.abs(d));
+      chips.push({ text: m[0] === "people" ? sgn(d) + v + " people" : m[1] + " " + sgn(d) + v, bad: m[2] ? d > 0 : d < 0,
+        score: d > 0 && m[0] === "influence" ? "Influence" : d > 0 && m[0] === "service" ? "Service" : d > 0 && m[0] === "people" ? "People" : "" });
+    });
+  }
+  function nowOf(e) {
+    var chips = [], add = function (text, bad, score) { chips.push({ text: text, bad: !!bad, score: score || "" }); };
+    var o = e.order || {}, y = e.yieldNow;
+    if (e.kind === "build" && y) {
+      GOODS.forEach(function (k) { if (y.made[k] > 0.04) add("+" + num(y.made[k]) + " " + name(k) + " a year"); });
+      if (y.coin > 0.04) add("+" + num(y.coin) + " Coin a year", false, "Wealth");
+      var safeFx = safe(function () { return DolPlay.sectorYield(o.sector); }, null), fx = safeFx ? safeFx.effects : {};
+      if (fx.defense > 0) add("Defense +" + num(fx.defense) + " a year");
+      if (fx.patriot > 0) add("Patriot feeling +" + num(fx.patriot) + " a year");
+      if (fx.growthPct > 0) add("People grow " + num(fx.growthPct) + "% faster", false, "People");
+      if (fx.influence > 0) add("Influence +" + num(fx.influence), false, "Influence");
+      if (e.welcome === false) add("Mood falls in this town", true);
+    } else {
+      var spent = e.cost && (e.cost.total > 0 ? e.cost.total : e.cost.coin) || 0, skip = { goodwill: e.cost && e.cost.goodwill, favor: e.cost && e.cost.favor };
+      Object.keys(e.cost && e.cost.goods || {}).forEach(function (k) { if (e.cost.goods[k] > 0) skip[k] = true; });
+      if (rumUse(e)) skip.rum = true;
+      if (o.type === "invite" || (o.type === "recruit" && o.person)) add("Joins your Council");
+      if (o.type === "recruit" && !o.person) add("A new leader");
+      if (o.type === "mission") { var ms = safe(function () { return DolPlay.mission(); }, null); if (ms) add("Mission step " + Math.min(ms.needed, ms.done + 1) + " of " + ms.needed); }
+      if (o.type === "deal") { var gk = KEY[o.get.good]; add("+" + num(o.get.amount) + " " + name(gk)); skip[gk] = true; skip[KEY[o.give.good]] = true; }
+      if (e.gainNow > 0) add("+" + e.gainNow + " Coin now", false, "Wealth");
+      if (e.policy && lawNow(e.policy.key) === e.policy.value && lawCurrent(e.policy.key) === e.policy.value) add("Your law now: no change");
+      else if (o.type !== "power") {
+        var fxd = safe(function () { return DolPlay.effects(e.policy ? { key: e.policy.key, value: e.policy.value } : o); }, null);
+        if (fxd && fxd.ok) {
+          var list = [];
+          diffChips(fxd.without, fxd.with, o.type === "deal" || e.policy ? 0 : spent, skip, list);
+          if (o.type === "deal") list = list.filter(function (c) { return !/ in store$| made$/.test(c.text); });
+          if (e.gainNow > 0) list = list.filter(function (c) { return !/Coin this year$/.test(c.text); });
+          chips = chips.concat(list);
+        } else staticChips(e, add);
+      }
+    }
+    if (!chips.length) add(e.policy ? "Nothing changes this year" : String((e.pros && e.pros[0]) || e.what || "A step along your own road").replace(/\.$/, ""));
+    var good = chips.filter(function (c) { return !c.bad; }), bad = chips.filter(function (c) { return c.bad; });
+    return good.slice(0, 4).concat(bad.slice(0, 3));
+  }
+  function lawCurrent(key) { var L = DolPlay.legal(); return L.policies[key] ? L.policies[key].current : ""; }
+  // The engine would not take the order (so there is no dry run): the rules tables' own numbers for it.
+  var FX_NAMES = { pat: "Patriot feeling", sus: "Crown Suspicion", fav: "Crown Favor", inf: "Influence", un: "Unity", con: "Contentment", def: "Defense", fp: "Frontier Peace", gw: "Goodwill", nt: "Native trust", pl: "Prices" };
+  function staticChips(e, add) {
+    var o = e.order || {}, src = o.type === "act" ? rules().ACTS.filter(function (x) { return x.id === o.act; })[0] : o.type === "job" ? rules().JOBS.filter(function (x) { return x.id === o.job; })[0] : null;
+    if (!src) return;
+    [[src.now || src.fx, ""], [src.yearly, " a year"]].forEach(function (pair) {
+      var f = pair[0] || {};
+      Object.keys(FX_NAMES).forEach(function (k) {
+        if (!f[k] || (k === "gw" && f[k] < 0 && e.cost.goodwill) || (k === "fav" && f[k] < 0 && e.cost.favor)) return;
+        add(FX_NAMES[k] + " " + sgn(f[k]) + num(Math.abs(f[k])) + pair[1], k === "sus" || k === "pl" ? f[k] > 0 : f[k] < 0);
+      });
+      if (f.popPct) add(sgn(f.popPct) + num(Math.abs(f.popPct)) + "% people" + pair[1], f.popPct < 0, f.popPct > 0 ? "People" : "");
+      if (pair[1] && f.coin > 0) add("+" + num(f.coin * labour()) + " Coin a year", false, "Wealth");
+    });
+  }
+
+  // ---- 5. Toward: one true thing, or nothing ---------------------------------------------------------------------------------
+  var planMemo = { key: "", plans: [] };
+  function plansNow() {
+    var key = DolPlay.player() + "|" + DolPlay.year() + "|" + JSON.stringify(DolPlay.draft());
+    if (planMemo.key !== key) planMemo = { key: key, plans: safe(function () { return DolPlay.plans(); }, []) };
+    return planMemo.plans;
+  }
+  function stepFits(st, e) {
+    var o = e.order || {}, p = e.policy || {};
+    if (st.kind === "act") return o.type === "act" && o.act === st.act;
+    if (st.kind === "care") return o.type === "act" && (o.act === "relief" || o.act === "market");
+    if (st.kind === "resolves") return o.act === "resolves" || o.job === "mason-resolves" || o.job === "speak";
+    if (st.kind === "boycotts") return p.key === "boycott" && p.value === "join";
+    if (st.kind === "leaders") return o.type === "recruit";
+    if (st.kind === "aid") return o.type === "aid" && o.to === "common";
+    if (st.kind === "ventures") return o.type === "venture";
+    if (st.kind === "trust") return o.act === "envoys";
+    if (st.kind === "west") return p.key === "west" && p.value === "push";
+    if (st.kind === "level" || st.kind === "newLevel") return o.type === "invest" && o.sector === st.sector;
+    if (st.kind === "tradeLevels") return o.type === "invest" && ["fisheries", "shipyards", "mills", "trading"].indexOf(o.sector) >= 0;
+    return false;
+  }
+  function planStep(e) {
+    var tracks = rules().PLAN_TRACKS, now = plansNow(), hit = null;
+    now.forEach(function (t, k) {
+      t.steps.forEach(function (s, j) {
+        var def = tracks[k].steps[j];
+        if (!s.done && def && stepFits(def, e) && (!hit || (t.focus && !hit.focus))) hit = { focus: t.focus, text: t.name + " plan: " + s.name };
+      });
+    });
+    return hit ? hit.text : "";
+  }
+  function nextBuilding(e) {
+    var t = e.tier, o = e.order || {};
+    if (!t || !t.nextName || o.type !== "invest") return "";
+    var tier = rules().TIERS[o.sector][t.n];
+    return tier ? t.nextName + " (level " + tier.levels[0] + ")" : "";
+  }
+  function towardOf(e, now) {
+    var o = e.order || {};
+    if (e.order && o.type !== "power") {
+      var b = safe(function () { return DolPlay.buildsToward(o); }, []);
+      if (b.length) return tidyToward(b[0].text) + (b[0].done ? " (this finishes it)" : "");
+    }
+    if (o.type === "mission") { var ms = safe(function () { return DolPlay.mission(); }, null); if (ms) return "your Mission: " + Math.min(ms.needed, ms.done + 1) + " of " + ms.needed + " steps"; }
+    var next = nextBuilding(e); if (next) return next;
+    var step = safe(function () { return planStep(e); }, ""); if (step) return step;
+    var score = now.filter(function (c) { return !c.bad && c.score; })[0];
+    return score ? "your " + score.score + " score" : "";
+  }
+
+  // ---- 6. A power on the road, as an entry ------------------------------------------------------------------------------------
+  function powerEntry(roadId, n) {
+    var r = safe(function () { return DolPlay.road(roadId); }, null), rg = r && r.rungs[n];
+    if (!rg) return null;
+    var why = "";
+    if (rg.owned) why = "Yours for good.";
+    else if (rg.ordered) why = "";
+    else if (!rg.next) why = "Buy " + r.rungs[n - 1].name + " first.";
+    else if (!rg.met) why = "First: " + rungDeed(rg).toLowerCase() + ".";
+    else if (!rg.legal) why = "Not now: " + (rg.why || "you cannot buy it") + ".";
+    else { var can = safe(function () { return DolPlay.canAdd(roadId === "mission" ? { type: "slot" } : { type: "power", road: roadId }); }, { ok: true }); if (!can.ok && !rg.route) why = can.why; }
+    return { id: "power:" + roadId + ":" + (n + 1), kind: "power", label: rg.name, what: rg.what, cost: { coin: rg.cost, goods: {}, total: rg.cost }, upkeep: { coin: 0, goods: {} },
+      pros: [rg.what], cons: ["Costs " + coinWord(rg.cost) + " Coin, and Coin spent on a power does not count as Wealth."], touches: {}, goodFor: [], rung: rg, road: r, n: n,
+      order: roadId === "mission" ? { type: "slot" } : { type: "power", road: roadId }, legal: !why, why: why };
+  }
+  function powerFacts(e) {
+    var rg = e.rung, m = DolPlay.meters(), chk = DolPlay.check(), now = [];
+    var costs = rg.owned ? [{ text: "Paid", lack: false }] : [{ text: coinWord(rg.cost) + " Coin", lack: !rg.ordered && rg.cost > m.coin - (chk && chk.cost || 0) + 0.001 }];
+    if (!rg.owned && rg.today && rg.today.kind === "route" && rg.today.coin >= 1) now.push({ text: "About +" + Math.round(rg.today.coin) + " Coin a year", bad: false });
+    if (!rg.owned && rg.today && rg.today.kind === "sight" && rg.today.coin >= 1) now.push({ text: "Waiting to sell is worth +" + Math.round(rg.today.coin) + " Coin", bad: false });
+    now.push({ text: e.what.replace(/\.$/, ""), bad: false });
+    var nx = e.road.rungs[e.n + 1];
+    return { costs: costs, now: now, toward: nx ? nx.name + ", the next power" : "", why: e.why };
+  }
+
+  function facts(e) {
+    if (e.kind === "power") return powerFacts(e);
+    var mine = inDraft(e), why = "";
+    if (e.legal === false && !mine) why = /^(Not now|Opens|First)/.test(e.why || "") ? e.why : "Not now: " + (e.why || "not allowed");
+    var now = nowOf(e);
+    return { costs: costsOf(e), now: now.map(function (c) { return { text: c.text, bad: c.bad }; }), toward: why ? "" : towardOf(e, now), why: why };
+  }
+
+  A.facts = facts; A.inDraft = inDraft; A.powerEntry = powerEntry; A.deedSentence = deedSentence; A.deedProgress = deedProgress; A.rungDeed = rungDeed; A.tidyToward = tidyToward;
+})();
+// ==== end of chunk 3 ==============================================================================================================

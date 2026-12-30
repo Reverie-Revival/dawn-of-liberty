@@ -670,8 +670,9 @@
       if (!shown(e) || e.classList.contains("wide")) return;   // an expanded desk covers the map on purpose: do not squeeze the colony into the sliver beside it
       // a letter on a narrow screen is a sheet in the middle, read and put away: the map stays where it is under it
       if (W < 900 && have("DolLetters") && DolLetters.isLetter(e.dataset.kind)) return;
-      const w = e.offsetWidth, x = e.offsetLeft;
-      if (w >= W * BAND_SHEET_SHARE) band.b = Math.max(band.b, H - e.offsetTop + g);
+      const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-zoom")) || 1;   // very wide screens zoom the panels (board.css)
+      const w = e.offsetWidth * z, x = e.offsetLeft * z;
+      if (w >= W * BAND_SHEET_SHARE) band.b = Math.max(band.b, H - e.offsetTop * z + g);
       else if (x + w / 2 < W / 2) band.l = Math.max(band.l, x + w + g);
       else band.r = Math.max(band.r, W - x + g);
     });

@@ -518,12 +518,12 @@ var DolCards = (function () {
   // the screens still open and say "not available yet" instead of breaking.
   // `keys` lists the names the engine side may use for a good; the first one found in the preview wins.
   const GOOD_DEFS = [
-    { id: "food",    name: "Food",             keys: ["food", "provisions"],                    icon: "food",    tip: "Your people eat it. What is left is sold for Coin. If you run short, Coin buys more and towns grumble." },
+    { id: "food",    name: "Food",             keys: ["food", "provisions"],                    icon: "food",    tip: "Grows families: your people eat it, and a full storehouse helps them grow. What is left is sold for Coin. If you run short, Coin buys more and towns grumble." },
     { id: "tobacco", name: "Tobacco",          keys: ["tobacco", "cash", "cashcrops", "cash_crops"], icon: "tobacco", tip: "Your colony's cash crop: shipped and sold each year for Coin (Britain takes about a tenth)." },
-    { id: "timber",  name: "Timber",           keys: ["timber", "naval"],                       icon: "timber",  tip: "Builds fisheries and shipyards, and shipyards burn it every year. Six are kept; the rest is sold." },
+    { id: "timber",  name: "Timber",           keys: ["timber", "naval"],                       icon: "timber",  tip: "Builds everything: every building but the lumber camp takes some, and shipyards burn it every year." },
     { id: "furs",    name: "Furs",             keys: ["furs"],                                  icon: "furs",    tip: "Comes from the land only, and is sold; no building makes it." },
-    { id: "rum",     name: "Rum",              keys: ["rum", "molasses"],                       icon: "rum",     tip: "Made by mills. A new mill needs Rum to build, so keep some. The rest is sold." },
-    { id: "imports", name: "Imported Goods",   keys: ["imports", "imported", "importedgoods"],  icon: "imports", tip: "Cloth, tools and glass from Britain. Your people use some each year; trading houses bring some, the rest is bought. Schools, militia and trading houses need them to build. In a boycott you cannot buy them." }
+    { id: "rum",     name: "Rum",              keys: ["rum", "molasses"],                       icon: "rum",     tip: "Brings people together: market days, a muster, inviting a leader and hosting a Congress work better with some. Made by mills." },
+    { id: "imports", name: "Imported Goods",   keys: ["imports", "imported", "importedgoods"],  icon: "imports", tip: "Equips your colony: cloth, tools and glass from Britain. Your people use some each year; trading houses bring some, the rest is bought. Schools, militia and trading houses need them to build. In a boycott you cannot buy them." }
   ];
   // One table of names for the whole game lives in DolPlay.goodName (the cash crop differs by colony), so every screen agrees.
   // The card's own "tobacco" is the engine's "cash" good. Fallback: the card's own plain name.
@@ -576,7 +576,7 @@ var DolCards = (function () {
   // One purpose line per good (the six goods table of the Opus review): what it is for, with this colony's real numbers when we have them.
   function purposeOf(r) {
     const used = r.used != null && r.used >= 0.5 ? " (about " + fmt(r.used) + " a year)" : "";
-    if (r.id === "food") return "Your people eat it" + used + ", more as they grow. What is left is sold for Coin. If you run short, Coin buys more and towns grumble.";
+    if (r.id === "food") return "Your people eat it" + used + ", more as they grow. A full storehouse helps families grow. What is left is sold for Coin. If you run short, Coin buys more and towns grumble.";
     if (r.id === "tobacco") return r.name + " is your cash crop: " + (r.made != null && r.made >= 0.5 ? "about " + fmt(r.made) + " a year, " : "") + "all of it shipped and sold each year (Britain takes about a tenth). That is why the store shows 0.";
     if (r.id === "imports") return "Cloth, tools and glass from Britain. Your people use some" + used + "; trading houses bring some, the rest is bought. Schools, militia and trading houses need them to build. In a boycott you cannot buy them.";
     return r.tip;
@@ -594,46 +594,30 @@ var DolCards = (function () {
     if (bought > 0.04) bits.push("bought " + fmt(bought));
     if (r.end != null && r.now != null) { const extra = (r.end - r.now) - sum; if (Math.abs(extra) >= 0.05) { bits.push((extra < 0 ? "used by orders " : "from orders ") + fmt(Math.abs(extra))); sum += extra; } }
     if (!bits.length) return "";
-    return "next year: " + bits.join(", ") + (bits.length > 1 ? " = " + (sum >= 0 ? "+" : "\u2212") + fmt(Math.abs(sum)) : "");
+    return "next year: " + bits.join(", ") + (bits.length > 1 ? " = " + (sum > -0.05 ? "+" : "\u2212") + fmt(Math.abs(sum)) : "");
   }
 
-  // ---- The four slots: You get / It costs / It makes worse / Good for (chunk H) -------------------------------------------------------
+  // ---- Good for, and the small chips inside "More" (the three lines themselves are DolBoard.tile + DolActions.facts) --------------
   // Chips: a small pill with a DolMarkers icon and a few words. Green = you get, red = it costs or makes worse. `Good for` shows the plan icons.
   // The data comes from the action catalogue (entry.chips, entry.goodFor, entry.payback); nothing here works out a number.
   const PLAN_ICON = { merchant: "trading", grower: "farms", courtier: "britain", patriot: "mission", statesman: "unity", frontiersman: "frontier" };
   const PLAN_SHORT = { merchant: "Merchant", grower: "Grower", courtier: "Courtier", patriot: "Patriot", statesman: "Statesman", frontiersman: "Frontiersman" };
   const PLAN_TIP = { merchant: "The Merchant plan: get rich by trade.", grower: "The Grower plan: fill the land with happy people.", courtier: "The Courtier plan: work with the Crown.",
     patriot: "The Patriot plan: lead the cause.", statesman: "The Statesman plan: make friends among the colonies.", frontiersman: "The Frontiersman plan: expand west." };
-  const CHIP_TIP = { get: "You get", cost: "It costs", worse: "It makes worse" };
   function chipNode(c, cls) {
-    const s = el("span", "slotchip " + cls);
-    if (CHIP_TIP[cls]) { s.dataset.tip = CHIP_TIP[cls]; s.dataset.tipText = c.text; }
-    if (c.icon && typeof DolMarkers !== "undefined" && DolMarkers.icon) s.appendChild(DolMarkers.icon(c.icon, 16));
-    s.appendChild(el("span", null, c.text));
-    return s;
+    const t = el("span", "slotchip " + cls);
+    if (c.icon && typeof DolMarkers !== "undefined") { const im = safe(function () { return DolMarkers.icon(c.icon, 15); }, null); if (im) t.appendChild(im); }
+    t.appendChild(document.createTextNode(c.text));
+    return t;
   }
-  function slotRow(label, cls, chips) {
-    const row = el("div", "slotrow " + cls); row.appendChild(el("b", "slotlab", label));
-    const box = el("span", "slotchips"); chips.forEach(function (c) { box.appendChild(chipNode(c, cls)); }); row.appendChild(box);
+  // "Good for": the ways to play this choice serves (kept under "More"; the plan set on the player mat is marked).
+  function goodForNode(e) {
+    const plans = typeof DolActions !== "undefined" ? DolActions.plans : null;
+    if (!e || !e.goodFor || !e.goodFor.length || !plans) return null;
+    const row = el("div", "dc-goodfor"); row.appendChild(el("span", "slotlabel", "Good for"));
+    const lean = safe(function () { return plays().focus().current; }, "none");
+    e.goodFor.forEach(function (k) { const c = chipNode({ text: plans[k] || k, icon: "" }, "goodfor" + (k === lean ? " lean" : "")); row.appendChild(c); });
     return row;
-  }
-  function slotsNode(e) {
-    if (!e || !e.chips || !e.goodFor) return null;
-    const box = el("div", "dc-slots"); box.dataset.slots = "1";
-    box.appendChild(slotRow("You get", "get", e.chips.gets));
-    box.appendChild(slotRow("It costs", "cost", e.chips.costs));
-    box.appendChild(slotRow("It makes worse", "worse", e.chips.worse));
-    const row = el("div", "slotrow plans"); row.appendChild(el("b", "slotlab", "Good for"));
-    const pl = el("span", "slotchips");
-    const lean = safe(function () { return plays().focus().current; }, "none");      // the plan set on the player mat is marked on every card
-    e.goodFor.forEach(function (k) {
-      const c = el("span", "slotchip plan" + (k === lean ? " focus" : "")); c.dataset.tip = PLAN_SHORT[k] || k; c.dataset.tipText = (PLAN_TIP[k] || k) + (k === lean ? " This is your focus." : "");
-      if (typeof DolMarkers !== "undefined" && DolMarkers.icon) c.appendChild(DolMarkers.icon(PLAN_ICON[k] || "mission", 16));
-      c.appendChild(el("span", null, PLAN_SHORT[k] || k)); pl.appendChild(c);
-    });
-    row.appendChild(pl); box.appendChild(row);
-    if (e.payback) box.appendChild(el("p", "slotpay", e.payback));
-    return box;
   }
 
   // ---- The fold-out: "Pros · Cons · Next year" ----------------------------------------------------------------------
@@ -778,7 +762,7 @@ var DolCards = (function () {
     const list = (Array.isArray(acts) ? acts : [acts]).filter(Boolean);
     if (!list.length) return null;
     const wrap = el("div", "dc-fold");
-    const tog = button("Pros · Cons · Next year", "dc-foldbtn", null);
+    const tog = button("More", "dc-foldbtn", null); tog.title = "Pros, cons and next year";
     tog.setAttribute("aria-expanded", "false");
     if (!proconMarked && !(opts && opts.noTut)) { proconMarked = true; tog.dataset.tut = "procon"; }
     const body = el("div", "dc-foldbody"); body.hidden = true;
@@ -796,9 +780,13 @@ var DolCards = (function () {
           (a.cons || []).forEach(function (t) { cons.appendChild(el("li", null, t)); });
           if (!pros.children.length) pros.appendChild(el("li", "none", "No pros listed yet."));
           if (!cons.children.length) cons.appendChild(el("li", "none", "No cons listed yet."));
-          cols.appendChild(pros); cols.appendChild(cons); blk.appendChild(cols);
+          cols.appendChild(pros); cols.appendChild(cons);
+          if (a.what) blk.appendChild(el("p", "dc-what", a.what));
+          blk.appendChild(cols);
           blk.appendChild(impactNode(impactRows(a, ctx)));
-          if (opts && opts.touches && list.length === 1) recolourTouches(opts.touches, lastRawPreview);
+          if (a.payback) blk.appendChild(el("p", "dc-payback", a.payback));
+          const gf = goodForNode(a); if (gf) blk.appendChild(gf);
+          const tn = touchesNode(a); if (tn) { recolourTouches(tn, lastRawPreview); blk.appendChild(tn); }
           body.appendChild(blk);
         });
       }
@@ -887,7 +875,7 @@ var DolCards = (function () {
     "Each year, read your letters, then decide: build in your towns, set your laws, and use your Council.",
     "Watch the bar at the top: Coin and goods go down as you add orders.",
     "Press End the year. All thirteen colonies play out the year together, and you see how it went.",
-    "Every choice has a price: open Pros \u00b7 Cons \u00b7 Next year to see it before you decide."
+    "Every choice shows what it Costs, what you get Now and what it builds Toward. Open More for the long numbers."
   ];
   const MISSION_DESK = "mission";   // where the Mission step is ordered (panels.js ORDER_DESK)
   let ovTab = "score";
@@ -1078,7 +1066,7 @@ var DolCards = (function () {
   function actionNode(a, spec) {
     if (a.note) return el("p", "dc-note", a.note);
     const wrap = el("div", "dc-act");
-    const b = button(a.label, "dc-btn", function () {
+    const run = function () {
       const D = plays(); if (!D) return;
       let r;
       if (a.policy && has(D, "setPolicy")) { r = safe(function () { return D.setPolicy(a.policy.key, a.policy.value); }, { ok: false, errors: ["The game isn't ready yet."] }); if (r && r.ok !== false) { say("policy:set", { key: a.policy.key, value: a.policy.value }); render(spec, a.after || "Law set."); return; } }
@@ -1087,16 +1075,28 @@ var DolCards = (function () {
         if (r && r.ok) { say("order:add", { order: r.order || a.order }); render(spec, a.after || "Added to your orders."); return; }
       }
       render(spec, "That didn't work: " + ((r && r.errors && r.errors[0]) || "try again") + ".");
-    });
+    };
+    if (a.act && typeof DolBoard !== "undefined" && DolBoard.tile && typeof DolActions !== "undefined" && DolActions.facts) {
+      const f = safe(function () { return DolActions.facts(a.act); }, null);
+      if (f) {
+        const off = !a.legal;
+        if (off && a.why) f.why = /^(Not now|Opens|First)/.test(a.why) ? a.why : "Not now: " + a.why + ".";
+        if (off) f.toward = "";
+        const t = DolBoard.tile({ key: "card:" + a.act.id, name: a.label.replace(/: \d+ Coin$/, ""), sub: off ? "" : a.hint || "", facts: f, off: off, press: off ? function () {} : run,
+          ghost: a.policy ? { key: a.policy.key, value: a.policy.value } : a.order,
+          extra: [foldout(a.act, a.ctx, {})] });
+        wrap.appendChild(t); tierExtras(a, wrap);
+        return wrap;
+      }
+    }
+    const b = button(a.label, "dc-btn", run);
     if (!a.legal) { b.disabled = true; wrap.classList.add("off"); }
     wrap.appendChild(b);
     tierExtras(a, wrap);
     const why = !a.legal ? (a.why ? (/^Not now/.test(a.why) ? a.why : "Not now: " + a.why + ".") : "Not possible right now.") : (a.what || a.hint || "");
     if (why) wrap.appendChild(el("small", null, why));
     const toward = typeof DolPowers !== "undefined" ? DolPowers.line(a.order) : null; if (toward) wrap.appendChild(toward);
-    if (a.act && a.act.chips) { const sn = slotsNode(a.act); if (sn) wrap.appendChild(sn); }
-    else if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
-    if (a.act) { const tn = touchesNode(a.act); if (tn) wrap.appendChild(tn); const f = foldout(a.act, a.ctx, { touches: tn }); if (f) wrap.appendChild(f); }
+    if (a.costLine) wrap.appendChild(el("small", "dc-cost", "Costs: " + a.costLine + "."));
     return wrap;
   }
 
@@ -1173,6 +1173,6 @@ var DolCards = (function () {
   }
   function isOpen() { return !!current; }
   // economy() and foldout() are shared with panels.js (resource bar, Assembly, Ledger) so the numbers are worked out in one place.
-  return { _flipList: flipList, open: open, close: close, isOpen: isOpen, economy: economy, books: books, goodDefs: GOOD_DEFS, slotsNode: slotsNode, purposeOf: purposeOf, flowWords: flowWords, foldout: foldout, touchesNode: touchesNode, recolourTouches: recolourTouches, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
+  return { _flipList: flipList, open: open, close: close, isOpen: isOpen, economy: economy, books: books, goodDefs: GOOD_DEFS, goodForNode: goodForNode, purposeOf: purposeOf, flowWords: flowWords, foldout: foldout, touchesNode: touchesNode, recolourTouches: recolourTouches, findAction: findAction, actionsFor: actionsFor, fmt: fmt, sgn: sgn, costText: costText, soonNode: soonNode, comingSoonList: comingSoonList,
     beginDraw: function () { actCache = {}; proconMarked = false; } };
 })();

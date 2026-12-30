@@ -1052,7 +1052,7 @@ var DolPlay = (function () {
   }
   function previewKey(d, extra) { return G.player + "|" + G.state.year + "|" + JSON.stringify(d) + (extra ? "|" + JSON.stringify(extra) : ""); }
   function cached(key, make) {
-    if (pc && pc.size > 40) pc = null;     // a long session of clicking must not pile up copies
+    if (pc && pc.size > 160) pc = null;     // a long session of clicking must not pile up copies
     if (!pc) pc = { size: 0, items: {} };
     if (!pc.items[key]) { pc.items[key] = make(); pc.size++; }
     return copy(pc.items[key]);
@@ -1194,7 +1194,56 @@ var DolPlay = (function () {
   }
   // ==== end of chunk 2 ===========================================================================================
 
+  // ==== CHUNK 3 (the tiles and the ghost numbers): new functions only ==============================================
+  function runOn(state, d) {
+    var orders = {}, comp = computerSet();
+    sim().ids.forEach(function (id) { orders[id] = id === G.eid ? engineOrders(d) : comp[id]; });
+    return sim().resolveYear(state, orders);
+  }
+  function cleanOf(o) { var c = {}; ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (o && o[k] !== undefined) c[k] = copy(o[k]); }); return c; }
+  function sameAs(a, b) { return ORDER_FIELDS.concat(TAG_FIELDS).every(function (k) { return JSON.stringify(a[k]) === JSON.stringify(b[k]); }); }
+  // What the colony looks like at the end of a year that was played on a copy.
+  function snapOf(r) {
+    var i = sim().ids.indexOf(G.eid), c = r.state.c[i], rep = r.report[G.eid], goods = {};
+    rules().GOODS.forEach(function (gd, g) { goods[GOOD_KEYS[gd.id]] = { end: c.g[g], made: rep.goods[gd.id].made, used: rep.goods[gd.id].used }; });
+    return { coin: c.coin, people: colonyPeople(r.state, G.eid), mood: c.con, suspicion: c.sus, favor: c.fav, defense: c.def, patriot: c.pat, influence: c.inf,
+      service: c.svc, goodwill: c.gw, frontier: c.fp, prices: c.pl, trust: c.nt, goods: goods };
+  }
+  // GHOST NUMBERS: the year's end with this draft, without and with one more order or law ({ key, value }). The "with" side is exactly what
+  // done() would give (the same dry run as preview). added = the order is already in the draft, so "without" is the draft with it taken out.
+  // { ok: false } when the engine would not take it (the screens then show no ghost).
+  function ghost(extra, added) {
+    need();
+    if (isOver() || !extra) return { ok: false };
+    var a = copy(G.draft), b = copy(G.draft);
+    if (extra.key !== undefined) b.pol[extra.key] = extra.value;
+    else {
+      var o = cleanOf(extra);
+      if (added) { var at = -1; a.list.forEach(function (x, k) { if (at < 0 && sameAs(x, o)) at = k; }); if (at < 0) return { ok: false }; a.list.splice(at, 1); }
+      else { if (tagProblem(o, o.type === "invest" ? sameSectorCount(o.sector) : undefined)) return { ok: false }; b.list.push(o); }
+    }
+    if (!sim().validateOrders(G.state, G.eid, engineOrders(a)).ok || !sim().validateOrders(G.state, G.eid, engineOrders(b)).ok) return { ok: false };
+    return cached(previewKey(b, ["ghost", a]), function () { return { ok: true, without: snapOf(runOn(G.state, a)), with: snapOf(runOn(G.state, b)) }; });
+  }
+  // WHAT ONE THING DOES BY ITSELF, for the "Now" line on a tile: the year with only this order (and your laws) against the year without it, on a
+  // copy with a very full chest, so a choice you cannot pay for yet still shows its real numbers. For a law: that choice against the law you have now.
+  function effects(extra) {
+    need();
+    if (isOver() || !extra) return { ok: false };
+    var a = { pol: copy(G.draft.pol), list: [], path: G.draft.path }, b;
+    if (extra.key !== undefined) { delete a.pol[extra.key]; b = copy(a); b.pol[extra.key] = extra.value; }
+    else { b = copy(a); b.list.push(cleanOf(extra)); }
+    return cached(previewKey(b, ["effects", a]), function () {
+      var rich = sim().restore(sim().snapshot(G.state));
+      rich.c[sim().ids.indexOf(G.eid)].coin += 100000;
+      if (!sim().validateOrders(rich, G.eid, engineOrders(a)).ok || !sim().validateOrders(rich, G.eid, engineOrders(b)).ok) return { ok: false };
+      return { ok: true, without: snapOf(runOn(rich, a)), with: snapOf(runOn(rich, b)) };
+    });
+  }
+  // ==== end of chunk 3 ===========================================================================================
+
   return {
+    ghost: ghost, effects: effects,
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,

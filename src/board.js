@@ -63,6 +63,7 @@ var DolBoard = (function () {
   // meter: { label, text (the value in words), note (what is happening now), value, min, max, bands: [{ to, cls: "bad"|"mid"|"good", label }] }
   function meterNode(m) {
     var box = el("div", "bd-meter"), min = m.min || 0, max = m.max || 100, from = min;
+    if (m.key) { box.dataset.meter = m.key; box.dataset.min = min; box.dataset.max = max; }
     var head = el("div", "bd-mhead"); head.appendChild(el("b", null, m.label + " " + m.text)); head.appendChild(el("span", null, m.note || "")); box.appendChild(head);
     var bar = el("div", "bd-bar"), words = el("div", "bd-bands");
     m.bands.forEach(function (band) {
@@ -104,7 +105,8 @@ var DolBoard = (function () {
     var words = el("span", "bd-roadwords");
     if (next) {
       words.appendChild(document.createTextNode("Next: ")); words.appendChild(el("b", null, next.name));
-      words.appendChild(document.createTextNode(next.ordered ? ". In your orders." : next.met ? ". Deed done: " + Math.round(next.cost) + " Coin." : ". " + next.deed + ", then " + Math.round(next.cost) + " Coin."));
+      var deed = safe(function () { return DolActions.rungDeed(next); }, next.deed);
+      words.appendChild(document.createTextNode(next.ordered ? ". In your orders." : next.met ? ". Deed done: " + Math.round(next.cost) + " Coin." : ". " + deed + ", then pay " + Math.round(next.cost) + " Coin."));
     } else words.textContent = "All three powers are yours.";
     b.appendChild(words);
     b.setAttribute("aria-label", words.textContent + " Open the powers.");
@@ -137,6 +139,56 @@ var DolBoard = (function () {
     if (spec.notice) { var n = el("p", "dnotice", spec.notice); n.setAttribute("role", "status"); host.appendChild(n); }
     if (spec.road) host.appendChild(spec.road);
     return body;
+  }
+
+  // ---- 3b. THE ONE TILE (contract section 3): every order, law choice, building, act, swap and power is drawn by this ----------------
+  // lines(f): f = DolActions.facts(entry). Costs (red where you lack it), Now (good first, then bad in red), then Toward, or why not.
+  function lines(f) {
+    var box = el("span", "tl-lines");
+    function row(label, cls, parts) {
+      var r = el("span", "tl-row " + cls); r.appendChild(el("span", "tl-k", label));
+      var v = el("span", "tl-v"); parts.forEach(function (p) { v.appendChild(el("span", "tl-chip" + (p.bad || p.lack ? " bad" : ""), p.text)); }); r.appendChild(v); box.appendChild(r);
+    }
+    row("Costs", "costs", f.costs);
+    row("Now", "now", f.now);
+    if (f.why) box.appendChild(el("span", "tl-why", f.why));
+    else if (f.toward) row("Toward", "toward", [{ text: f.toward }]);
+    return box;
+  }
+  // PREVIEW: pointing at a tile shows ghost numbers (panels.js draws them on the goods bar and the board's meter). A finger has no hover,
+  // so the first tap previews and shows "Add this order"; a mouse click acts at once.
+  var lastPointer = "mouse", armed = null;
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("pointerdown", function (e) { lastPointer = e.pointerType || "mouse"; }, true);
+  function ghostOf(o) { if (api.onGhost) api.onGhost(o && o.ghost ? o.ghost : null, !!(o && o.added)); }
+  function disarm() { if (armed) { var a = armed; armed = null; if (a.node.parentNode) a.node.parentNode.removeChild(a.node); a.tile.classList.remove("armed"); } }
+  // o: { key, name, tag, sub, facts, on, off, radio, press, nav (a press only opens something), arm (the touch button's words),
+  //      ghost (order or { key, value }), added, extra ([nodes under the button]) }
+  function tile(o) {
+    var t = el("div", "tl" + (o.on ? " on" : "") + (o.off ? " off" : ""));
+    var b = button("", "tl-btn"); if (o.key) b.dataset.key = o.key;
+    var top = el("span", "tl-top"); top.appendChild(el("b", null, o.name)); if (o.tag) top.appendChild(el("em", null, o.tag)); b.appendChild(top);
+    if (o.sub) b.appendChild(el("span", "tl-sub", o.sub));
+    if (o.facts) b.appendChild(lines(o.facts));
+    if (o.radio) { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", o.on ? "true" : "false"); }
+    else if (!o.nav) b.setAttribute("aria-pressed", o.on ? "true" : "false");
+    if (o.off) b.setAttribute("aria-disabled", "true");
+    b.addEventListener("click", function () {
+      var finger = lastPointer !== "mouse";
+      if (finger && !o.nav && !o.off && !(o.on && !o.added) && !(armed && armed.tile === t)) {
+        disarm(); ghostOf(o);
+        var go = button(o.added ? "Take it back" : o.arm || "Add this order", "tl-add", function () { disarm(); ghostOf(null); o.press(); });
+        t.classList.add("armed"); t.insertBefore(go, b.nextSibling); armed = { tile: t, node: go };
+        return;
+      }
+      disarm(); ghostOf(null); o.press();
+    });
+    b.addEventListener("pointerenter", function (e) { if (e.pointerType !== "touch") ghostOf(o); });
+    b.addEventListener("pointerleave", function (e) { if (e.pointerType !== "touch") ghostOf(null); });
+    b.addEventListener("focus", function () { if (lastPointer === "mouse" && safe(function () { return b.matches(":focus-visible"); }, false)) ghostOf(o); });
+    b.addEventListener("blur", function () { if (lastPointer === "mouse") ghostOf(null); });
+    t.appendChild(b);
+    (o.extra || []).forEach(function (n) { if (n) t.appendChild(n); });
+    return t;
   }
 
   // ---- 4. The post tabs on the right edge: things you only read ------------------------------------------------------------------
@@ -181,5 +233,6 @@ var DolBoard = (function () {
     ["news:open", "news:close", "changed:close", "game:start"].forEach(function (n) { DolBus.on(n, function () { setTimeout(refreshPosts, 0); }); });
   }
 
-  return { places: BY_KEY, draw: draw, pileRank: pileRank, rankWords: rankWords, fillsWords: fillsWords, meterAt: meterAt, roadNode: roadNode, refreshPosts: refreshPosts };
+  var api = { places: BY_KEY, draw: draw, tile: tile, lines: lines, onGhost: null, pileRank: pileRank, rankWords: rankWords, fillsWords: fillsWords, meterAt: meterAt, roadNode: roadNode, refreshPosts: refreshPosts };
+  return api;
 })();

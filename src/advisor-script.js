@@ -105,7 +105,7 @@ var DolAdvisorScript = (function () {
       say: "The People, Militia, Frontier and Secret Mission places work the same way." },
 
     { id: "tour-procon", year: 1763, tour: true, target: { tut: "procon", or: { tut: "tray" } }, wait: "next", showMe: { openTown: "norfolk" },
-      say: "Under every button there is a fold-out called Pros, Cons, Next year. Open it before you choose: it shows what you gain, what it costs, and what changes next year. The little icons on a button show what it touches: Coin, goods, People, Mood, Britain, Unity and the Frontier. Green means better, red means worse." },
+      say: "Every choice shows three lines: what it Costs, what you get Now, and what it builds Toward. Red means you lack it, or it makes something worse. Press More under it for the pros, the cons and next year." },
 
     { id: "tour-end", year: 1763, tour: true, target: { tut: "end-year" }, wait: "next",
       say: "When you are ready, End the year. All thirteen colonies play out their year together. That is the whole desk! Now let us play your first year." },
@@ -119,11 +119,11 @@ var DolAdvisorScript = (function () {
       say: "Norfolk is our busiest port. Click it to fly in and see what it can do." },
 
     { id: "procon", year: 1763, target: { tut: "procon" }, wait: "procon:open", canSkip: true, skipIf: function () { return noProconToggle() || draftHasOrder(); },
-      say: "Press Pros, Cons, Next year under a button before you choose. Look before you leap!" },
+      say: "Press More under a choice before you take it: it shows the pros, the cons and next year. Look before you leap!" },
 
     { id: "first-order", year: 1763, target: { card: "town" }, wait: "order:add", skipIf: draftHasOrder,
       showMe: { openTown: "norfolk" },
-      say: "Now build something you can afford. In a harbour town like Norfolk, fishing boats add Food and a little Coin. Press a building's button to give the order, and read the Pros and Cons first." },
+      say: "Now build something you can afford. In a harbour town like Norfolk, fishing boats add Food and a little Coin. Read its Costs and Now lines, then press it to give the order." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
       say: "See? Your order dropped into the Orders tray, and your Coin went down. Build as much as you can pay for; other orders need a slot, and Secret Mission steps earn you the right to buy more slots." },

@@ -378,16 +378,20 @@ var DolMarkers = (function () {
     list.forEach(function (p) {
       var own = boxes.filter(function (q) { return q.id === p.id && q.part === "glyph"; })[0];
       var gx = own ? (own.r - own.l) / 2 : 12, gy = own ? (own.b - own.t) / 2 : 12, w = p.w, best = null;
-      for (var far = 0; far < 8 && !best; far++) {
-        var dx = gx + w / 2 + 1 + far * 9, dy = gy + h / 2 + 1 + far * 9;
+      for (var far = 0; far < 2 && !best; far++) {
+        var dx = gx + w / 2 + 1 + far * 4, dy = gy + h / 2 + 1 + far * 4;      // a second try only a hair further out: still touching
         // above left, above right, left, right, above, below right, below left, below
-        var spots = [[-dx * 0.85, -dy * 0.85], [dx * 0.85, -dy * 0.85], [-dx, 0], [dx, 0], [0, -dy], [dx * 0.85, dy * 0.85], [-dx * 0.85, dy * 0.85], [0, dy]];
+        // (the two side spots sit a little high, clear of the town's own name under its symbol)
+        var spots = [[-dx * 0.85, -dy * 0.85], [dx * 0.85, -dy * 0.85], [-dx, -3], [dx, -3], [0, -dy], [dx * 0.85, dy * 0.85], [-dx * 0.85, dy * 0.85], [0, dy]];
         for (var i = 0; i < spots.length && !best; i++) {
           var cx = p.x + spots[i][0], cy = p.y + spots[i][1], r = { l: cx - w / 2, r: cx + w / 2, t: cy - h / 2, b: cy + h / 2 };
           if (!hits(r)) best = r;
         }
       }
-      if (!best) best = { l: p.x - w / 2, r: p.x + w / 2, t: p.y - gy - h - 40, b: p.y - gy - 40 };
+      // No room beside its own town: no face (one far from its town seems to belong to another). A badge carrying news (trouble, or an order
+      // of yours) is never lost: it sits just above its own town, whatever is under it.
+      if (!best && p.must) best = { l: p.x - w / 2, r: p.x + w / 2, t: p.y - gy - h - 1, b: p.y - gy - 1 };
+      if (!best) return;
       taken.push(best); out[p.id] = { x: best.l, y: best.t };
     });
     return out;
@@ -478,10 +482,10 @@ var DolMarkers = (function () {
       var b = badges[id]; if (!b) return;
       var p = map.townScreen(id), inView = p[0] > -40 && p[0] < w + 40 && p[1] > -40 && p[1] < h + 40;
       b.root.style.display = inView ? "" : "none";
-      if (inView) list.push({ id: id, x: p[0], y: p[1], w: b.root.offsetWidth || FACE_W });
+      if (inView) list.push({ id: id, x: p[0], y: p[1], w: b.root.offsetWidth || FACE_W, must: !!(b.info && (b.info.hit || b.info.placed)) });
     });
     var at = placeFaces(list, map.townBoxes ? map.townBoxes() : [], FACE_H);
-    list.forEach(function (p) { badges[p.id].root.style.transform = "translate(" + Math.round(at[p.id].x) + "px," + Math.round(at[p.id].y) + "px)"; });
+    list.forEach(function (p) { if (!at[p.id]) { badges[p.id].root.style.display = "none"; return; } badges[p.id].root.style.transform = "translate(" + Math.round(at[p.id].x) + "px," + Math.round(at[p.id].y) + "px)"; });
     if (popTown && badges[popTown]) placePop(badges[popTown].root);
   }
   function setHidden(on) { hidden = !!on; update(); }

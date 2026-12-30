@@ -42,7 +42,9 @@
       if (!rg.owned) {
         var today = todayWords(rg);
         if (today) body.appendChild(el("p", "pw-today", today));
-        var deed = el("p", "pw-deed" + (rg.met ? " met" : ""), rg.met ? "\u2713 Deed done." : rg.deed + " (now " + rg.progress + ").");
+        var words = safe(function () { return DolActions.rungDeed(rg); }, rg.deed), so = safe(function () { return rg.parts ? DolActions.deedProgress(rg.parts) : rg.progress; }, rg.progress);
+        var two = (rg.parts || []).some(function (p) { return p.kind === "swaps"; }) ? " A joint venture counts as two swaps." : "";
+        var deed = el("p", "pw-deed" + (rg.met ? " met" : ""), rg.met ? "\u2713 Deed done." : words + ". So far: " + so + "." + two);
         body.appendChild(deed);
       }
       if (rg.next && !rg.ordered) {
@@ -88,7 +90,8 @@
     if (!list.length) return null;
     var box = el("span", "pw-toward");
     list.forEach(function (t) {
-      box.appendChild(el("span", t.done ? "done" : "", t.done ? "This completes it: " + t.text + ". Then " + coin(t.cost) + " Coin to own it." : "Builds toward: " + t.text));
+      var words = safe(function () { return DolActions.tidyToward(t.text); }, t.text);
+      box.appendChild(el("span", t.done ? "done" : "", t.done ? "This completes it: " + words + ". Then " + coin(t.cost) + " Coin to own it." : "Builds toward: " + words));
     });
     return box;
   }
