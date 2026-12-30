@@ -5,9 +5,13 @@ You are building one chunk of Dawn of Liberty, a free, original, family-friendly
 panels with gold trim, hand-drawn map): keep it and make new things match it. Make it playable like a video game / board
 game: cards, tokens, buttons, small animations, instant feedback, not walls of text.
 
-Read: `CLAUDE.md`, `docs/decisions/2026-12-28-next-phase-plan.md` (your chunk, section 3b playability rules, section 6 balance
-targets), `docs/decisions/2026-12-28-opus-playtest-review.md` (evidence and file/line pointers), and
-`docs/decisions/2026-12-28-playtest-feedback.md` (the owner's words).
+Read: `CLAUDE.md`, `docs/decisions/2026-12-29-every-part-matters-plan.md` (what we are making and why),
+`docs/decisions/2026-12-29-every-part-matters-chunks.md` (your chunk) and
+`docs/decisions/2026-12-29-every-part-matters-contract.md` (the exact shapes: boards, tiles, goods rules). Pictures of the target
+look are in the main folder's `scratchpad/plan-pictures/` (1 Treasury board, 2 Frontier board and letter); `mockup.html` there has their CSS.
+
+**Nothing in the game may be removed.** Every law, order, act, good, meter, building, power, card and screen fact that exists today must
+still be reachable when you finish. If you move something, say where it went.
 
 Rules:
 - Light laptop: no local servers, no long browser sessions. Hidden Chrome only for screenshots:
@@ -17,7 +21,7 @@ Rules:
   Run `tools/stamp-versions.sh` after any script or style edit, then `tools/check.sh` until it passes. Add tests for new rules.
 - Deterministic rules: no randomness in `sim.js`; all numbers live in `rules-data.js` with a comment saying why.
 - No downloads or installs, no new libraries, no external assets, no network. No secrets, no personal details in files (public repo).
-- Hard history (slavery, Native nations): no new text about it; keep neutral economics wording.
+- Hard history (slavery, Native nations): no new text about it. Reuse words already on screen; list any new words you would want in your report.
 - Real historical figures are allowed as our own cartoon portraits only; every historical fact needs a source check (mark `[verify]`).
 - Old saves must keep working (see `DolSim.upgrade`).
 - Only edit the files your chunk owns (named in the plan). If you must touch another, keep it minimal and say so.
