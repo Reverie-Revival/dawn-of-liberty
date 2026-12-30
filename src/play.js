@@ -443,6 +443,9 @@ var DolPlay = (function () {
 
   // THE BOYCOTT TALLY (chunk Q). Every computer colony decides from the state at the start of the year, before it sees your orders, so
   // their choices can be told truthfully now. Returns null when no boycott is called. mine follows your draft, then your standing law.
+  // does this colony hold a power with this flag? (the screens' own reading of the rules table)
+  function hasFlag(c, flag) { return rules().ROADS.some(function (r) { return (r.rungs || []).slice(0, (c.pw && c.pw[r.id]) || 0).some(function (g) { return g[flag]; }); }); }
+  function twoVotes(c) { return hasFlag(c, "twoVotes"); }
   var boyCache = null;     // the computers' count, once per game and year: working out twelve sets of orders is too slow for every tray redraw
   function boycottTally() {
     need();
@@ -450,11 +453,12 @@ var DolPlay = (function () {
     if (isOver() || R.BOYCOTT_YEARS.indexOf(S.year) < 0) return null;
     var key = G.player + "|" + S.year;
     if (!boyCache || boyCache.state !== S || boyCache.key !== key) {
-      var n = sim().ids.filter(function (id) { return id !== G.eid && sim().computerOrders(S, id).pol.boycott === "join"; }).length;
+      var n = 0;
+      sim().ids.forEach(function (id, k) { if (id !== G.eid && sim().computerOrders(S, id).pol.boycott === "join") n += twoVotes(S.c[k]) ? 2 : 1; });
       boyCache = { state: S, key: key, others: n };
     }
     var c = S.c[sim().ids.indexOf(G.eid)], chosen = G.draft.pol.boycott !== undefined ? G.draft.pol.boycott : R.POLICY_NAMES.boycott[c.pol[R.POLICY_KEYS.indexOf("boycott")]];
-    return { others: boyCache.others, mine: chosen === "join", needed: R.BOYCOTT_NEEDED, of: sim().ids.length };
+    return { others: boyCache.others + (chosen === "join" && twoVotes(c) ? 1 : 0), mine: chosen === "join", needed: R.BOYCOTT_NEEDED, of: sim().ids.length };
   }
 
   // Britain this year, in plain words. Dates are from BRITAIN_BY_YEAR; troops and boycott facts are read live.
@@ -670,7 +674,7 @@ var DolPlay = (function () {
   // The other colonies you have met: how you stand with each, and what they cannot make (chunk 6).
   function neighbors(met) {
     need(); var say = function (g) { return goodName(GOOD_KEYS[g]); };
-    return sim().neighbors(G.state, G.eid).filter(function (n) { return !met || !!met(n.id); }).map(function (n) { n.lackNames = n.lacks.map(say); n.needNames = n.theyNeed.map(say); return n; });
+    return sim().neighbors(G.state, G.eid).filter(function (n) { return !met || !!met(mapId(n.id)); }).map(function (n) { n.lackNames = n.lacks.map(say); n.needNames = n.theyNeed.map(say); return n; });
   }
   // The pile the colony just above you leads you in by the most points (chunk 11), or null.
   function leadsIn(st, above) {
@@ -943,7 +947,7 @@ var DolPlay = (function () {
     if (ctx.builtHere) { score += MOOD.builtHere; why.push("A new building brought work to " + t.name + "."); }
     if (ctx.change > 0) { score += MOOD.growing; why.push(t.name + " is growing."); }
     else if (ctx.change < 0) { score += MOOD.shrinking; why.push("People are leaving " + t.name + "."); }
-    if (c.sus > rules().TROOPS_LINE && (t.coastal || isCapital(t))) { score += MOOD.troops; why.push("Troops are quartered here."); }
+    if (c.sus > rules().TROOPS_LINE && !hasFlag(c, "noTroops") && (t.coastal || isCapital(t))) { score += MOOD.troops; why.push("Troops are quartered here."); }
     score = Math.round(Math.max(0, Math.min(100, score)));
     return { face: faceOf(score), score: score, reasons: why };
   }

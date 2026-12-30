@@ -238,7 +238,7 @@ var DolRules = (function () {
       { name: "Name a public printer", kind: "act", act: "printer", gives: "Patriot feeling and Influence every year", desk: "assembly" },
       { name: "Join two boycotts", kind: "boycotts", at: 2, from: 1767, gives: "More Service points", desk: "assembly" },
       { name: "Form a Committee of Correspondence", kind: "act", act: "committee", from: 1772, gives: "Influence every year, and Unity", desk: "assembly" }] },
-    { id: "statesman", name: "Statesman", idea: "Make friends among the colonies", pays: "Influence", roads: ["letters"], steps: [
+    { id: "statesman", name: "Statesman", idea: "Make friends among the colonies", pays: "Influence", roads: ["allies"], steps: [
       { name: "Invite a leader to your Council", kind: "leaders", at: 1, gives: "Influence every year", desk: "assembly" },
       { name: "Send 10 Coin to the common cause", kind: "aid", at: 10, gives: "Service, Influence and Unity", desk: "letters" },
       { name: "A joint venture with a neighbour", kind: "ventures", at: 1, gives: "Coin and Influence every year", desk: "letters" },
@@ -329,7 +329,7 @@ var DolRules = (function () {
         deed: [{ kind: "coin", at: 150, word: "Coin in the chest" }] },
       { name: "Loan shares", price: 20, coin: 9, what: "Your shares in the loan office pay Coin every year.",
         deed: [{ kind: "act", id: "loan", word: "a loan office" }] },
-      { name: "Good Credit", price: 30, discount: 0.1, what: "Merchants trust you: everything your orders cost is a tenth cheaper.",
+      { name: "Good Credit", price: 30, discount: 0.1, what: "Merchants trust you: orders with a set price, and powers, cost a tenth less (buildings do not).",
         deed: [{ kind: "act", id: "loan", word: "a loan office" }, { kind: "level", sector: "trading", at: 2, word: "trading house" }] }] },
     { id: "people", name: "The People", desk: "people", rungs: [
       { name: "Settler ships", price: 12, growth: 0.004, what: "Ships bring new families every year.",
@@ -358,7 +358,7 @@ var DolRules = (function () {
       { name: "Sworn allies", price: 20, loyal: true, inf: 0.4, what: "Your friendships no longer fade, and you gain Influence every year.",
         deed: [{ kind: "ventures", at: 1, word: "joint venture" }] },
       { name: "Voice of the colonies", price: 30, inf: 0.8, what: "The others listen to you: more Influence every year.",
-        deed: [{ kind: "ventures", at: 2, word: "joint ventures" }, { kind: "stat", key: "gw", at: 10, word: "Goodwill" }] }] },
+        deed: [{ kind: "ventures", at: 1, word: "joint venture" }, { kind: "stat", key: "gw", at: 10, word: "Goodwill" }] }] },
     { id: "militia", name: "Militia", desk: "militia", rungs: [
       { name: "Veteran drill", price: 12, def: 2, svc: 0.5, what: "Old soldiers train your men: Defense and Service rise every year.",
         deed: [{ kind: "stat", key: "def", at: 25, word: "Defense" }] },
@@ -367,7 +367,7 @@ var DolRules = (function () {
       { name: "A command in the army", price: 30, svc: 0.6, inf: 0.4, what: "Your officers lead: Service and Influence every year.",
         deed: [{ kind: "stat", key: "def", at: 45, word: "Defense" }, { kind: "level", sector: "militia", at: 3, word: "militia" }] }] },
     { id: "frontier", name: "Frontier", desk: "frontier", rungs: [
-      { name: "Wagon road", price: 12, furs: 0.6, what: "A road west carries more Furs down to you every year.",
+      { name: "Wagon road", price: 12, furs: 0.6, coin: 4, what: "A road west brings carriers' tolls every year, and more Furs where you have western land.",
         deed: [{ kind: "act", id: "survey", word: "a western survey" }] },
       { name: "Gateway town", price: 20, growth: 0.005, what: "A town at the mountain gap draws families west.",
         deed: [{ kind: "act", id: "treaty", word: "a treaty" }] },

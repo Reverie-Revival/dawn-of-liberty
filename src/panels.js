@@ -819,7 +819,7 @@
       body.appendChild(steps);
       const goal = el("div", "ms-goal"); goal.appendChild(el("small", null, "The goal, so far")); goal.appendChild(el("b", null, ms.progress || ms.text)); body.appendChild(goal);
       const R = typeof DolRules !== "undefined" ? DolRules : null;
-      if (R) body.appendChild(el("p", "bd-foot", "Worth " + R.MISSION_POINTS + " points if all " + ms.needed + " steps are done and the goal is met. Each step alone is worth " + (R.MISSION_STEP_POINTS === 0.5 ? "half a point" : R.MISSION_STEP_POINTS + " points") + ". One step a year, using one order slot."));
+      if (R) body.appendChild(el("p", "bd-foot", "Worth " + num(R.MISSION_POINTS * R.SCORE.weight.mission) + " points if all " + ms.needed + " steps are done and the goal is met. Each step alone is worth " + num(R.MISSION_STEP_POINTS * R.SCORE.weight.mission) + " points" + ". One step a year, using one order slot."));
       if (step && ms.done < ms.needed) body.appendChild(entryTile(step, { name: "Take step " + (ms.done + 1) }));
     } else if (tab === "slots" && typeof DolPowers !== "undefined") {
       const used = m.orders;
@@ -845,6 +845,7 @@
       { id: "trust", name: "Trust", parts: ["info:chain"] }, { id: "powers", name: "Powers", parts: ["power:frontier"] }]
   };
   const placePage = {};
+  function myEngineId() { return String(DolPlay.player()).replace(/-/g, ""); }
   function placeMeter(key, m, legal) {
     const band = function (to, cls, label) { return { to: to, cls: cls, label: label }; };
     const make = function (id, label, value, note, bands, max) { return { key: id, label: label, text: String(Math.round(value)), value: value, note: note, bands: bands, max: max }; };
@@ -859,13 +860,15 @@
       [band(5, "bad", "low"), band(12, "mid", "fair"), band(20, "good", "trusted")], 20);
     if (key === "militia") { const line = DolRules.WAR_DEFENSE_LINE; return make("defense", "Defense", m.defense, m.defense >= line ? "Ready" : "Open to raids, and weak if war comes",
       [band(line, "bad", "weak"), band(100, "good", "ready")]); }
-    if (key === "frontier") return make("frontier", "Frontier Peace", m.frontier, m.frontier < 40 ? "Raids" : m.frontier >= DolRules.WEST_PAYS.at ? "Peaceful: western land pays more" : "Uneasy",
+    if (key === "frontier") return make("frontier", "Frontier Peace", m.frontier, m.frontier < 40 ? "Raids" : m.frontier >= DolRules.WEST_PAYS.at ? (DolRules.FRONTIER_EXPOSURE[myEngineId()] ? "Peaceful: western land pays more" : "Peaceful") : "Uneasy",
       [band(40, "bad", "raids"), band(DolRules.WEST_PAYS.at, "mid", "uneasy"), band(100, "good", "rich west")]);
     return null;
   }
   // Who your friends are, in short; the whole table is on the Overview.
+  // "Met" = the map has shown you something of that colony (the fog of war).
+  function metColony(id) { const v = typeof T13 !== "undefined" && T13.page && T13.page.visibility ? T13.page.visibility[id] : null; return v == null || v === "seen" || v === "rumoured"; }
   function friendsBox() {
-    let list = []; try { list = DolPlay.neighbors(); } catch (x) { list = []; }
+    let list = []; try { list = DolPlay.neighbors(metColony); } catch (x) { list = []; }
     const box = el("div", "friendsbox"), by = function (w) { return list.filter(function (n) { return n.word === w; }).map(function (n) { return n.name; }); };
     const row = function (label, names, none) { const p = el("p"); p.appendChild(el("b", null, label + ": ")); p.appendChild(el("span", null, names.length ? names.join(", ") : none)); box.appendChild(p); };
     row("Friends", by("friend"), "none yet"); row("Rivals", by("rival"), "none");
@@ -1062,7 +1065,7 @@
     const lead = r.leader && r.leader.name ? (b === 1 ? ". You lead the colonies" : ". " + r.leader.name + " leads") : "";
     let near = "";
     try {
-      const sb = DolPlay.scoreboard(), last = DolPlay.lastResult();
+      const sb = DolPlay.scoreboard(metColony), last = DolPlay.lastResult();
       if (sb.ahead && sb.ahead.name && last && last.year === r.year && b > 1) near = " Just ahead: " + sb.ahead.name + (sb.ahead.pile ? ", mostly in " + sb.ahead.pile : "") + ".";
     } catch (x) { near = ""; }
     return el("p", "rankline", move + lead + "." + near);

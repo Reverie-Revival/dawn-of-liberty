@@ -911,6 +911,7 @@ var DolCards = (function () {
     "Press End the year. All thirteen colonies play out the year together, and you see how it went.",
     "Every choice shows what it Costs, what you get Now and what it builds Toward. Open More for the long numbers."
   ];
+  function one1(v) { return String(Math.round(v * 10) / 10); }
   const MISSION_DESK = "mission";   // where the Mission step is ordered (panels.js ORDER_DESK)
   let ovTab = "score";
   // "Met" = the map has shown you something of that colony. With the fog off, that is every colony.
@@ -955,7 +956,7 @@ var DolCards = (function () {
     for (let i = 0; i < m.needed; i++) steps.appendChild(el("span", "dc-step" + (i < m.done ? " done" : ""), i < m.done ? "\u2713" : String(i + 1)));
     steps.appendChild(el("em", null, m.done + " of " + m.needed + " steps")); add(steps);
     if (m.progress) add(el("p", "dc-rankline", "To finish it: " + m.progress + "."));
-    if (R) add(el("p", "dc-where", "Worth " + R.MISSION_POINTS + " points at the end, if all " + m.needed + " steps are done and the line above is met. Each step is worth " + (R.MISSION_STEP_POINTS === 0.5 ? "half a point" : R.MISSION_STEP_POINTS + " points") + " even if not. A step costs Coin and one order slot, one step a year."));
+    if (R) add(el("p", "dc-where", "Worth " + one1(R.MISSION_POINTS * R.SCORE.weight.mission) + " points at the end, if all " + m.needed + " steps are done and the line above is met. Each step is worth " + one1(R.MISSION_STEP_POINTS * R.SCORE.weight.mission) + " points" + " even if not. A step costs Coin and one order slot, one step a year."));
     if (typeof DolPowers !== "undefined") {      // the two roads built so far, each with its three rungs
       ["mission", "trade"].forEach(function (id) { const l = DolPowers.ladder(id, function () { redraw(); }); if (l) add(l); });
     }
