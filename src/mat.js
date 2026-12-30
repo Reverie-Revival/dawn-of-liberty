@@ -171,7 +171,7 @@
     if (slots) {
       var sl = el("div", "mt-slots"); sl.appendChild(el("b", null, "Order slots"));
       for (var k = 0; k < slots.slots; k++) sl.appendChild(el("span", "mt-slot " + (k < slots.normal ? "full" : "open"), k < slots.normal ? "✓" : ""));
-      slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.grown ? "Open slot " + info.slot + " for " + Math.round(info.cost) + " Coin in the tray" : "Slot " + info.slot + " needs " + NUM.format(info.people) + " people"; sl.appendChild(s); });
+      slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.met ? "Open slot " + info.slot + " for " + Math.round(info.cost) + " Coin in the tray" : "Slot " + info.slot + " needs " + info.deed; sl.appendChild(s); });
       sl.appendChild(el("small", null, Math.max(0, slots.slots - slots.normal) + " free. Buildings and laws need no slot."));
       box.appendChild(sl);
       if (slots.locked[0]) box.appendChild(nextSlotLine(slots.locked[0]));
@@ -182,7 +182,7 @@
   // What opens the next shut slot, in words (an iPad has no hover tips), as a button when it can be bought now.
   function nextSlotLine(info) {
     var name = "Slot " + info.slot + ": open it for " + Math.round(info.cost) + " Coin";
-    if (!info.grown) return el("p", "mt-slotline", "Slot " + info.slot + " opens at " + NUM.format(info.people) + " people (then " + Math.round(info.cost) + " Coin).");
+    if (!info.met) return el("p", "mt-slotline", "Slot " + info.slot + " needs " + info.deed + " (now " + info.progress + "), then " + Math.round(info.cost) + " Coin.");
     if (!safe(function () { return DolPlay.canAdd({ type: "slot" }).ok; }, false)) return el("p", "mt-slotline", name + ". You need more Coin.");
     return button(name, "mt-go mt-slotbuy", function () {
       var r = safe(function () { return DolPlay.addOrder({ type: "slot" }); }, { ok: false });

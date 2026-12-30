@@ -63,16 +63,19 @@ var DolSim = (function () {
 
   // ORDER SLOTS (see R.SLOTS). c.sl = how many extra slots this colony has opened.
   function openSlots(c) { return R.SLOTS.start + (c.sl || 0); }
-  // The n-th extra slot (0 = the third slot): its price now, the people needed (engine units) and whether the colony has grown enough.
-  function slotStep(c, n) {
+  // The n-th extra slot (0 = the third slot): its price now and the Secret Mission deed that opens the right to buy it (see R.SLOTS.steps).
+  // met = the deed is done; deed = what it is in words; progress = how far along it is.
+  function slotStep(s, c, n) {
     var st = R.SLOTS.steps[n]; if (!st) return null;
-    var need = c.p0 * (1 + st.grow);
-    return { slot: R.SLOTS.start + n + 1, cost: orderCoin(c, st.coin), need: need, grown: c.pop >= need - 1e-9 };
+    var i = s.c.indexOf(c), met = st.goal ? missionOK(s, i) : c.ms >= st.steps;
+    var deed = st.goal ? "your Secret Mission's goal met" : (st.steps >= R.MISSION_STEPS ? "all " + R.MISSION_STEPS : st.steps) + " Mission steps";
+    var progress = st.goal ? (c.ms < R.MISSION_STEPS ? c.ms + " of " + R.MISSION_STEPS + " steps, then " : "") + missionProgress(s, i) : Math.min(c.ms, st.steps) + " of " + st.steps + " steps";
+    return { slot: R.SLOTS.start + n + 1, name: st.name, cost: orderCoin(c, st.coin), met: met, deed: deed, progress: progress };
   }
   function slotInfo(state, colonyId) {
     upgrade(state);
     var c = state.c[IDX[colonyId]], locked = [];
-    for (var n = c.sl; n < R.SLOTS.steps.length; n++) locked.push(slotStep(c, n));
+    for (var n = c.sl; n < R.SLOTS.steps.length; n++) locked.push(slotStep(state, c, n));
     return { open: openSlots(c), max: R.SLOTS.start + R.SLOTS.steps.length, locked: locked };
   }
   // How many orders, buildings included, a COMPUTER plans in a year (a player's buildings have no limit; see R.ORDERS_BASE). Suspension thins its plans.
@@ -646,8 +649,8 @@ var DolSim = (function () {
       out.invest.push({ type: "invest", sector: R.SECTORS[k].id, level: c.s[k], cost: ic.total, coin: ic.coin, goods: ic.goods, legal: why === "", why: why,
         tier: st ? st.tier : null, needs: st ? st.needs : [], nextNeeds: st ? st.nextNeeds : [] });
     }
-    var next = slotStep(c, c.sl);
-    if (next) out.slot = { type: "slot", slot: next.slot, cost: next.cost, need: next.need, legal: next.grown && c.coin >= next.cost, why: !next.grown ? "not enough people yet" : c.coin < next.cost ? "not enough Coin" : "" };
+    var next = slotStep(s, c, c.sl);
+    if (next) out.slot = { type: "slot", slot: next.slot, cost: next.cost, deed: next.deed, progress: next.progress, legal: next.met && c.coin >= next.cost, why: !next.met ? "needs " + next.deed : c.coin < next.cost ? "not enough Coin" : "" };
     var rc = orderCoin(c, R.RECRUIT_COIN), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
     out.recruit = { type: "recruit", cost: rc, goodwill: R.RECRUIT_GOODWILL, legal: c.ldr < R.LEADER_MAX && c.coin >= rc && c.gw >= R.RECRUIT_GOODWILL,
       why: c.ldr >= R.LEADER_MAX ? "no room for more leaders" : c.gw < R.RECRUIT_GOODWILL ? "needs Goodwill" : c.coin < rc ? "not enough Coin" : "" };
@@ -768,9 +771,9 @@ var DolSim = (function () {
       if (o.type === "job") allowedKeys.job = 1;
       Object.keys(o).forEach(function (key) { if (!own(allowedKeys, key)) bad(tag + "unknown field"); });
       if (o.type === "slot") {
-        var sl = slotStep(c, c.sl + opening);
+        var sl = slotStep(state, c, c.sl + opening);
         if (!sl) return bad(tag + "every order slot is already open");
-        if (!sl.grown) return bad(tag + "your colony has not grown enough to open another order slot");
+        if (!sl.met) return bad(tag + "opening this order slot needs " + sl.deed);
         cost += sl.cost; opening++;
       } else if (o.type === "invest") {
         if (typeof o.sector !== "string" || !own(SECTOR_IDX, o.sector)) return bad(tag + "unknown sector");
@@ -1059,7 +1062,7 @@ var DolSim = (function () {
     }
     // order slots open first, so they work this same year
     eachOrder("slot", function (ci) {
-      c = s.c[ci]; var sl = slotStep(c, c.sl); if (!sl || !sl.grown || c.coin < sl.cost) return;
+      c = s.c[ci]; var sl = slotStep(s, c, c.sl); if (!sl || !sl.met || c.coin < sl.cost) return;
       c.coin -= sl.cost; REP[ci].orders += sl.cost; c.sl++;
       note(ev, ci, "A new order slot opens: " + openSlots(c) + " one-off orders a year from now on.");
     });

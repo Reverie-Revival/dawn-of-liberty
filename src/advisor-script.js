@@ -113,7 +113,7 @@ var DolAdvisorScript = (function () {
       say: "Now build something you can afford. In a harbour town like Norfolk, fishing boats add Food and a little Coin. Press a building's button to give the order, and read the Pros and Cons first." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
-      say: "See? Your order dropped into the Orders tray, and your Coin went down. Build as much as you can pay for; other orders need a slot, and a bigger colony can pay to open more slots." },
+      say: "See? Your order dropped into the Orders tray, and your Coin went down. Build as much as you can pay for; other orders need a slot, and Secret Mission steps earn you the right to buy more slots." },
 
     { id: "grow", year: 1763, target: { tut: "coming-soon" }, wait: "next", skipIf: noComingSoon,
       say: "Build the same thing again and it grows into something bigger. Some things unlock only after others: look at the pips under a button, or the Coming soon list, to see what to build next." },

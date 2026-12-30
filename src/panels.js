@@ -208,7 +208,7 @@
     if (notice) foot.appendChild(el("p", "dnotice", notice));
     foot.appendChild(el("p", "dslots", ordersWord(used)));
     const nx = used.locked[0];
-    if (nx && nx.grown && used.normal >= used.slots) foot.appendChild(keyed(button("Open slot " + nx.slot + " for " + price(nx.cost) + " Coin", "small slotbuy", openSlot), "openslot"));
+    if (nx && nx.met && used.normal >= used.slots) foot.appendChild(keyed(button("Open slot " + nx.slot + " for " + price(nx.cost) + " Coin", "small slotbuy", openSlot), "openslot"));
     const done = keyed(button("End the year", "done", onDone), "done"); done.setAttribute("data-tut", "end-year");
     if (chk && chk.ok === false) done.classList.add("warn");
     foot.appendChild(done);
@@ -1087,15 +1087,15 @@
     s.addEventListener("click", function () { showScreen("desk-letters"); });
     return s;
   }
-  // A shut slot says what would open it: first enough people, then a price in Coin. Only the next one can be bought.
+  // A shut slot says what would open it: first a Secret Mission deed, then a price in Coin. Only the next one can be bought.
   function lockedSlot(info, first, coinLeft) {
-    const can = first && info.grown && coinLeft >= info.cost - 0.001;
+    const can = first && info.met && coinLeft >= info.cost - 0.001;
     const s = el("button", "tslot empty locked" + (can ? " buy" : "")); s.type = "button";
-    const words = info.grown && first ? "Open for " + price(info.cost) + " Coin" : "Needs " + people(info.people) + " people";
+    const words = info.met && first ? "Open for " + price(info.cost) + " Coin" : "Mission deed";
     s.appendChild(el("b", null, "Slot " + info.slot));
     s.appendChild(el("small", null, words));
     s.title = can ? "Open order slot " + info.slot + " for good, for " + price(info.cost) + " Coin. It works this year."
-      : "Order slot " + info.slot + " opens when your colony has " + people(info.people) + " people, for " + price(info.cost) + " Coin." + (first && info.grown ? " You need more Coin." : "");
+      : "Order slot " + info.slot + " needs " + info.deed + " (now " + info.progress + "), then " + price(info.cost) + " Coin." + (first && info.met ? " You need more Coin." : "");
     s.setAttribute("aria-label", s.title);
     if (!can) s.setAttribute("aria-disabled", "true");
     s.addEventListener("click", function () { if (can) openSlot(); else { notice = s.title; rerender(); } });

@@ -190,7 +190,7 @@ var DolRules = (function () {
       { name: "Raise your farms a level", kind: "newLevel", sector: "farms", at: 1, gives: "More Food, and plenty of Food adds growth", desk: "trade" },
       { name: "Poor relief or fair market days", kind: "care", at: 1, gives: "Contentment and faster growth every year", desk: "people" },
       { name: "Contentment 58", kind: "content", at: 58, gives: "Happy towns grow faster", desk: "people" },
-      { name: "Grow your people by 25%", kind: "grown", at: 0.25, gives: "Order slot 4 can open, and People points", desk: "people" },
+      { name: "Grow your people by 25%", kind: "grown", at: 0.25, gives: "A bigger colony: People points", desk: "people" },
       { name: "Grow your people by 55%", kind: "grown", at: 0.55, gives: "A crowded, lively colony: many People points", desk: "people" }] },
     { id: "courtier", name: "Courtier", idea: "Work with the Crown", pays: "Crown Favor", roads: ["crown"], steps: [
       { name: "Crown Favor 12", kind: "favor", at: 12, gives: "The Crown pays a bounty on your Timber", desk: "letters" },
@@ -267,12 +267,11 @@ var DolRules = (function () {
   R.ORDERS_MIN = 2;                // never fewer than this (Charter Suspended and Shadow Assembly cost orders)
   R.ORDERS_HARD_LIMIT = 40;        // a safety net against absurd lists (a bug or a hostile save), far above anything a player does
   R.MISSION_SLOT = 1;              // a Mission step is one a year (a once-a-year limit that stays)
-  // ORDER SLOTS (the owner's ruling, 2026-12-28). One-off orders (invite, Mission step, muster, swaps, paper money and other acts, petition, aid,
-  // ventures) each use one slot for the year. Building uses none and standing laws use none. A colony starts with `start`; each extra slot needs
-  // the colony to have grown (`grow`, a share above its own 1763 people, so big and small colonies stand equal) and then a one-time price in Coin
-  // (`coin`, times the colony's size like every other order). Humans and computers follow the same rule. Opening a slot uses no slot.
+  // ORDER SLOTS are the three rungs of the Secret Mission road (docs/decisions/2026-12-28-powers-design.md): do the deed, then pay the price.
+  // steps = Mission steps done; goal = all steps done and the Mission's goal met right now. Population no longer matters: it was only a calendar.
+  // coin is times the colony's size, like every order. A slot already open in a save stays open.
   R.SLOTS = { start: 2, computerSpare: 3,   // a computer opens a slot only when its spare Coin is this many times the price (buying early starves its building)
-    steps: [{ grow: 0.05, coin: 30 }, { grow: 0.18, coin: 60 }, { grow: 0.30, coin: 110 }] };   // slots 3, 4 and 5
+    steps: [{ name: "Third order slot", steps: 2, coin: 30 }, { name: "Fourth order slot", steps: 4, coin: 60 }, { name: "Fifth order slot", goal: true, coin: 110 }] };
   R.AID_AMOUNTS = [5, 10, 15, 20]; // Coin sizes allowed for aid
   R.AID_MAX_PER_YEAR = 2;
   R.DEAL_MAX_UNITS = 10;
@@ -502,10 +501,10 @@ var DolRules = (function () {
     { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.096, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
       sectors: [1, 0, 2, 1, 2, 2, 2, 1, 1], pat: 42, con: 54, sus: 14, faith: "Congregational", faithTight: 2, personality: "Radical",
       missions: [{ text: "Be the voice of the town meetings: gather three leaders", check: ["leaders", 3] },
-                 { text: "Lead the Congress with the most Service", check: ["service", 30] }] },
+                 { text: "Lead the Congress with the most Service", check: ["service", 9] }] },
     { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 1.095, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
       sectors: [1, 0, 2, 0, 2, 2, 2, 0, 0], pat: 42, con: 56, sus: 14, faith: "Baptist and many faiths", faithTight: 0, personality: "Radical",
-      missions: [{ text: "Make Newport the busiest port", check: ["sector", "trading", 3] },
+      missions: [{ text: "Make Newport the busiest port", check: ["sector", "trading", 4] },
                  { text: "Distill the best rum on the coast", check: ["sector", "mills", 3] }] },
     { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 0.908, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
       sectors: [3, 0, 1, 1, 1, 1, 1, 1, 1], pat: 34, con: 60, sus: 6, faith: "Congregational", faithTight: 2, personality: "Moderate",
@@ -525,7 +524,7 @@ var DolRules = (function () {
                  { text: "Welcome the most newcomers", check: ["popGrowth", 1.35] }] },
     { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.838, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
       sectors: [2, 0, 0, 0, 0, 1, 1, 0, 1], pat: 22, con: 60, sus: 3, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
-      missions: [{ text: "Be the steady friend of every colony", check: ["service", 28] },
+      missions: [{ text: "Be the steady friend of every colony", check: ["service", 18] },
                  { text: "Build a school and a press", check: ["sector", "schools", 2] }] },
     { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.109, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
       sectors: [1, 2, 0, 1, 1, 0, 1, 0, 1], pat: 28, con: 58, sus: 6, faith: "Anglican and Catholic", faithTight: 1, personality: "Moderate",
@@ -534,7 +533,7 @@ var DolRules = (function () {
     { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.014, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
       sectors: [1, 3, 0, 1, 1, 0, 1, 1, 1], pat: 40, con: 56, sus: 14, faith: "Anglican", faithTight: 2, personality: "Radical",
       missions: [{ text: "Invite three leaders to your Council", check: ["leaders", 3] },
-                 { text: "Give the most Service to the common cause", check: ["service", 28] }] },
+                 { text: "Give the most Service to the common cause", check: ["service", 8] }] },
     { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 1.148, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
       sectors: [2, 1, 0, 2, 0, 0, 0, 0, 1], pat: 32, con: 56, sus: 8, faith: "Mixed faiths", faithTight: 0, personality: "Moderate",
       missions: [{ text: "Ship pitch, tar and turpentine", check: ["sector", "lumber", 4] },
@@ -545,7 +544,7 @@ var DolRules = (function () {
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
     { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.864, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
       sectors: [1, 1, 0, 1, 0, 0, 0, 0, 1], pat: 12, con: 56, sus: 2, faith: "Anglican", faithTight: 1, personality: "Loyal-leaning",
-      missions: [{ text: "Grow the youngest colony", check: ["popGrowth", 1.6] },
+      missions: [{ text: "Grow the youngest colony", check: ["popGrowth", 1.5] },
                  { text: "Build up the militia on the frontier", check: ["defense", 50] }] }
   ];
 

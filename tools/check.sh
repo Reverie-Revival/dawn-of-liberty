@@ -91,7 +91,7 @@ result=$("$JSC" tools/tests/growth.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "growth test failed"
 
-echo "12. Order slots: two to start, five at most, opened by growth and Coin (tools/tests/slots.js)"
+echo "12. Order slots: two to start, five at most, opened by Mission deeds and Coin (tools/tests/slots.js)"
 result=$("$JSC" tools/tests/slots.js -- "$PWD" 2>&1)
 echo "$result" | sed 's/^/   /'
 echo "$result" | grep -q -E "BUG|FAIL|Exception|Error" && say_problem "slots test failed"

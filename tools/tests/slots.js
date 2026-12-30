@@ -1,4 +1,4 @@
-// Order slots (the owner's ruling, 2026-12-28): two one-off orders a year to start, up to five; each extra slot needs growth, then a price.
+// Order slots (the owner's ruling, 2026-12-28): two one-off orders a year to start, up to five; each extra slot needs a Secret Mission deed, then a price.
 //   jsc tools/tests/slots.js -- "$PWD"
 const ROOT = arguments[0] || ".";
 load(ROOT + "/src/rules-data.js"); load(ROOT + "/src/sim.js");
@@ -14,8 +14,8 @@ function year(s, o) { return S.resolveYear(s, { virginia: o }).state; }
 IDS.forEach((id) => {
   const s = S.newGame(3, { humans: [id] }); s.c[IDS.indexOf(id)].coin = 9999;
   const info = S.slotInfo(s, id);
-  check(info.open === 2 && info.max === 5 && info.locked.length === 3 && info.locked.every((x) => !x.grown), id + " should start with two slots and three shut ones");
-  check(!S.validateOrders(s, id, { list: [{ type: "slot" }] }).ok, id + " could open a slot before growing");
+  check(info.open === 2 && info.max === 5 && info.locked.length === 3 && info.locked.every((x) => !x.met), id + " should start with two slots and three shut ones");
+  check(!S.validateOrders(s, id, { list: [{ type: "slot" }] }).ok, id + " could open a slot before doing the deed");
 });
 
 // 2. The limit: two one-off orders fit, a third does not; buildings and laws use no slot.
@@ -27,19 +27,21 @@ IDS.forEach((id) => {
   check(S.validateOrders(s, "virginia", { pol: { tax: "low", west: "push" }, list: two.concat([{ type: "invest", sector: "farms" }, { type: "invest", sector: "fisheries" }, { type: "invest", sector: "lumber" }]) }).ok, "buildings and laws should need no slot");
 }
 
-// 3. Growth, then the price: the slot works the same year, uses no slot itself, costs Coin and stays.
+// 3. The deed, then the price: the slot works the same year, uses no slot itself, costs Coin and stays.
 {
-  const s = fresh(), c = s.c[vi]; c.pop = c.p0 * (1 + R.SLOTS.steps[0].grow);
+  const s = fresh(), c = s.c[vi]; c.ms = R.SLOTS.steps[0].steps;
   const info = S.slotInfo(s, "virginia"), o = { list: [{ type: "slot" }, { type: "petition" }, { type: "muster" }, { type: "mission" }] };
   const v = S.validateOrders(s, "virginia", o), bare = S.validateOrders(s, "virginia", { list: o.list.slice(1, 3).concat([{ type: "mission" }]) });
-  check(info.locked[0].grown && !info.locked[1].grown && v.ok, "a grown colony should open slot 3 and use it at once (" + v.errors + ")");
+  check(info.locked[0].met && !info.locked[1].met && v.ok, "a colony with two Mission steps should open slot 3 and use it at once (" + v.errors + ")");
   check(!bare.ok, "without opening it, three orders should not fit");
   const without = year(s, { list: [{ type: "slot" }] }), plain = year(s, { list: [] });
   check(without.c[vi].sl === 1 && Math.abs(plain.c[vi].coin - without.c[vi].coin - info.locked[0].cost) < 1.5, "opening a slot should cost its price (" + info.locked[0].cost + ")");
   check(S.slotInfo(without, "virginia").open === 3, "the slot should stay open");
-  check(!S.validateOrders(s, "virginia", { list: [{ type: "slot" }, { type: "slot" }] }).ok, "slot 4 needs more growth");
+  check(!S.validateOrders(s, "virginia", { list: [{ type: "slot" }, { type: "slot" }] }).ok, "slot 4 needs all the Mission steps");
+  const big = copy(s); big.c[vi].ms = 0; big.c[vi].pop = c.p0 * 3; check(!S.validateOrders(big, "virginia", { list: [{ type: "slot" }] }).ok, "population alone must not open a slot");
+  const goal = copy(s); goal.c[vi].sl = 2; goal.c[vi].ms = 4; goal.c[vi].mi = 0; goal.c[vi].ldr = 2; check(!S.validateOrders(goal, "virginia", { list: [{ type: "slot" }] }).ok, "slot 5 needs the goal met"); goal.c[vi].ldr = 3; check(S.validateOrders(goal, "virginia", { list: [{ type: "slot" }] }).ok, "slot 5 should open once the goal is met");
   const poor = copy(s); poor.c[vi].coin = 1; check(!S.validateOrders(poor, "virginia", { list: [{ type: "slot" }] }).ok, "a slot cannot be opened without the Coin");
-  const full = copy(s); full.c[vi].sl = 3; full.c[vi].pop = c.p0 * 3;
+  const full = copy(s); full.c[vi].sl = 3; full.c[vi].ms = 4;
   check(S.slotInfo(full, "virginia").open === 5 && S.legalOrders(full, "virginia").slot === null && !S.validateOrders(full, "virginia", { list: [{ type: "slot" }] }).ok, "five slots is the most");
 }
 
@@ -71,15 +73,15 @@ IDS.forEach((id) => {
   DolPlay.start("virginia", 5);
   check(DolPlay.addOrder({ type: "petition" }).ok && DolPlay.addOrder({ type: "muster" }).ok, "two orders should go into the draft");
   check(DolPlay.canAdd({ type: "mission" }).why === "No order slots left this year.", "a third card should say why: " + DolPlay.canAdd({ type: "mission" }).why);
-  const u = DolPlay.slotsUsed(); check(u.normal === 2 && u.slots === 2 && u.locked.length === 3 && u.locked[0].people > DolPlay.meters().people, "slotsUsed should count and list the shut slots");
+  const u = DolPlay.slotsUsed(); check(u.normal === 2 && u.slots === 2 && u.locked.length === 3 && !u.locked[0].met, "slotsUsed should count and list the shut slots");
   // an old save with more orders than slots keeps the ones that fit
   const saved = JSON.parse(box[Object.keys(box)[0]]); saved.draft.list.push({ type: "mission" }); box[Object.keys(box)[0]] = JSON.stringify(saved);
   check(DolPlay.load() && DolPlay.draft().list.length === 2 && DolPlay.check().ok, "a crowded old draft should be trimmed");
-  // play until slot 3 can be opened: the year's news says so once, then says it opened
+  // take Mission steps until slot 3 can be opened: the year's news says so once
   DolPlay.start("virginia", 5);
   let told = 0, guard = 0;
-  while (!DolPlay.slotsUsed().locked[0].grown && guard++ < 8) told += DolPlay.done().slotNews.filter((t) => /you can now open order slot 3/.test(t)).length;
-  check(told === 1, "the growth news should be told exactly once (" + told + ")");
+  while (!DolPlay.slotsUsed().locked[0].met && guard++ < 8) { DolPlay.addOrder({ type: "mission" }); told += DolPlay.done().slotNews.filter((t) => /you may now buy order slot 3/.test(t)).length; }
+  check(told === 1, "the deed news should be told exactly once (" + told + ")");
   check(DolPlay.addOrder({ type: "slot" }).ok && DolPlay.slotsUsed().slots === 3, "opening in the draft should give a third slot at once");
   check(DolPlay.addOrder({ type: "petition" }).ok && DolPlay.addOrder({ type: "muster" }).ok && DolPlay.addOrder({ type: "mission" }).ok, "three orders should fit");
   const rm = DolPlay.removeOrder(0); check(rm.ok && rm.removed.length === 1 && DolPlay.draft().list.length === 2, "undoing the slot should drop the order that needed it");

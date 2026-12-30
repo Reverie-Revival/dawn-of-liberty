@@ -295,14 +295,14 @@ var DolPlay = (function () {
   function check() { need(); return sim().validateOrders(G.state, G.eid, engineOrders(G.draft)); }
   // Reads the colony straight from the state: the engine's legalOrders builds every order list, far too much work
   // for a number the panel asks for on every click. normal = one-off orders chosen; slots = how many the year has room for (counting any being
-  // opened in this draft); locked = the slots still shut, each with its price and the people it needs.
+  // opened in this draft); locked = the slots still shut, each with its price and the Mission deed it needs.
   function slotsUsed() {
     need();
     var normal = 0, mission = 0, opening = 0;
     G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; else if (o.type !== "invest") normal++; if (o.type === "mission") mission++; });
     var info = sim().slotInfo(G.state, G.eid);
     return { normal: normal, slots: info.open + opening, mission: mission, opening: opening, max: info.max,
-      locked: info.locked.slice(opening).map(function (x) { return { slot: x.slot, cost: x.cost, grown: x.grown, people: Math.round(x.need * PEOPLE_PER_UNIT) }; }) };
+      locked: info.locked.slice(opening).map(function (x) { return { slot: x.slot, cost: x.cost, met: x.met, deed: x.deed, progress: x.progress }; }) };
   }
   // Try a changed draft: keep it only if the engine accepts it.
   // Two judges must agree: the engine (Coin, goods, tiers, boycott) and the town needs (harbour, river, size), re-checked
@@ -688,12 +688,12 @@ var DolPlay = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // RESOLVING A YEAR
   // ---------------------------------------------------------------------------------------------------------
-  // What changed about order slots this year: one opened, or the colony grew enough to open the next.
+  // What changed about order slots this year: one opened, or the deed for the next one was done.
   function slotNews(before) {
     var now = sim().slotInfo(G.state, G.eid), out = [];
     if (now.open > before.open) out.push("You opened a new order slot: " + now.open + " one-off orders a year from now on.");
     var n = now.locked[0], was = n && before.locked.filter(function (x) { return x.slot === n.slot; })[0];
-    if (n && n.grown && !(was && was.grown)) out.push("Your colony has grown past " + Math.round(n.need * PEOPLE_PER_UNIT).toLocaleString("en-US") + " people: you can now open order slot " + n.slot + " for " + Math.round(n.cost) + " Coin.");
+    if (n && n.met && !(was && was.met)) out.push("Deed done (" + n.deed + "): you may now buy order slot " + n.slot + " for " + Math.round(n.cost) + " Coin.");
     return out;
   }
   function done() {
