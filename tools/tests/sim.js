@@ -596,7 +596,7 @@ function planOrdersFor(fullPlan, state, id) {
   const pol = {}, list = [], L = S.legalOrders(state, id);
   // a person opens the next order slot when an order they want has no room and the Coin is there
   const fits = (more) => S.validateOrders(state, id, { pol: pol, list: list.concat(more) }).ok;
-  const add = (o) => { if (fits([o])) list.push(o); else if (o.type !== "invest" && fits([{ type: "slot" }, o])) list.push({ type: "slot" }, o); };
+  const add = (o) => { if (fits([o])) list.push(o); else if (!process_flags.noslot && o.type !== "invest" && fits([{ type: "slot" }, o])) list.push({ type: "slot" }, o); };
   const dealsNow = () => L.deals.filter((d) => d.legal).slice(0, 2).forEach((d) => add({ type: "deal", with: d.with, give: d.give, get: d.get }));
   const cheap = (which) => {
     if (which.indexOf("boycott") >= 0 && boy) pol.boycott = "join";
@@ -811,7 +811,7 @@ function pairs(n, names) {
     print((plan + "                        ").slice(0, 24) + (p / k).toFixed(1) + "  rank " + (rk / k).toFixed(2) + "  wins " + (100 * w / k).toFixed(0) + "%  extra slots " + (slots / k).toFixed(1) + (/\+(p|powers)/.test(plan) ? "  Trade I " + reach[0] + ", II " + reach[1] + ", III " + reach[2] : ""));
   });
 }
-const process_flags = { seats: arguments[4] === "seats" };
+const process_flags = { seats: arguments[4] === "seats", noslot: arguments[5] === "noslot" };    // noslot: the robot seat never buys an order slot (what are the slots worth?)
 if (MODE === "plans") { plans(COUNT > 12 ? 4 : COUNT); sevenPlans(COUNT > 12 ? 4 : Math.max(COUNT, 3)); }
 else if (MODE === "jobs") jobsTable(COUNT > 100 ? 40 : COUNT);
 else if (MODE === "plans7") sevenPlans(COUNT > 12 ? 4 : COUNT);

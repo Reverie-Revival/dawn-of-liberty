@@ -57,9 +57,22 @@ Rung by rung on the builder (measured before the last yardstick change): doing t
 II +6, III's buildings -6, III +8. A typical Virginia route earns about 250 Coin over 9 years for 82 paid.
 Robots reach I in 1764, II in 1767, III in 1771.
 
-"Everything plus Powers" gains 11 points and stays under the best "one path plus Powers" gap of a few points, so no
-single path runs away, but every Power-buying player is now stronger than the computers. That is expected until
-computers buy Powers.
+Powers add 6 to 11 points to builder, merchant and everything alike, so no one path runs away with them. Every player
+who buys them is stronger than the computers, which is expected until computers buy Powers.
+
+## Order slots are still a weak buy (the Mission road does not pay for itself)
+
+The same do-everything robot, with and without buying slots (13 seats x 6 seeds):
+
+| Slot prices | buys slots | never buys |
+|---|---|---|
+| 30 / 60 / 110 (kept) | 187 points, 53% wins | 194 points, 76% wins |
+| 20 / 40 / 70 | 188, 69% | 194, 81% |
+| 15 / 30 / 55 | 190, 76% | 192, 86% |
+
+Price alone does not fix it: the extra one-off orders are worth less than the buildings the Coin would have bought.
+This was true under the population gate too. To decide: make one-off orders stronger, or make slots nearly free once
+the deed is done. The robot averages 1.8 extra slots, so the fifth is rarely bought.
 
 ## Balance, before and after
 
