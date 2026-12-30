@@ -32,10 +32,10 @@ Computer-only games and one idle player, on the current build:
 
 ### What makes a good matter is its job, not a shortage
 Tested on a throwaway copy of the rules (12 computer games per version): Timber for every building, with and without a buying limit.
-**The limit alone changes almost nothing.** A good was still worth about its sale price. A tight limit mostly slowed building
-(18 buildings a colony down to 15) and pushed New Hampshire from 6th on average to 11th or worse. So the jobs below do the work, using a good on
-its job must beat selling it, and the limit stays gentle: it applies only to goods bought for orders, never to what people eat
-and use.
+**Neither one makes goods matter by itself.** A good was still worth about its sale price. The Timber cost slowed building (18 a
+colony down to 16) and dropped New Hampshire from 6th on average to 10th; adding a limit changed little more, and a tight one
+pushed New Hampshire to last. So the jobs below do the work, using a good on its job must beat selling it, and the limit stays
+gentle: it applies only to goods bought for orders, never to what people eat and use.
 
 Orders are paid in spring and the harvest comes in autumn, so **what you keep this year is what you can do next year**.
 
