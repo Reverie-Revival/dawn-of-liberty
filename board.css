@@ -343,3 +343,6 @@ body.towncard-open .council, body.towncard-open .standbadge, body.towncard-open 
 .almanac li.ok, .almanac .al-year li { color: #2f2410; }
 .almanac li small { display: block; color: #5a4520; padding-left: 16px; }
 .almanac .al-row { display: flex; gap: 8px; }
+/* The five other boards (chunks 8 to 10). */
+.friendsbox p { margin: 6px 0; }
+#decide .bd-body .tr-col .policy, #decide .bd-body .tr-col .growthcard, #decide .bd-body .tr-col .favorcard { margin: 0; }

@@ -491,6 +491,7 @@ var DolActions = (function () {
         { type: "london", amount: amt }, { coin: 0, goods: { cash: amt }, total: 0 }, { pros: ["About " + got + " Imported Goods, ready for this year's orders.", "No merchant's markup, and no buying limit."], cons: ["The " + crop + " you send earns no Coin.", "Shut in a boycott you join, and from 1775."] }));
     }
     out.push(orderEntry("petition", "colony", "petition", "Petition the Crown", OTHER.petition.what, { type: "petition" }, { coin: 0, goods: {}, total: 0 }, OTHER.petition));
+    out[out.length - 1].pros = out[out.length - 1].pros.concat("With Imported Goods in store, a gift goes too: more Crown Favor and some Influence.");
     out.push(orderEntry("mission", "colony", "mission", "Mission step: " + L.mission.text, OTHER.mission.what, { type: "mission" },
       { coin: L.mission.cost, goods: {}, total: L.mission.cost }, OTHER.mission));
     var people = DolPlay.invitable();

@@ -183,11 +183,10 @@
     // Each fact is asked for once per render and handed down (meters() already holds the order counts).
     const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), D = DESK_BY_KEY[desk];
     ghostClear();
-    const make = desk === "treasury" ? treasuryBoard : desk === "mission" ? missionBoard : desk === "trade" ? tradeBoard : plainBoard;
+    const make = desk === "treasury" ? treasuryBoard : desk === "mission" ? missionBoard : desk === "trade" ? tradeBoard : placeBoard;
     const spec = make(D, legal, m, chk, m.orders);
     spec.key = D.key; spec.title = D.title; spec.onClose = hide; spec.notice = notice;
     const body = DolBoard.draw(p, spec);
-    if (spec.jump) { const nav = jumpBar(body); if (nav.children.length > 1) p.insertBefore(nav, body); }
     body.scrollTop = keepScroll;
     if (focusKey) {
       // the control may have gone (a detail page closed): then the board's selected tab, so the keyboard is never dropped
@@ -826,6 +825,97 @@
     } else body.appendChild(el("p", "bd-foot", "Only you know it."));
     return { tabs: MISSION_TABS, tab: tab, onTab: function (id) { pickTab("mission", id); }, body: body,
       road: tab === "mission" ? DolBoard.roadNode(road, function () { pickTab("mission", "slots"); }) : null };
+  }
+
+  // ---- 3d. The five other boards (chunks 8 to 10): tabs, and pages of up to three tiles, so nothing has to be scrolled ------------
+  // A tab's parts: "law:<key>", "info:<name>", "orders", "council" (invitations and Council jobs), "ventures", "builds".
+  const PLACE_TABS = {
+    people: [{ id: "growth", name: "Growth", parts: ["info:growth"] }, { id: "laws", name: "Laws", parts: ["law:land", "law:tol"] },
+      { id: "acts", name: "Acts", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }],
+    assembly: [{ id: "answer", name: "Answer", parts: ["law:stance", "law:boycott"] }, { id: "acts", name: "Acts", parts: ["orders", "info:committees"] },
+      { id: "council", name: "Council", parts: ["council"] }, { id: "crown", name: "Crown", parts: ["info:favor", "info:mission"] }],
+    letters: [{ id: "friends", name: "Friends", parts: ["info:friends"] }, { id: "send", name: "Send", parts: ["orders"] },
+      { id: "ventures", name: "Ventures", parts: ["ventures"] }, { id: "britain", name: "Britain", parts: ["info:britain"] }],
+    militia: [{ id: "defense", name: "Defense", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }],
+    frontier: [{ id: "west", name: "The Line", parts: ["law:west"] }, { id: "acts", name: "Acts", parts: ["orders"] },
+      { id: "trust", name: "Trust", parts: ["info:chain"] }]
+  };
+  const placePage = {};
+  function placeMeter(key, m, legal) {
+    const band = function (to, cls, label) { return { to: to, cls: cls, label: label }; };
+    const make = function (id, label, value, note, bands, max) { return { key: id, label: label, text: String(Math.round(value)), value: value, note: note, bands: bands, max: max }; };
+    if (key === "people") {
+      const happy = legal.growth ? legal.growth.happyAt : 60, c = m.contentment;
+      return make("mood", "Contentment", c, c > happy ? "Happy: your people grow faster" : c < 40 ? "Low: less work gets done" : "Steady",
+        [band(40, "bad", "low: less work"), band(happy, "mid", "steady"), band(100, "good", happy + " up: growth")]);
+    }
+    if (key === "assembly") { const E = DolRules.PATRIOT_ENDS; return make("patriot", "Patriot feeling", m.patriot, m.patriot >= E.high ? "Bold: boycotts hurt less, leaders come cheaper" : m.patriot < E.low ? "Loyal: obeying pleases people more" : "Divided: neither bonus",
+      [band(E.low, "good", "loyal: easy to obey"), band(E.high, "mid", "divided"), band(100, "good", "bold: strong boycott")]); }
+    if (key === "letters") return make("goodwill", "Goodwill", m.goodwill, m.goodwill >= 12 ? "Trusted" : m.goodwill < 5 ? "Not trusted yet" : "Fair",
+      [band(5, "bad", "low"), band(12, "mid", "fair"), band(20, "good", "trusted")], 20);
+    if (key === "militia") { const line = DolRules.WAR_DEFENSE_LINE; return make("defense", "Defense", m.defense, m.defense >= line ? "Ready" : "Open to raids, and weak if war comes",
+      [band(line, "bad", "weak"), band(100, "good", "ready")]); }
+    if (key === "frontier") return make("frontier", "Frontier Peace", m.frontier, m.frontier < 40 ? "Raids" : m.frontier >= DolRules.WEST_PAYS.at ? "Peaceful: western land pays more" : "Uneasy",
+      [band(40, "bad", "raids"), band(DolRules.WEST_PAYS.at, "mid", "uneasy"), band(100, "good", "rich west")]);
+    return null;
+  }
+  // Who your friends are, in short; the whole table is on the Overview.
+  function friendsBox() {
+    let list = []; try { list = DolPlay.neighbors(); } catch (x) { list = []; }
+    const box = el("div", "friendsbox"), by = function (w) { return list.filter(function (n) { return n.word === w; }).map(function (n) { return n.name; }); };
+    const row = function (label, names, none) { const p = el("p"); p.appendChild(el("b", null, label + ": ")); p.appendChild(el("span", null, names.length ? names.join(", ") : none)); box.appendChild(p); };
+    row("Friends", by("friend"), "none yet"); row("Rivals", by("rival"), "none");
+    box.appendChild(el("p", "dhelp", "Swaps, ventures and aid make friends. A friend asks less in a swap and is likelier to join your boycott."));
+    box.appendChild(keyed(button("See all your neighbors", "small tlink", function () { hide(); DolCards.open({ kind: "overview", id: "neighbors" }); }), "toneighbors"));
+    return box;
+  }
+  function placeBoard(D, legal, m, chk) {
+    const tabs = PLACE_TABS[D.key], ents = deskEntries(D.key), draft = DolPlay.draft();
+    const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
+    const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
+    const tab = boardTabOf(D.key, tabs), here = tabs.filter(function (t) { return t.id === tab; })[0], body = el("div");
+    const pk = picked(D, ents, draft, legal, m), pages = [];
+    const chunk = function (nodes, per) { for (let i = 0; i < nodes.length; i += per) pages.push(nodes.slice(i, i + per)); };
+    if (tab === tabs[0].id) trouble.forEach(function (t) { pages.push([eventCard(t, ents.colony)]); });
+    here.parts.forEach(function (part) {
+      const bits = part.split(":"), what = bits[0], key = bits[1];
+      if (what === "law") {
+        const list = ents.colony.filter(function (e) { return e.policy && e.policy.key === key; });
+        if (list.length) { const holder = el("div"); renderLaw(holder, key, legal, list); pages.push([holder]); }
+      } else if (what === "orders" || what === "council" || what === "ventures") {
+        const list = ents.colony.filter(function (e) {
+          if (!e.order || answering[e.id]) return false;
+          const council = e.kind === "invite" || e.order.type === "job" || e.id.indexOf("recruit") === 0;
+          if (what === "council") return council;
+          if (what === "ventures") return e.kind === "venture";
+          return !council && e.kind !== "venture" && e.kind !== "build" && e.kind !== "mission" && !(e.current && !e.policy);
+        });
+        const common = list.filter(function (e) { return e.id.indexOf("aid:common:") === 0; });
+        const tiles = list.filter(function (e) { return common.indexOf(e) < 0; }).map(function (e) {
+          const o = starred(e, pk); o.ctx = e.order.person ? { person: e.order.person } : {}; return entryTile(e, o); });
+        if (common.length) tiles.push(aidCard(common));
+        chunk(tiles, 3);
+      } else if (what === "builds") {
+        chunk(groupBuilds(ents.towns).map(function (g) { return buildCard(g, draft, legal); }), 2);
+      } else if (key === "growth") { const n = growthPanel(legal); if (n) pages.push([n]); }
+      else if (key === "favor") pages.push([favorPanel()]);
+      else if (key === "committees") { const n = committeeTallyBox(legal); if (n) pages.push([n]); }
+      else if (key === "mission") pages.push([keyed(button("Your Secret Mission has its own board", "small tlink", function () { showBoard("mission", "mission"); }), "tomission")]);
+      else if (key === "friends") pages.push([friendsBox()]);
+      else if (key === "britain") { const holder = el("div"); renderBritain(holder, m); pages.push([holder]); }
+      else if (key === "chain") { const n = frontierPanel(legal, ents.colony, draft); if (n) pages.push([n]); }
+    });
+    const at = D.key + "/" + tab, page = Math.max(0, Math.min(pages.length - 1, placePage[at] || 0));
+    if (!notice && chk && chk.ok === false) body.appendChild(el("p", "dnotice", (chk.errors || []).join(" ")));
+    if (legal.status === "suspended" && tab === tabs[0].id) { body.appendChild(el("p", "dnotice", "Britain has suspended your charter.")); comebackBox(body, legal, draft); }
+    const unread = D.key === "letters" && tab === tabs[0].id && typeof DolLetters !== "undefined" ? DolLetters.unread() : 0;
+    if (unread) body.appendChild(keyed(button(unread + (unread === 1 ? " letter" : " letters") + " not yet read. Read " + (unread === 1 ? "it" : "them"), "readpost", function () { hide(); DolCards.open({ kind: "letterlist" }); }), "readpost"));
+    const col = el("div", "tr-col"); col.setAttribute("data-tut", (tab === "build" ? "builds-" : "orders-") + D.key);
+    (pages[page] || []).forEach(function (n) { col.appendChild(n); });
+    body.appendChild(col);
+    if (!pages.length) body.appendChild(el("p", "bd-foot", "Nothing to do here yet. New things open as the years go by."));
+    if (pages.length > 1) body.appendChild(pager(page, pages.length, function (p) { placePage[at] = p; scrollReset = true; notice = ""; renderPanel(); }, ""));
+    return { tabs: tabs, tab: tab, onTab: function (id) { pickTab(D.key, id); }, meter: placeMeter(D.key, m, legal), body: body };
   }
 
   // One law: a row of choices (one per option) with what each touches, then the Pros / Cons / Next year fold-out for all of them.

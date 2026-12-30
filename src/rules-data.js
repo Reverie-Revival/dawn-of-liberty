@@ -377,6 +377,13 @@ var DolRules = (function () {
   R.MUSTER_SUSPICION = 1;
   R.MUSTER_SERVICE = 0.3;
   R.MUSTER_FAVOR = 2;              // Crown Favor lost each muster: a colony cannot both drill against Britain and stay its favourite
+  // PATRIOT FEELING PAYS AT BOTH ENDS (chunk 8). Loyal (under low): obeying pleases people more.
+  // Bold (high and up): a boycott costs less, joining one earns more Service, and leaders come for less Coin.
+  R.PATRIOT_ENDS = { low: 45, high: 65, lowContent: 2, boycottCut: 0.25, service: 1.25, recruit: 0.75 };
+  // A PETITION CARRIES A GIFT (chunk 9): with Imported Goods in the storehouse it wins more Favor and some Influence.
+  R.PETITION_GIFT = { units: 1, favor: 0.33, inf: 0.2 };
+  // A PEACEFUL FRONTIER PAYS (chunk 10): at this Frontier Peace, colonies with western land grow more Food and cash crops and take more Furs.
+  R.WEST_PAYS = { at: 65, food: 1.08, cash: 1.08, furs: 0.6 };
   R.PETITION_SUSPICION = -4;
   R.PETITION_FAVOR = 0.66;              // chunk Q balance: was 1. A yearly petition was worth +15 points to a builder, twice any other one-off order; now about +5.5
   R.PETITION_UNITY = 0.3;

@@ -857,6 +857,8 @@ var DolSim = (function () {
     if ((gt === IMP && boycottBlocks(s, s.c[i], s.year)) || (gi === IMP && boycottBlocks(s, b, s.year))) return { accept: false, text: name + " would refuse: the boycott blocks Imported Goods." };
     return { accept: true, text: name + " would accept." };
   }
+  function recruitCoin(c) { return r2(orderCoin(c, R.RECRUIT_COIN) * (c.pat >= R.PATRIOT_ENDS.high ? R.PATRIOT_ENDS.recruit : 1)); }
+  function westPays(c, i) { return !!R.FRONTIER_EXPOSURE[R.COLONIES[i].id] && c.fp >= R.WEST_PAYS.at; }
   function boycottBlocks(s, c, year) { return isBoycottYear(year) && c.pol[P_BOYCOTT] === 1; }
 
   // CROWN FAVOR PAYS (chunk J). The share of the enumerated-goods duty a colony is forgiven for its Favor (R.CROWN.dutyCut), and the whole card of Favor steps.
@@ -951,7 +953,7 @@ var DolSim = (function () {
       var rg = roadReport(s, i, r.id).rungs[powerCount(c, r.id)];
       return { type: "power", road: r.id, rung: rg.n, name: rg.name, cost: rg.cost, legal: rg.legal, why: rg.why, route: rg.route, choices: rg.choices };
     });
-    var rc = orderCoin(c, R.RECRUIT_COIN), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
+    var rc = recruitCoin(c), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
     out.recruit = { type: "recruit", cost: rc, goodwill: R.RECRUIT_GOODWILL, legal: c.ldr < R.LEADER_MAX && c.coin >= rc && c.gw >= R.RECRUIT_GOODWILL,
       why: c.ldr >= R.LEADER_MAX ? "no room for more leaders" : c.gw < R.RECRUIT_GOODWILL ? "needs Goodwill" : c.coin < rc ? "not enough Coin" : "", rum: rumInfo(c, "recruit") };
     R.AID_AMOUNTS.forEach(function (amt) { out.aid.push({ type: "aid", to: "common", amount: amt, cost: amt, legal: c.coin >= amt, why: c.coin >= amt ? "" : "not enough Coin" }); });
@@ -1144,7 +1146,7 @@ var DolSim = (function () {
         if (seen.r) return bad(tag + "only one leader a year"); seen.r = 1;
         if (c.ldr >= R.LEADER_MAX) return bad(tag + "no room for more leaders");
         if (c.gw < R.RECRUIT_GOODWILL) return bad(tag + "not enough Goodwill");
-        cost += orderCoin(c, R.RECRUIT_COIN);
+        cost += recruitCoin(c);
       } else if (o.type === "aid") {
         aidN++;
         if (aidN > R.AID_MAX_PER_YEAR) return bad(tag + "too many aid orders");
@@ -1578,7 +1580,7 @@ var DolSim = (function () {
     });
     for (i = 0; i < N; i++) s.c[i].g[TIMB] += setT[i];      // the Timber set aside for acts comes back for them to burn
     eachOrder("recruit", function (ci) {
-      c = s.c[ci]; var rcost = orderCoin(c, R.RECRUIT_COIN); if (c.ldr >= R.LEADER_MAX || c.coin < rcost || c.gw < R.RECRUIT_GOODWILL) return;
+      c = s.c[ci]; var rcost = recruitCoin(c); if (c.ldr >= R.LEADER_MAX || c.coin < rcost || c.gw < R.RECRUIT_GOODWILL) return;
       REP[ci].orders += rcost; c.coin -= rcost; c.gw -= R.RECRUIT_GOODWILL; c.ldr++; addInfluence(c, R.LEADER_INFLUENCE);
       var toast = takeRum(ci, "recruit");
       if (toast) addInfluence(c, R.RUM_USE.recruit.inf);
@@ -1594,7 +1596,9 @@ var DolSim = (function () {
     function doPetition(ci, extra) {
       c = s.c[ci]; c.sus = Math.max(0, c.sus + R.PETITION_SUSPICION + extra); if (!westPushed(c)) c.fav += R.PETITION_FAVOR;      // no Favor while you settle past the King's Line
       T[ci].pet++;
-      note(ev, ci, "A petition goes to the Crown: Suspicion falls.");
+      var G0 = R.PETITION_GIFT, gift = c.g[IMP] - (gifts[ci] || 0) >= G0.units - 1e-9;      // the envoys' gifts are spoken for first
+      if (gift) { c.g[IMP] -= G0.units; REP[ci].used[IMP] += G0.units; REP[ci].ordered[IMP] += G0.units; if (!westPushed(c)) c.fav += G0.favor; addInfluence(c, G0.inf); }
+      note(ev, ci, "A petition goes to the Crown: Suspicion falls." + (gift ? " A gift of Imported Goods goes with it, and it is better received." : ""));
     }
     eachOrder("muster", function (ci) { doMuster(ci, 1); });
     eachOrder("petition", function (ci) { doPetition(ci, 0); });
@@ -1681,6 +1685,7 @@ var DolSim = (function () {
       t.joined = joined ? 1 : 0;
       for (g = 0; g < GN; g++) prod[g] = d.land[g] * L * R.LAND_YIELD * conF;
       prod[FURS] += fursTrade(c, ci); rp.fursTrade = fursTrade(c, ci);
+      if (westPays(c, ci)) { prod[PROV] *= R.WEST_PAYS.food; prod[CASH] *= R.WEST_PAYS.cash; prod[FURS] += R.WEST_PAYS.furs * R.FRONTIER_EXPOSURE[d.id] * lab; rp.westPays = 1; }
       var upkeep = 0, evs = c.ev, fxE = R.EVENT_FX, inocF = c.sa[ACT_IDX.inoculate] ? fxE.smallpox.inoc : 1, granF = c.sa[ACT_IDX.granary] ? fxE.harvest.granary : 1;
       for (k = 0; k < SN; k++) {
         var lvl = c.s[k]; if (!lvl) continue;
@@ -1815,7 +1820,7 @@ var DolSim = (function () {
         }
       }
       // the boycott hurts: a joiner keeps less of what it earned this year (stopping British imports hurts all trade a little)
-      if (joined && c.coin > coinBefore) { var lossShare = R.BOYCOTT_INCOME_LOSS * (1 - R.BOYCOTT_STORED_CUT * t.met); rp.boycottLoss = (c.coin - coinBefore) * lossShare; c.coin -= rp.boycottLoss; }
+      if (joined && c.coin > coinBefore) { var lossShare = R.BOYCOTT_INCOME_LOSS * (1 - R.BOYCOTT_STORED_CUT * t.met) * (c.pat >= R.PATRIOT_ENDS.high ? 1 - R.PATRIOT_ENDS.boycottCut : 1); rp.boycottLoss = (c.coin - coinBefore) * lossShare; c.coin -= rp.boycottLoss; }
     });
 
     // Debt grows with interest but has a floor, so a broke colony always keeps playing. A colony deep in debt
@@ -1892,12 +1897,13 @@ var DolSim = (function () {
       var target = R.CONTENT_TARGET + R.TAX_CONTENT[c.pol[P_TAX]] + match * R.STANCE_CONTENT_MATCH - R.CONTENT_HUNGER * c.hg - R.CONTENT_IMPORT_SHORT * t2.short -
         actCon * m - R.CONTENT_FAVOR * c.fav - troopsHere * R.CONTENT_TROOPS - (c.pol[P_TOL] === 0 ? R.TOL_FRICTION * R.COLONIES[i].faithTight : 0) - (c.st ? 4 : 0) +
         (c.pol[P_LAND] === 0 ? 2 : 0) + (focusFx(c).conTarget || 0);
+      if (stance === 0 && c.pat < R.PATRIOT_ENDS.low) target += R.PATRIOT_ENDS.lowContent;
       if (hasWar && c.def < R.WAR_DEFENSE_LINE) target -= R.WAR_CONTENT_LOSS;
       c.con = clamp(c.con + (target - c.con) * R.CONTENT_SPEED, 0, 100);
       // Defense
       c.def = clamp(c.def * R.DEFENSE_KEEP + R.MILITIA_DEFENSE * CURVE[c.s[F_MIL]] + (c.fav >= R.CROWN.troopsAt ? R.CROWN.troopsDef : 0) - (c.pol[P_WEST] ? R.WEST_DEFENSE * (c.sa[ACT_IDX.fort] ? R.FORT.westDefenseKept : 1) : 0) - R.EVENT_FX.raids.def * c.ev[2] + (focusFx(c).def || 0), 0, 100);
       // Legacy from boycott and congress
-      if (t2.joined) { addService(c, R.BOYCOTT_SERVICE); c.gw += R.BOYCOTT_GOODWILL; c.ys++; note(ev, i, "You joined the boycott (" + joinCount + " of " + N + " joined)."); }
+      if (t2.joined) { addService(c, R.BOYCOTT_SERVICE * (c.pat >= R.PATRIOT_ENDS.high ? R.PATRIOT_ENDS.service : 1)); c.gw += R.BOYCOTT_GOODWILL; c.ys++; note(ev, i, "You joined the boycott (" + joinCount + " of " + N + " joined)."); }
       if (congress) { addService(c, R.CONGRESS_SERVICE); addInfluence(c, R.CONGRESS_INFLUENCE); c.cn++; }
     }
     // h. standing acts pay or cost every year; Frontier Peace and the price level move; troubles grow, fade, start (chunk C and D)
