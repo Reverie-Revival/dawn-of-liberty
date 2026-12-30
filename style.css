@@ -480,6 +480,9 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 #decide .mkt-hint { align-self: flex-start; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; background: rgba(255,255,255,0.1); color: var(--paper); }
 #decide .mkt-hint.sell { background: #e0bd65; color: #17202b; font-weight: 700; } #decide .mkt-hint.hold { background: #4f8f5a; color: #fff; font-weight: 700; }
 #decide .mkt-crowd { color: #ffb4a2; font-size: 11.5px; }
+#decide .mkt-moved { font-size: 11.5px; color: var(--paper2); }
+#decide .mkt-moved.up { color: #ffe08a; } #decide .mkt-moved.down { color: #ffb4a2; }
+#decide .mkt-rumor { font-size: 11.5px; line-height: 1.25; color: #fff1c4; border-top: 1px dashed rgba(201,162,75,0.6); padding-top: 3px; }
 #decide .gsrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
 #decide .gscard { display: flex; flex-direction: column; gap: 5px; padding: 7px 8px; border: 1px solid var(--gold2); border-radius: 8px; background: linear-gradient(rgba(60,74,92,0.55), rgba(0,0,0,0.3)); }
 #decide .gscard.hold { border-color: #8fd68a; } #decide .gscard.keep { border-color: var(--gold); }

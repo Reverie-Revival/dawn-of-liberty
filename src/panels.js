@@ -651,7 +651,9 @@
       const top = el("div", "mkt-top"); top.appendChild(goodIcon(m.good, 22)); top.appendChild(el("b", null, m.name)); t.appendChild(top);
       const ladder = el("div", "mkt-ladder"); for (let k = 0; k < 8; k++) ladder.appendChild(el("i", k === m.rung ? "now" : k < m.rung ? "lo" : "hi")); t.appendChild(ladder);
       t.appendChild(el("span", "mkt-price", m.level + " · " + num(m.price) + " Coin"));
-      t.appendChild(el("span", "mkt-hint " + (m.hint === "sell now" ? "sell" : /^keep/.test(m.hint) ? "hold" : ""), m.hint));
+      if (m.moved) t.appendChild(el("span", "mkt-moved " + (m.moved > 0 ? "up" : "down"), (m.moved > 0 ? "\u25b2 up" : "\u25bc down") + " this year"));
+      if (m.rumor) t.appendChild(el("span", "mkt-rumor", "News: " + (m.rumor > 0 ? "dearer" : "cheaper") + " next year, about " + num(m.rumorPrice)));
+      t.appendChild(el("span", "mkt-hint " + (m.hint === "sell now" ? "sell" : /^(keep|hold)/.test(m.hint) ? "hold" : ""), m.hint));
       if (m.crowded) t.appendChild(el("span", "mkt-crowd", m.sellers + " colonies sold it"));
       row.appendChild(t);
     });

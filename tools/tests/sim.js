@@ -778,11 +778,19 @@ function jobsTable(n) {
   ["petition", "muster", "aid10", "resolves", "boycott", "west"].forEach((k) => line("builder+" + k, run("builder+" + k), b));
   R.JOBS.forEach((j) => { line("job:" + j.id, run("job:" + j.id), none); line("builder+job:" + j.id, run("builder+job:" + j.id), b); });
 }
+// PAIRS: compare named plans over all thirteen seats and N seeds (mean points, rank, wins).  jsc tools/tests/sim.js -- "$PWD" pairs N "" plan,plan
+function pairs(n, names) {
+  names.forEach((plan) => {
+    let p = 0, rk = 0, w = 0, k = 0;
+    for (let sd = 1; sd <= n; sd++) IDS.forEach((seat) => { const r = playPlan(sd, seat, plan); p += r.total; rk += r.rank; w += r.rank === 1 ? 1 : 0; k++; });
+    print((plan + "                        ").slice(0, 24) + (p / k).toFixed(1) + "  rank " + (rk / k).toFixed(2) + "  wins " + (100 * w / k).toFixed(0) + "%");
+  });
+}
 const process_flags = { seats: arguments[4] === "seats" };
 if (MODE === "plans") { plans(COUNT > 12 ? 4 : COUNT); sevenPlans(COUNT > 12 ? 4 : Math.max(COUNT, 3)); }
 else if (MODE === "jobs") jobsTable(COUNT > 100 ? 40 : COUNT);
 else if (MODE === "plans7") sevenPlans(COUNT > 12 ? 4 : COUNT);
-else if (MODE === "measure") measure(COUNT); else quick();
+else if (MODE === "measure") measure(COUNT); else if (MODE === "pairs") pairs(COUNT, arguments[4].split(",")); else quick();
 if (MODE === "seats") {   // debugging aid: seats <strategy> <games>: wins and average score by seat
   const name = arguments[2] || "random-legal", rnd = lcg(11), wins = {}, cnt = {}, sc = {};
   for (let g = 0; g < COUNT; g++) {

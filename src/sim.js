@@ -250,6 +250,45 @@ var DolSim = (function () {
   // ==========================================================================================================
   // 2. THE MARKET (fixed price ladders, shared by all colonies, plus the West Indies)
   // ==========================================================================================================
+  // PRICES MOVE (R.PRICE_NEWS): the swing of every good for every year, from the seed alone. Nothing is stored in the state, so old saves work.
+  // at(year) = { rung: [6] the usual rung that year, big: the good with the big swing (-1 none), dir: 1 dearer / -1 cheaper }.
+  var swingCache = {};
+  function priceYear(seed, year) {
+    var key = String(seed), list = swingCache[key];
+    if (!list) {
+      var P = R.PRICE_NEWS, last = -1;
+      list = [];
+      for (var y = R.YEAR_START; y <= R.YEAR_END + 1; y++) {
+        var rnd = seededRandom((isInt(seed) ? seed : 1) * 7919 + y * 104729), rung = [], big = -1, dir = 0, g;
+        rnd(); rnd();
+        if (y > R.YEAR_START) {
+          big = Math.floor(rnd() * GN); if (big === last) big = (big + 1 + Math.floor(rnd() * (GN - 1))) % GN;
+          dir = rnd() < 0.65 ? 1 : -1;
+        }
+        for (g = 0; g < GN; g++) {
+          var sw = y === R.YEAR_START ? 0 : g === big ? (dir > 0 ? P.up : P.down) : P.small[Math.floor(rnd() * P.small.length)];
+          rung.push(clamp(R.PRICE_START_STEP + clamp(sw, P.downMax[g], P.upMax[g]), 0, R.PRICE_STEPS.length - 1));
+        }
+        list.push({ rung: rung, big: big, dir: dir }); last = big;
+      }
+      swingCache[key] = list;
+    }
+    return list[clamp(year - R.YEAR_START, 0, list.length - 1)];
+  }
+  function rungPrice(g, k) { return R.GOODS[g].basePrice * R.PRICE_STEPS[clamp(Math.round(k), 0, R.PRICE_STEPS.length - 1)]; }
+  // What next year's price of a good will open at, if nobody floods the market this autumn.
+  function nextPrice(s, g) { return rungPrice(g, priceYear(s.seed, s.year + 1).rung[g]); }
+  // The news everyone hears: next year's one big swing (null after the last year of sales).
+  function priceRumor(s) {
+    if (s.year >= R.YEAR_END) return null;
+    var p = priceYear(s.seed, s.year + 1);
+    return p.big < 0 ? null : { good: p.big, dir: p.dir };
+  }
+  // Is it worth holding this good for next year? known = the colony knows next year's price (the public news, or Price Letters).
+  function worthHolding(s, c, g, known) {
+    if (!known || s.year >= R.YEAR_END || c.coin < R.HOLD_MIN_COIN || (c.fp < R.FRONTIER.raidsBelow)) return false;
+    return nextPrice(s, g) >= priceNow(s, g) * (g === PROV ? R.PRICE_NEWS.foodGain : R.PRICE_NEWS.holdGain) - 1e-9;
+  }
   // s.pr[g] is the good's position on the ladder (0 to 7, fractions allowed). Selling lowers it, buying raises it.
   function priceNow(s, g) {
     var k = clamp(Math.round(s.pr[g]), 0, R.PRICE_STEPS.length - 1);
@@ -557,8 +596,12 @@ var DolSim = (function () {
       var level = rung <= R.MARKET_CHEAP ? "cheap" : rung >= R.MARKET_DEAR ? "dear" : "fair";
       var crowd = sellers >= R.SELLERS_FLAG;
       var want = i === undefined ? "" : neededBy(s, s.c[i], g);
-      var hint = level === "dear" ? "sell now" : want && level === "cheap" ? "keep some for your next " + want : "sell";
-      out.push({ good: R.GOODS[g].id, name: R.GOODS[g].name, rung: rung, price: r2(priceNow(s, g)), base: R.GOODS[g].basePrice, level: level, hint: hint, sellers: sellers, units: mk[g] ? mk[g][1] : 0,
+      var me = i === undefined ? null : s.c[i], rumor = priceRumor(s), heard = !!rumor && rumor.good === g;
+      var hold = !!me && worthHolding(s, me, g, heard);
+      var falling = heard && rumor.dir < 0;
+      var hint = hold ? "hold for next year" : level === "dear" || falling ? "sell now" : want && level === "cheap" ? "keep some for your next " + want : "sell";
+      var was = s.year > R.YEAR_START ? priceYear(s.seed, s.year - 1).rung[g] : R.PRICE_START_STEP, usual = priceYear(s.seed, s.year).rung[g];
+      out.push({ moved: usual > was ? 1 : usual < was ? -1 : 0, rumor: heard ? rumor.dir : 0, rumorPrice: heard ? r2(nextPrice(s, g)) : null, good: R.GOODS[g].id, name: R.GOODS[g].name, rung: rung, price: r2(priceNow(s, g)), base: R.GOODS[g].basePrice, level: level, hint: hint, sellers: sellers, units: mk[g] ? mk[g][1] : 0,
         crowded: crowd, note: crowd ? sellers + " colonies sold " + R.GOODS[g].name + " last year, so the price is soft." : "" });
     }
     return out;
@@ -889,6 +932,8 @@ var DolSim = (function () {
         var mode = "sell";
         if (g !== PROV && shortOf[g] > 0 && P.hold >= 1) mode = "keep";                 // a building needs it and this year's harvest will not cover it: do not sell it and buy it back dearer
         else if (g !== PROV && P.hold >= 2 && mk[g].level === "cheap" && c.fp >= R.FRONTIER.raidsBelow && c.g[g] < 0.7 * storageCap(c, g)) mode = "hold";   // wait for a better price
+        var rum = priceRumor(s);
+        if (g !== PROV && P.hold >= 2 && rum && rum.good === g) mode = worthHolding(s, c, g, true) ? "hold" : "sell";      // computers hear the same news
         pol["hold_" + gd.id] = mode;
       });
     }
@@ -1562,10 +1607,19 @@ var DolSim = (function () {
     }
     for (i = 0; i < N; i++) if (s.c[i].st === 2) s.c[i].st = 1;
     s.mk = []; for (g = 0; g < GN; g++) s.mk.push([mkN[g], r2(mkU[g])]);
-    // prices drift back toward their start
+    // prices move to next year's usual rung; what was sold or bought this year still pushes them a little (it fades by PRICE_REFILL a year)
+    var thisY = priceYear(s.seed, year), nextY = priceYear(s.seed, year + 1), up = [], down = [];
     for (g = 0; g < GN; g++) {
-      var diff = R.PRICE_START_STEP - s.pr[g];
-      s.pr[g] = Math.abs(diff) <= R.PRICE_REFILL ? R.PRICE_START_STEP : s.pr[g] + (diff > 0 ? R.PRICE_REFILL : -R.PRICE_REFILL);
+      var off = s.pr[g] - thisY.rung[g];
+      off = Math.abs(off) <= R.PRICE_REFILL ? 0 : off - (off > 0 ? R.PRICE_REFILL : -R.PRICE_REFILL);
+      s.pr[g] = clamp(nextY.rung[g] + off, 0, R.PRICE_STEPS.length - 1);
+      if (nextY.rung[g] > thisY.rung[g]) up.push(R.GOODS[g].name); else if (nextY.rung[g] < thisY.rung[g]) down.push(R.GOODS[g].name);
+    }
+    if (year < R.YEAR_END) {
+      var after = priceYear(s.seed, year + 2), lines = [];
+      if (up.length || down.length) lines.push("Prices in " + (year + 1) + ":" + (up.length ? " " + up.join(", ") + " up" : "") + (up.length && down.length ? ";" : "") + (down.length ? " " + down.join(", ") + " down" : "") + ".");
+      if (year + 1 < R.YEAR_END && after.big >= 0) lines.push("Word from the ships: " + R.GOODS[after.big].name + " should fetch " + (after.dir > 0 ? "much more" : "much less") + " in " + (year + 2) + ".");
+      for (i = 0; i < N; i++) lines.forEach(function (t) { note(ev, i, t); });
     }
     // end-of-year report and rounding (keeps the state small and identical everywhere)
     for (i = 0; i < N; i++) {
@@ -1697,7 +1751,7 @@ var DolSim = (function () {
   return {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
-    validateOrders: validateOrders, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
+    priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     slotsFor: slotsFor, slotInfo: slotInfo, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
   };

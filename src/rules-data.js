@@ -42,6 +42,13 @@ var DolRules = (function () {
   R.PRICE_START_STEP = 3;          // every good starts at this rung
   R.UNITS_PER_STEP = 40;           // units bought or sold (by everyone) to move one rung
   R.PRICE_REFILL = 1.5;            // rungs the price drifts back toward its start each year
+  // PRICES MOVE (docs/decisions/2026-12-29-powers-mission-and-trade.md). Each year every good has its own usual rung: the start rung plus a swing.
+  // The swings come only from the game's seed and the year, so the same game always has the same prices (no dice in play).
+  // Each year after the first, ONE good has a big swing, and everyone hears of it a year ahead ("word from the ships"); the others may move one rung,
+  // which only a colony with Price Letters knows in advance. up / down are in rungs; upMax / downMax keep Food and Imported Goods, which colonies
+  // must buy, from swinging as far as the goods they sell.
+  R.PRICE_NEWS = { up: 3, down: -2, small: [-1, 0, 0, 1], upMax: [2, 4, 3, 4, 3, 2], downMax: [-2, -2, -2, -2, -2, -1],
+    holdGain: 1.25, foodGain: 1.4 };   // the market says "hold" only when next year's known price is at least this many times today's (Food spoils, so more)
   R.BUY_MARKUP = 1.1;              // buying costs 10% more than the posted price (the merchant's cut)
   // The West Indies always buy or sell anything at a fixed, worse price, so nobody can corner a good.
   R.WEST_INDIES_SELL = 0.4;        // you sell there for 40% of basePrice
