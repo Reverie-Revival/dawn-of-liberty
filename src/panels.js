@@ -74,7 +74,7 @@
   const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier",
     hold_provisions: "trade", hold_cash: "trade", hold_timber: "trade", hold_furs: "trade", hold_rum: "trade", hold_imports: "trade" };
   const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
-  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly", power: "trade" };
+  const ORDER_DESK = { recruit: "assembly", mission: "assembly", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly", power: "trade", london: "trade" };
   const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
   // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
   const OLD_NAMES = { policies: "assembly", assembly: "assembly", orders: "trade", ledger: "trade", britain: "letters", letters: "letters" };
@@ -136,6 +136,7 @@
     if (o.type === "recruit") return o.person ? "Invite " + personName(o.person) : "Recruit a leader";
     if (o.type === "aid") return o.to === "common" ? "Give " + o.amount + " Coin to the common cause" : "Send " + o.amount + " Coin to " + colonyName(o.to);
     if (o.type === "muster") return "Muster the militia";
+    if (o.type === "london") return "Send " + o.amount + " " + goodWord("cash") + " to London";
     if (o.type === "petition") return "Petition the King";
     if (o.type === "deal") return "Trade " + o.give.amount + " " + goodWord(o.give.good) + " to " + colonyName(o.with) + " for " + o.get.amount + " " + goodWord(o.get.good);
     if (o.type === "venture") return "Joint venture with " + colonyName(o.with);
@@ -153,6 +154,7 @@
     if (o.type === "deal") return { type: "deal", with: o.with, give: { good: o.give.good, amount: o.give.amount }, get: { good: o.get.good, amount: o.get.amount } };
     if (o.type === "act") return { type: "act", act: o.act };
     if (o.type === "venture") return { type: "venture", with: o.with };
+    if (o.type === "london") return { type: "london", amount: o.amount };
     if (o.type === "job") return { type: "job", job: o.job };
     if (o.type === "power") return o.route ? { type: "power", road: o.road, route: o.route } : { type: "power", road: o.road };
     return { type: o.type };
@@ -918,8 +920,8 @@
   // open the seven desks, and the big End the year button. The Council row (round portraits of
   // the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes, never on a timer.
   // data-tut="..." marks the pieces the advisor can point at.
-  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit", power: "trading" };
-  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "New order slot" };
+  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit", power: "trading", london: "deal" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "New order slot", london: "London" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
@@ -1072,6 +1074,7 @@
     if (o.type === "invest") return "Whole colony";
     if (o.type === "aid") return o.to === "common" ? "Common cause" : colonyName(o.to);
     if (o.type === "deal" || o.type === "venture") return colonyName(o.with);
+    if (o.type === "london") return "Imported Goods";
     if (o.type === "power") return o.route ? goodWord(o.route) + " route" : "Trade";
     return "";
   }

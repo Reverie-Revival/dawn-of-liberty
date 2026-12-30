@@ -299,7 +299,7 @@ var DolPlay = (function () {
   function slotsUsed() {
     need();
     var normal = 0, mission = 0, opening = 0;
-    G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; else if (o.type !== "invest" && o.type !== "power") normal++; if (o.type === "mission") mission++; });
+    G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; else if (o.type !== "invest" && o.type !== "power" && o.type !== "london") normal++; if (o.type === "mission") mission++; });
     var info = sim().slotInfo(G.state, G.eid);
     return { normal: normal, slots: info.open + opening, mission: mission, opening: opening, max: info.max,
       locked: info.locked.slice(opening).map(function (x) { return { slot: x.slot, cost: x.cost, met: x.met, deed: x.deed, progress: x.progress }; }) };

@@ -58,7 +58,7 @@ function line(r, seat, key) { return r.report[seat].lines.filter((l) => l.key ==
   check(rv.state.c[vi].sa[ACT("grant")] === 0, "the Crown strikes the grant down when Suspicion is above 40");
 }
 
-// 4. FAVOR COUNTS IN THE SCORE in every ending, at a modest weight.
+// 4. FAVOR COUNTS IN THE SCORE in every ending, at a real weight (chunk 5: it was 0.04 a point; now 0.5, so the Crown's road can win).
 {
   const s = fresh("virginia", 8), vi = IDS.indexOf("virginia");
   for (let y = 0; y < 13; y++) { const o = {}; IDS.forEach((id) => { o[id] = S.computerOrders(s.year === undefined ? s : s, id); }); break; }
@@ -66,7 +66,7 @@ function line(r, seat, key) { return r.report[seat].lines.filter((l) => l.key ==
   const a = copy(st), b = copy(st); a.c[vi].fav = 10; b.c[vi].fav = 40;
   const fa = S.finalScores(S.finalVote(a, null).state).scores.filter((r) => r.id === "virginia")[0], fb = S.finalScores(S.finalVote(b, null).state).scores.filter((r) => r.id === "virginia")[0];
   const gain = fb.total - fa.total;
-  check(fb.favor > fa.favor && gain > 0.5 && gain < 6, "30 more Favor should add a modest number of points in any ending (got " + gain.toFixed(2) + ")");
+  check(fb.favor > fa.favor && gain > 0.5 && gain > 12 && gain < 22, "30 more Favor should add about 15 points in any ending (got " + gain.toFixed(2) + ")");
 }
 
 // 5. JOINT VENTURES: neighbours only, two at most, both pay and both gain, a computer answers by the published rule, a person must send the same order.

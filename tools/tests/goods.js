@@ -15,7 +15,7 @@ function year(s, orders) { return S.resolveYear(s, { virginia: orders || { list:
 
 // 1. Every building but the lumber camp takes Timber, bigger ones more.
 {
-  const want = { farms: 2, plantations: 2, fisheries: 2, lumber: 0, shipyards: 5, mills: 3, trading: 3, schools: 2, militia: 2 };
+  const want = { farms: 2, plantations: 2, fisheries: 1, lumber: 0, shipyards: 4, mills: 3, trading: 3, schools: 2, militia: 2 };   // fisheries and shipyards eased in chunk 5: a plain builder had fallen to 2% wins
   R.SECTORS.forEach((s) => check(s.goods[TIM] === want[s.id], s.id + " should take " + want[s.id] + " Timber (base), takes " + s.goods[TIM]));
   const s = game(), q = S.investQuote(s, "virginia", "farms");
   check(q.goods[TIM] === Math.ceil(2 * (1 + R.COST_GROWTH * s.c[vi].s[sec("farms")]) * 1.9235 - 1e-9), "farm Timber is scaled like other goods costs: " + q.goods[TIM]);
@@ -137,5 +137,77 @@ function year(s, orders) { return S.resolveYear(s, { virginia: orders || { list:
   const list = A.list({ level: "colony" }), text = (id) => { const e = list.find((x) => x.id === id); return e ? e.pros.join(" ") : ""; };
   check(/Rum/.test(text("muster")) && /Rum/.test(text("act:market")), "muster and market day cards mention Rum");
   check(list.some((x) => x.kind === "invite" && /Rum/.test(x.pros.join(" "))), "the leader card mentions Rum");
+}
+// CHUNK 5: overseas goods.
+const CASH = G("cash"), FURS = G("furs");
+// 8. London: cash crop from store becomes Imported Goods, no markup, no slot, once a year; the check and the year agree.
+{
+  const s = game(); const c = s.c[vi]; c.g[CASH] = 30; c.g[IMP] = 0; c.coin = 900;
+  const o = { list: [{ type: "london", amount: 10 }] }, v = S.validateOrders(s, "virginia", o);
+  check(v.ok && v.london.units > 0, "a London shipment is legal: " + v.errors.join());
+  const want = 10 * S.goodPrice(s, "cash") / S.goodPrice(s, "imports");
+  check(v.london.units <= want && v.london.units > want * 0.8, "priced at today's prices less the duty: " + v.london.units + " of " + want.toFixed(2));
+  check(S.validateOrders(s, "virginia", { pol: { trade: "smuggleLot" }, list: o.list }).london.units > v.london.units, "smuggling pays less duty");
+  const r = year(s, o), g = r.report.virginia.goods;
+  check(g.cash.ordered === 10 && Math.abs(g.imports.traded - v.london.units) < 0.02, "the year trades what the check said: " + g.imports.traded + " vs " + v.london.units);
+  const used = { list: [{ type: "petition" }, { type: "muster" }, { type: "london", amount: 5 }] };
+  check(S.validateOrders(s, "virginia", used).ok, "it uses no order slot");
+  check(!S.validateOrders(s, "virginia", { list: [{ type: "london", amount: 2 }, { type: "london", amount: 2 }] }).ok, "once a year");
+  check(!S.validateOrders(s, "virginia", { list: [{ type: "london", amount: 31 }] }).ok, "only what is in store");
+  check(!S.validateOrders(s, "virginia", { list: [{ type: "london", amount: 2.5 }] }).ok, "whole units");
+  // usable by a later order in the same draft, even listed after it
+  const need = S.investQuote(s, "virginia", "schools").goods[IMP];
+  const withSchool = { list: [{ type: "invest", sector: "schools" }, { type: "london", amount: 25 }] };
+  const ws = S.validateOrders(s, "virginia", withSchool);
+  check(ws.ok && ws.bought[IMP] === 0 && ws.london.units >= need, "the shipment feeds this year's building: " + ws.errors.join() + " bought " + ws.bought[IMP]);
+  check(year(s, withSchool).report.virginia.goods.imports.bought < S.legalOrders(s, "virginia").boycottStore.need + 0.01, "and nothing for the school is bought");
+  // shut: a boycott you join, and from 1775
+  const boy = copy(s); boy.year = 1765;
+  check(!S.validateOrders(boy, "virginia", { pol: { boycott: "join" }, list: o.list }).ok, "shut in a boycott you join");
+  check(S.validateOrders(boy, "virginia", { pol: { boycott: "no" }, list: o.list }).ok, "open if you stay out");
+  const war = copy(s); war.year = 1775;
+  check(!S.validateOrders(war, "virginia", o).ok && !S.legalOrders(war, "virginia").london.legal, "shut from 1775");
+}
+// 9. Imported Goods prepare you: a stocked boycott hurts about half as much; envoys work better with gifts and still go without.
+{
+  const s = game(); s.year = 1765; s.c[vi].coin = 100;
+  const full = copy(s), empty = copy(s); full.c[vi].g[IMP] = 30; empty.c[vi].g[IMP] = 0;
+  const o = { pol: { boycott: "join" }, list: [] };
+  const loss = (x) => -year(x, o).report.virginia.lines.filter((l) => l.key === "other")[0].amount;
+  const lf = S.legalOrders(full, "virginia").boycottStore, le = S.legalOrders(empty, "virginia").boycottStore;
+  check(Math.abs(lf.loss - le.loss * (1 - R.BOYCOTT_STORED_CUT)) < 0.01 && le.loss === R.BOYCOTT_INCOME_LOSS, "a stocked joiner loses about half: " + lf.loss + " vs " + le.loss);
+  check(year(full, o).state.c[vi].coin > year(empty, o).state.c[vi].coin, "and ends richer");
+  const e = game(); e.c[vi].coin = 100;
+  const wet = copy(e), dry = copy(e); wet.c[vi].g[IMP] = 30; dry.c[vi].g[IMP] = 0;
+  const act = { list: [{ type: "act", act: "envoys" }] };
+  check(S.validateOrders(dry, "virginia", act).ok && S.validateOrders(wet, "virginia", act).gifts > 0 && S.validateOrders(dry, "virginia", act).gifts === 0, "envoys never blocked; gifts when in store");
+  const a = year(wet, act), b = year(dry, act);
+  check(a.state.c[vi].nt > b.state.c[vi].nt && a.state.c[vi].fp > b.state.c[vi].fp, "gifts work better");
+}
+// 10. Furs win the Crown: honest sales raise Favor, capped, smuggled ones less.
+{
+  const s = game(3, "virginia"); s.c[vi].g[FURS] = 8; s.c[vi].fav = 0;
+  const none = copy(s); none.c[vi].g[FURS] = 0;
+  const a = year(s), b = year(none);
+  check(a.state.c[vi].fav > b.state.c[vi].fav && a.state.c[vi].ff > 0 && a.state.c[vi].ff <= R.FURS_FAVOR.cap, "selling Furs raises Favor: " + a.state.c[vi].fav + " vs " + b.state.c[vi].fav);
+  check(a.events.virginia.some((t) => /Furs sold honestly/.test(t)) && S.favorReport(a.state, "virginia").furs.last > 0, "the year's result and favorReport say so");
+  const lots = copy(s); lots.c[vi].g[FURS] = 30;
+  check(year(lots).state.c[vi].ff === R.FURS_FAVOR.cap, "capped a year");
+  const smug = copy(s); check(year(smug, { pol: { trade: "smuggleLot" }, list: [] }).state.c[vi].ff <= a.state.c[vi].ff, "smuggled Furs never count more");
+}
+// 11. Favor is worth real points; computers use London and stock up before a boycott they will join.
+{
+  check(R.LEGACY.favorAlways >= 0.4, "Favor counts in every ending");
+  let x = S.newGame(5, { humans: [] }), shipped = 0, bad = 0;
+  for (let y = 0; y < 13; y++) {
+    const o = {}; S.ids.forEach((id) => { o[id] = S.computerOrders(x, id); if (!S.validateOrders(x, id, o[id]).ok) bad++; shipped += o[id].list.filter((q) => q.type === "london").length; });
+    x = S.resolveYear(x, o).state;
+  }
+  check(shipped > 5 && bad === 0, "computers ship to London, legally (" + shipped + ")");
+  P.start("virginia", 7); P.done();
+  check(A.list({ level: "colony" }).some((e) => e.kind === "london" && /London/.test(e.label)), "there is a London card");
+  P.setPolicy("hold_cash", "keep"); P.done();
+  const card = A.list({ level: "colony" }).find((e) => e.kind === "london");
+  check(card && card.legal && P.addOrder(card.order).ok && P.slotsUsed().normal === 0 && P.done(), "the card can be ordered and uses no slot: " + (card && card.why));
 }
 print(problems ? "Dawn of Liberty goods: " + problems + " problem(s)" : "Dawn of Liberty goods: ok");
