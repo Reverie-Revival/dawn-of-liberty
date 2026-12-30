@@ -909,6 +909,17 @@ var DolSim = (function () {
     for (var k = 0; k < SN; k++) if (s.c[i].s[k] && R.SECTORS[k].out[g] > 0) return true;
     return false;
   }
+  // THE OTHER TWELVE, seen from one colony: how you stand, what each cannot make, and what it can.
+  function neighbors(s, i) {
+    var out = [];
+    for (var j = 0; j < N; j++) {
+      if (j === i) continue;
+      var makes = [], lacks = [], sells = [];
+      for (var g = 0; g < GN; g++) { (canMake(s, j, g) ? makes : lacks).push(R.GOODS[g].id); if (canMake(s, i, g) && !canMake(s, j, g)) sells.push(R.GOODS[g].id); }
+      out.push({ id: R.COLONIES[j].id, name: R.COLONIES[j].name, value: standing(s, i, j), word: standWord(standing(s, i, j)), makes: makes, lacks: lacks, theyNeed: sells });
+    }
+    return out;
+  }
   // how much value colony j wants back from i, as a share of what it gets
   function dealRatio(s, j, i) { return standing(s, j, i) >= R.REL.friend ? R.REL.friendRatio : R.REL.ratio; }
 
@@ -2196,7 +2207,7 @@ var DolSim = (function () {
   return {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
-    buyLimit: buyLimit, goodUses: goodUses, standing: standing, standWord: standWord, canMake: canMake, rumInfo: function (state, colonyId, use) { return rumInfo(state.c[IDX[colonyId]], use); },
+    buyLimit: buyLimit, goodUses: goodUses, standing: standing, standWord: standWord, neighbors: function (state, colonyId) { return neighbors(upgrade(state), IDX[colonyId]); }, canMake: canMake, rumInfo: function (state, colonyId, use) { return rumInfo(state.c[IDX[colonyId]], use); },
     priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, roadReport: function (state, colonyId, road) { upgrade(state); return roadReport(state, IDX[colonyId], road); }, buildsToward: buildsToward, powerCount: function (state, colonyId, road) { return powerCount(state.c[IDX[colonyId]], road); }, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     slotsFor: slotsFor, slotInfo: slotInfo, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue

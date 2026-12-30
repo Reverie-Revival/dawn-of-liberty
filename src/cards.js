@@ -870,7 +870,7 @@ var DolCards = (function () {
   }
 
   // ---- 4d. The Overview (chunk M), opened from the rank badge: four tabs -----------------------------------------------
-  const OV_TABS = [["score", "Score and rank"], ["mission", "Mission and powers"], ["objectives", "Objectives"], ["how", "How to play"]];
+  const OV_TABS = [["score", "Score and rank"], ["neighbors", "Neighbors"], ["mission", "Mission and powers"], ["objectives", "Objectives"], ["how", "How to play"]];
   const HOW_TO_PLAY = [
     "Each year, read your letters, then decide: build in your towns, set your laws, and use your Council.",
     "Watch the bar at the top: Coin and goods go down as you add orders.",
@@ -939,6 +939,17 @@ var DolCards = (function () {
     } else add(el("p", "dc-where", "No more goals: the years are over."));
     if (typeof DolMat !== "undefined") add(button("Open your player mat: goals and six plans", "dc-btn ov-mat", function () { close(); DolMat.open(); }));
   }
+  // Who the other colonies are to you: how you stand, and what each cannot make (so a swap with them counts for more).
+  function neighborsTab(add) {
+    const D = plays(), list = has(D, "neighbors") ? safe(function () { return D.neighbors(metColony); }, []) : [];
+    add(el("p", "dc-where", "Swaps, ventures and aid make friends. A friend asks less in a swap; a rival will not deal. Give a colony a good it cannot make and your Goodwill counts double."));
+    if (!list.length) { add(el("p", "dc-rankline", "You have not met another colony yet.")); return; }
+    const WORD = { friend: "Friend", neutral: "Neutral", rival: "Rival" };
+    list.sort(function (a, b) { return b.value - a.value || a.name.localeCompare(b.name); });
+    add(plainTable("dc-table nb-table", ["Colony", "You are", "Cannot make", "Needs what you make"], list.map(function (n) {
+      return { cls: "nb-" + n.word, cells: [n.name, WORD[n.word], n.lackNames.join(", ") || "Nothing", n.needNames.join(", ") || "No"] };
+    })));
+  }
   function howTab(add) {
     const how = el("ol", "dc-how"); HOW_TO_PLAY.forEach(function (t) { how.appendChild(el("li", null, t)); }); add(how);
     add(el("p", "dc-where", "What counts most can change with how the vote of 1776 goes."));
@@ -957,7 +968,7 @@ var DolCards = (function () {
       b.setAttribute("role", "tab"); b.setAttribute("aria-selected", ovTab === t[0] ? "true" : "false"); b.dataset.tab = t[0]; tabs.appendChild(b);
     });
     card.extras.push(tabs);
-    ({ score: scoreTab, mission: missionTab, objectives: objectivesTab, how: howTab })[ovTab](function (n) { card.extras.push(n); });
+    ({ score: scoreTab, neighbors: neighborsTab, mission: missionTab, objectives: objectivesTab, how: howTab })[ovTab](function (n) { card.extras.push(n); });
     return card;
   }
 

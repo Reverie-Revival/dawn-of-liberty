@@ -667,6 +667,11 @@ var DolPlay = (function () {
   // ranked is false until a year has been played: before that the order comes only from where each colony starts, so no place is shown.
   // change = places gained last year (null after the first year, as there is no earlier place to compare with). An unmet colony's name is null.
   // parts add up to total: each is the points as they count today, so the screen never has to name a multiplier.
+  // The other colonies you have met: how you stand with each, and what they cannot make (chunk 6).
+  function neighbors(met) {
+    need(); var say = function (g) { return goodName(GOOD_KEYS[g]); };
+    return sim().neighbors(G.state, G.eid).filter(function (n) { return !met || !!met(n.id); }).map(function (n) { n.lackNames = n.lacks.map(say); n.needNames = n.theyNeed.map(say); return n; });
+  }
   function scoreboard(met) {
     var st = standings(), ranked = !!G.last || G.state.year > 1763, seen = function (id) { return id === G.player || !met || !!met(id); };
     var change = ranked && G.last && G.last.year > 1763 && typeof G.last.rankBefore === "number" ? G.last.rankBefore - st.rank : null;
@@ -1249,6 +1254,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, mission: mission, road: road, buildsToward: buildsToward
+    market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, neighbors: neighbors, mission: mission, road: road, buildsToward: buildsToward
   };
 })();

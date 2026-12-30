@@ -1163,7 +1163,9 @@
       give.appendChild(goodIcon(o.give.good, 20)); give.appendChild(el("span", null, "Give " + num(o.give.amount) + " " + goodWord(o.give.good)));
       const get = el("span", "sw-strip get");
       get.appendChild(goodIcon(o.get.good, 20)); get.appendChild(el("span", null, "Get " + num(o.get.amount) + " " + goodWord(o.get.good)));
-      const t = entryTile(e, { name: who, sub: "" });
+      let n = null; try { n = DolPlay.neighbors().filter(function (x) { return x.id === o.with; })[0] || null; } catch (x) { n = null; }
+      const note = !n ? "" : (n.word === "friend" ? "Your friend: they ask less. " : n.word === "rival" ? "Your rival. " : "") + (n.lacks.indexOf(o.give.good) >= 0 ? "They cannot make " + goodWord(o.give.good) + ": Goodwill counts double." : "");
+      const t = entryTile(e, { name: who, sub: note.trim() });
       const b = t.querySelector ? t.querySelector(".tl-btn") : null;
       if (b) { const both = el("span", "sw-both"); both.appendChild(give); both.appendChild(get); b.insertBefore(both, b.querySelector(".tl-lines")); }
       t.classList.add("tl-wide");
