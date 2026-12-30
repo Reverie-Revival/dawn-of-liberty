@@ -58,7 +58,7 @@ IDS.forEach((id) => {
     const orders = {};
     IDS.forEach((id) => {
       const o = S.computerOrders(st, id); orders[id] = o;
-      const oneOff = o.list.filter((q) => q.type !== "invest" && q.type !== "slot").length, room = S.slotInfo(st, id).open + o.list.filter((q) => q.type === "slot").length;
+      const oneOff = o.list.filter((q) => q.type !== "invest" && q.type !== "slot" && q.type !== "london").length, room = S.slotInfo(st, id).open + o.list.filter((q) => q.type === "slot").length;
       check(oneOff <= room && S.validateOrders(st, id, o).ok, id + " planned " + oneOff + " orders with " + room + " slots");
     });
     st = S.resolveYear(st, orders).state;

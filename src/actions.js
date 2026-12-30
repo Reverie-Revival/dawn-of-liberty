@@ -143,7 +143,7 @@ var DolActions = (function () {
     farms: { goods: 1, mood: 1, coin: -1 }, plantations: { coin: 1, goods: 1, mood: -1 }, fisheries: { goods: 1, coin: 1 }, lumber: { goods: 1, coin: -1 },
     shipyards: { coin: 1, goods: -1 }, mills: { goods: 1, coin: 1 }, trading: { coin: 1, unity: 1 }, schools: { people: 1, unity: 1, coin: -1 }, militia: { frontier: 1, coin: -1 },
     aidCommon: { unity: 1, coin: -1 }, aidSympathy: { unity: 1, coin: -1 }, muster: { frontier: 1, coin: -1, britain: -1 }, petition: { britain: 1, unity: -1 },
-    mission: { unity: 1, coin: -1 }, invite: { unity: 1, coin: -1 }, leader: { unity: 1, coin: -1 }, deal: { goods: 1, unity: 1 }, venture: { unity: 1, coin: -1, goods: -1 }
+    london: { goods: 1, coin: -1 }, mission: { unity: 1, coin: -1 }, invite: { unity: 1, coin: -1 }, leader: { unity: 1, coin: -1 }, deal: { goods: 1, unity: 1 }, venture: { unity: 1, coin: -1, goods: -1 }
   };
 
   // GOOD FOR (chunk H): which of the six ways to play (plan section 2) each choice serves. Plain keys, no pictures here: cards.js draws the icons.
@@ -159,7 +159,7 @@ var DolActions = (function () {
     "west:honour": ["courtier"], "west:push": ["frontiersman"],
     "trade:legal": ["courtier"], "trade:smuggleLittle": ["merchant", "patriot"], "trade:smuggleLot": ["merchant", "patriot"],
     "boycott:no": ["merchant", "courtier"], "boycott:join": ["patriot", "statesman"],
-    aidCommon: ["statesman", "patriot"], aidSympathy: ["statesman"], muster: ["frontiersman", "patriot"], petition: ["courtier"], mission: ["statesman"],
+    london: ["merchant", "patriot"], aidCommon: ["statesman", "patriot"], aidSympathy: ["statesman"], muster: ["frontiersman", "patriot"], petition: ["courtier"], mission: ["statesman"],
     invite: ["statesman"], leader: ["statesman"], deal: ["merchant", "statesman"],
     paper: ["merchant"], loan: ["merchant", "grower"], relief: ["grower"], inoculate: ["grower"], quarantine: ["grower"], resolves: ["patriot"], printer: ["patriot", "statesman"],
     rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"], market: ["grower", "merchant"], survey: ["frontiersman"], treaty: ["frontiersman", "statesman"], fort: ["frontiersman"],
@@ -172,7 +172,7 @@ var DolActions = (function () {
   // What each "touch" means in words, for the "Not for Coin: ..." line.
   // Cards whose effect the general words get wrong say it in their own words (what the engine really changes).
   var OWN_TOUCH_WORDS = { resolves: "Patriot feeling, Unity and Influence", envoys: "Frontier Peace and Native trust, with a little Goodwill and Influence", treaty: "Native trust, Frontier Peace and the furs trade", survey: "land sales and the way to a treaty", market: "Contentment and growth",
-    mission: "Mission points at the end", aidCommon: "Service, Unity and a little Goodwill (the Coin itself is gone)",
+    london: "Imported Goods, ready for schools, militia, envoys and a boycott", mission: "Mission points at the end", aidCommon: "Service, Unity and a little Goodwill (the Coin itself is gone)",
     grant: "Coin now, yearly rents and the top buildings", committee: "Influence and Unity (more as other colonies join)", venture: "Goodwill, Influence and Unity, with a little Coin each year", aidSympathy: "Service and Goodwill (the Coin helps another colony)" };
   var TOUCH_WORDS = { goods: "your goods", people: "your people", mood: "Contentment", britain: "the Crown's goodwill", unity: "Goodwill and Service", frontier: "Frontier Peace and Defense" };
 
@@ -341,6 +341,7 @@ var DolActions = (function () {
           what: fill(t.what), cost: { coin: 0, goods: {}, total: 0 }, upkeep: { coin: 0, goods: {} }, pros: fillAll(t.pros), cons: fillAll(t.cons),
           policy: { key: key, value: opt }, current: opt === cur, legal: true, why: "", touches: copy(TOUCHES[key + ":" + opt] || {}) });
         if (key === "stance" && opt !== "comply") withRum(out[out.length - 1], L, "host");
+        if (key === "boycott" && opt === "join") out[out.length - 1].pros.push(storeLine(L));
       });
     });
     return out;
@@ -356,6 +357,15 @@ var DolActions = (function () {
     return "If you host the Congress, " + r.units + " Rum" + have + " makes it worth " + num(b.inf) + " more Influence.";
   }
   function withRum(e, L, use) { var line = rumLine(L, use); if (line) e.pros.push(line); return e; }
+  // Chunk 5: what the storehouse's Imported Goods do for envoys and for a boycott.
+  function giftLine(L) {
+    var g = L.gifts, b = g.bonus;
+    return "Takes " + g.units + " Imported Goods if you have them" + (g.have ? "" : " (you are short)") + ": then Frontier Peace +" + num(b.fp) + " more, Native trust +" + num(b.nt) + " more and " + num(b.inf) + " Influence.";
+  }
+  function storeLine(L) {
+    var b = L.boycottStore;
+    return "Imported Goods in store cover " + Math.round(b.met * 100) + "% of what your people use: a joiner would lose " + Math.round(b.loss * 100) + "% of the year's income, not " + Math.round(b.full * 100) + "%.";
+  }
 
   function orderEntry(id, level, kind, label, what, order, cost, texts) {
     return withLegal({ id: id, level: level, kind: kind, label: label, what: what, cost: cost, upkeep: { coin: 0, goods: {} },
@@ -428,6 +438,7 @@ var DolActions = (function () {
         pros: t.pros.map(fillN), cons: cons, touches: copy(t.touches), order: { type: "act", act: a.id }, desk: a.desk, event: a.ev ? a.ev[0] : -1, veto: al.veto || "", standing: a.kind === "standing" });
       if (a.timber) e.cost.goods.timber = Math.max(1, Math.ceil(a.timber * lab - 1e-9));
       if (a.id === "market") withRum(e, L, "market");
+      if (a.id === "envoys") e.pros.push(giftLine(L));
       if (nowFx.gw < 0) e.cost.goodwill = -nowFx.gw;
       if (nowFx.fav < 0 && a.id === "grant") e.cost.favor = -nowFx.fav;
       if (al.inPlace) { e.legal = false; e.why = "Not now: it is already in place."; e.current = true; }
@@ -471,6 +482,14 @@ var DolActions = (function () {
         { type: "aid", to: o.to, amount: o.amount }, { coin: o.amount, goods: {}, total: o.amount }, OTHER.aidSympathy));
     });
     out.push(withRum(orderEntry("muster", "colony", "muster", "Muster the militia", OTHER.muster.what, { type: "muster" }, { coin: L.muster.cost, goods: {}, total: L.muster.cost }, OTHER.muster), L, "muster"));
+    // TOBACCO BUYS FROM LONDON (chunk 5): the engine suggests a sensible shipment; the draft's own shipment, if any, is the one shown.
+    var ld = L.london, sent = DolPlay.draft().list.filter(function (o) { return o.type === "london"; })[0], amt = sent ? sent.amount : ld.amount, crop = goodNameOf("cash");
+    if (ld.max >= 1 || R.COLONIES[DolSim.ids.indexOf(L.colony)].land[1] > 0) {
+      var got = num(Math.round(ld.perUnit * amt * 10) / 10);
+      out.push(orderEntry("london", "colony", "london", "Send " + amt + " " + crop + " to London for " + got + " Imported Goods",
+        "Your " + crop + " goes to London and comes back as Imported Goods at today's prices, after Britain's duty. No order slot.",
+        { type: "london", amount: amt }, { coin: 0, goods: { cash: amt }, total: 0 }, { pros: ["About " + got + " Imported Goods, ready for this year's orders.", "No merchant's markup, and no buying limit."], cons: ["The " + crop + " you send earns no Coin.", "Shut in a boycott you join, and from 1775."] }));
+    }
     out.push(orderEntry("petition", "colony", "petition", "Petition the Crown", OTHER.petition.what, { type: "petition" }, { coin: 0, goods: {}, total: 0 }, OTHER.petition));
     out.push(orderEntry("mission", "colony", "mission", "Mission step: " + L.mission.text, OTHER.mission.what, { type: "mission" },
       { coin: L.mission.cost, goods: {}, total: L.mission.cost }, OTHER.mission));
@@ -614,8 +633,8 @@ var DolActions = (function () {
     var costs = ["Every " + per + " Favor cools Patriot feeling by " + num(per * R.PATRIOT_FAVOR) + " a year and Contentment by " + num(per * R.CONTENT_FAVOR) + ".",
       "Obeying Britain keeps you out of the Congress.", "A boycott you skip that works costs you Goodwill.", "Each muster costs " + R.MUSTER_FAVOR + " Favor, and while you push west Favor cannot rise."];
     return { favor: f.favor, rows: rows, next: f.next ? "Next: Favor " + f.next.at + " (" + num(f.next.gap) + " more). " + fill(f.next.text) + "." : "You have every step. Keep your standing.", costs: costs,
-      how: "Favor rises when you obey (+" + num(R.STANCE_FAVOR[0]) + " a year), petition (+" + num(R.PETITION_FAVOR) + " each) and pay your duties, and fades by " + Math.round((1 - R.FAVOR_KEEP) * 100) + "% a year.",
-      score: "Every " + per + " Favor is worth 1 point in your score, in every ending." };
+      how: "Favor rises when you obey (+" + num(R.STANCE_FAVOR[0]) + " a year), petition (+" + num(R.PETITION_FAVOR) + " each), pay your duties and sell Furs honestly (up to +" + num(f.furs.cap) + " a year), and fades by " + Math.round((1 - R.FAVOR_KEEP) * 100) + "% a year.",
+      score: "Every 10 Favor is worth " + num(10 * R.LEGACY.favorAlways) + " points in your score, in every ending." };
   }
   function committeeTally() { var L = DolPlay.legal(); return L.committees || null; }
 
@@ -683,7 +702,7 @@ var DolActions = (function () {
     if (e.policy) return lawNow(e.policy.key) === e.policy.value;
     return DolPlay.draft().list.some(function (o) { return sameOrder(e.order, o); });
   }
-  function oneOff(e) { var t = e.order && e.order.type; return !!t && t !== "invest" && t !== "power" && t !== "slot"; }
+  function oneOff(e) { var t = e.order && e.order.type; return !!t && t !== "invest" && t !== "power" && t !== "slot" && t !== "london"; }
   function rumUse(e) {
     var o = e.order || {};
     if (o.type === "muster") return "muster";

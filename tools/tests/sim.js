@@ -617,6 +617,15 @@ function planOrdersFor(fullPlan, state, id) {
   const reserve = 4;
   const act = (a) => { const x = L.acts.filter((q) => q.act === a)[0]; if (x && x.legal && !x.inPlace) add({ type: "act", act: a }); };
   const ventures = (n) => (L.ventures || []).filter((v) => v.legal && v.answer.accept === true).slice(0, n).forEach((v) => add({ type: "venture", with: v.with }));
+  // THE HOME AND OVERSEAS GOODS, as a sensible person uses them (chunks 4 and 5): market days once there is Rum about, a shipment to London when Imported
+  // Goods run short (more the year before a boycott you mean to join), and cash crop kept back for it. Food, Timber and Rum are kept by default.
+  const goods = (joining) => {
+    const impWant = c.pop * R.IMPORT_NEED * (joining && R.BOYCOTT_YEARS.indexOf(year + 1) >= 0 ? R.LONDON.stockYears : R.LONDON.years) - c.g[5];
+    if (c.g[4] >= 2 || c.s[5] > 0) act("market");
+    if (impWant >= 1 && year < 1774) pol.hold_cash = "keep";
+    if (impWant >= 1 && L.london.max >= 1) add({ type: "london", amount: Math.min(L.london.max, Math.ceil(impWant / L.london.perUnit)) });
+  };
+  if (["builder", "builder+hints", "builder+aid", "two ventures", "west+build", "chain", "everything", "everything+crown", "builder+four", "builder+three", "merchant", "merchant+hold", "statesman", "grower", "frontiersman", "patriot", "courtier", "everything+jobs"].indexOf(plan) >= 0) goods(plan === "patriot" || plan === "statesman");
   const BUILD_ALL = ["farms", "plantations", "fisheries", "lumber", "shipyards", "mills", "trading", "schools", "militia"];
   // THE DO-EVERYTHING STACK: the builder plus the three free laws, invite, Mission, muster, two swaps and paper money (and, "+crown", obey, petition, grant).
   const stack = (crown) => {
@@ -626,7 +635,7 @@ function planOrdersFor(fullPlan, state, id) {
     buildBest(state, id, list, pol, reserve);
   };
   // a person who does exactly what the market strip says
-  const followHints = () => S.marketReport(state, IDS.indexOf(id)).forEach((m) => { pol["hold_" + m.good] = /^keep/.test(m.hint) ? "keep" : /^hold/.test(m.hint) ? "hold" : "sell"; });
+  const followHints = () => S.marketReport(state, IDS.indexOf(id)).forEach((m) => { if (pol.hold_cash === "keep" && m.good === "cash") return; pol["hold_" + m.good] = /^keep/.test(m.hint) ? "keep" : /^hold/.test(m.hint) ? "hold" : "sell"; });
   const tryJob = (id) => { const j = R.JOBS.filter((x) => x.id === id)[0]; if (j && L.jobs.some((x) => x.job === id && x.legal)) add({ type: "job", job: id }); };
   if (pw) {
     const offer = (L.powers || []).filter((x) => x.road === "trade")[0];

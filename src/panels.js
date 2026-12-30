@@ -76,7 +76,7 @@
   const LAW_DESK = { tax: "treasury", land: "people", tol: "people", stance: "assembly", boycott: "assembly", trade: "trade", west: "frontier",
     hold_provisions: "treasury", hold_cash: "treasury", hold_timber: "treasury", hold_furs: "treasury", hold_rum: "treasury", hold_imports: "treasury" };
   const BUILD_DESK = { schools: "people", militia: "militia" };      // everything else that is built goes to Trade and Works
-  const ORDER_DESK = { recruit: "assembly", mission: "mission", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly", power: "trade" };
+  const ORDER_DESK = { recruit: "assembly", mission: "mission", aid: "letters", deal: "trade", petition: "letters", muster: "militia", venture: "letters", job: "assembly", power: "trade", london: "trade" };
   const GOOD_KEYS_UI = ["food", "cash", "timber", "furs", "rum", "imports"];
   const DESK_TOWNS = { trade: true, people: true, militia: true };   // desks that list "Build in a town"
   // Accepts a desk key ("trade"), a desk id ("desk-trade") or an old screen name ("ledger", "assembly", "letters", "orders", "policies", "britain").
@@ -142,6 +142,7 @@
     if (o.type === "recruit") return o.person ? "Invite " + personName(o.person) : "Recruit a leader";
     if (o.type === "aid") return o.to === "common" ? "Give " + o.amount + " Coin to the common cause" : "Send " + o.amount + " Coin to " + colonyName(o.to);
     if (o.type === "muster") return "Muster the militia";
+    if (o.type === "london") return "Send " + o.amount + " " + goodWord("cash") + " to London";
     if (o.type === "petition") return "Petition the King";
     if (o.type === "deal") return "Trade " + o.give.amount + " " + goodWord(o.give.good) + " to " + colonyName(o.with) + " for " + o.get.amount + " " + goodWord(o.get.good);
     if (o.type === "venture") return "Joint venture with " + colonyName(o.with);
@@ -159,6 +160,7 @@
     if (o.type === "deal") return { type: "deal", with: o.with, give: { good: o.give.good, amount: o.give.amount }, get: { good: o.get.good, amount: o.get.amount } };
     if (o.type === "act") return { type: "act", act: o.act };
     if (o.type === "venture") return { type: "venture", with: o.with };
+    if (o.type === "london") return { type: "london", amount: o.amount };
     if (o.type === "job") return { type: "job", job: o.job };
     if (o.type === "power") return o.route ? { type: "power", road: o.road, route: o.route } : { type: "power", road: o.road };
     return { type: o.type };
@@ -612,7 +614,7 @@
   const TREASURY_TABS = [{ id: "store", name: "Storehouse" }, { id: "taxes", name: "Taxes" }, { id: "money", name: "Money" }, { id: "books", name: "The books" }];
   const MISSION_TABS = [{ id: "mission", name: "The mission" }, { id: "slots", name: "Order slots" }];
   // Each good's job in three words. Only what is true in the rules today.
-  const GOOD_JOB = { provisions: "Grows families", cash: "Your cash crop", timber: "Builds everything", furs: "Sold for Coin", rum: "Brings people together", imports: "Equips your colony" };
+  const GOOD_JOB = { provisions: "Grows families", cash: "Buys from London", timber: "Builds everything", furs: "Wins the Crown", rum: "Brings people together", imports: "Equips your colony" };
   // Who makes each good and who uses it, read from the rules tables (so it stays true when they change).
   function madeBy(good) {
     const R = DolSim.rules, g = R.GOODS.map(function (x) { return x.id; }).indexOf(good), me = DolSim.ids.indexOf(DolPlay.player().replace(/-/g, "")), out = [];
@@ -702,6 +704,7 @@
     const chosen = holdChosen(g.good, legal, draft);
     head.appendChild(holdSwitch(g.good, g.name, chosen));
     box.appendChild(head);
+    if (g.good === "cash" || g.good === "imports") actionsFor("colony", {}).filter(function (x) { return x.order && x.order.type === "london"; }).forEach(function (x) { box.appendChild(entryTile(x, { what: true })); });
     const facts = el("dl", "gd-facts");
     const fact = function (k, v, cls) { facts.appendChild(el("dt", null, k)); facts.appendChild(el("dd", cls, v)); };
     fact("Its job", GOOD_JOB[g.good]);
@@ -1146,12 +1149,15 @@
   }
 
   function swapsTab(body, ents, legal, pk) {
+    const london = ents.colony.filter(function (e) { return e.order && e.order.type === "london"; });   // buy from London with your own crop
     const deals = ents.colony.filter(function (e) { return e.kind === "deal"; }).slice()
       .sort(function (a, b) { return (b.legal !== false) - (a.legal !== false) || (pk && b.id === pk.entry.id) - (pk && a.id === pk.entry.id); });
+    london.forEach(function (e) { deals.unshift(e); });
     if (!deals.length) { body.appendChild(el("p", "bd-foot", "No colony has a swap for you this year. A swap needs something you can spare.")); return; }
     const PER = 3, pages = Math.ceil(deals.length / PER), page = Math.max(0, Math.min(pages - 1, tradeAt.swaps));
     const grid = el("div", "tr-col"); grid.setAttribute("data-tut", "orders-trade");
     deals.slice(page * PER, page * PER + PER).forEach(function (e) {
+      if (e.order.type === "london") { const lt = entryTile(e, { name: "London", sub: e.label }); lt.classList.add("tl-wide"); grid.appendChild(lt); return; }
       const o = e.order, who = colonyName(o.with);
       const give = el("span", "sw-strip");
       give.appendChild(goodIcon(o.give.good, 20)); give.appendChild(el("span", null, "Give " + num(o.give.amount) + " " + goodWord(o.give.good)));
@@ -1235,8 +1241,8 @@
   // and the Coin left after them; the eight places and End the year. It never repeats what a board shows. The Council row (round
   // portraits of the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes.
   // data-tut="..." marks the pieces the advisor can point at.
-  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit", power: "trading" };
-  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "New order slot" };
+  const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit", power: "trading", london: "deal" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "New order slot", london: "London" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
@@ -1434,6 +1440,7 @@
     if (o.type === "invest") return "Whole colony";
     if (o.type === "aid") return o.to === "common" ? "Common cause" : colonyName(o.to);
     if (o.type === "deal" || o.type === "venture") return colonyName(o.with);
+    if (o.type === "london") return "Imported Goods";
     if (o.type === "power") return o.route ? goodWord(o.route) + " route" : "Trade";
     return "";
   }

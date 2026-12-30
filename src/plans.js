@@ -113,8 +113,9 @@ var DolPlans = (function () {
       // a goal should be a GOOD building: rank by yearly return for the cost (not cheapness), and rotate through the best three
       var payback = function (x) {
         var k = sector(x.sector), sec = R.SECTORS[k], gain = sec.coin;
-        R.GOODS.forEach(function (g, n) { gain += sec.out[n] * g.basePrice; });
-        return (gain * Math.pow(R.DIMINISHING, c.s[k]) - sec.upkeep) / Math.max(1, x.cost);
+        R.GOODS.forEach(function (g, n) { gain += (sec.out[n] - sec.needs[n]) * g.basePrice; });
+        var burnt = 0; R.GOODS.forEach(function (g, n) { burnt += sec.goods[n] * g.basePrice; });
+        return (gain * Math.pow(R.DIMINISHING, c.s[k]) - sec.upkeep) / Math.max(1, x.cost + burnt);
       };
       var legal = L.invest.filter(function (x) { return x.legal; }).sort(function (a, b) { return payback(b) - payback(a); });
       turn(legal.slice(0, 3)).concat(legal.slice(3)).forEach(function (x) {
