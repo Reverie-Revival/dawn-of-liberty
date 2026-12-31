@@ -608,9 +608,9 @@ var DolPlay = (function () {
       } else if (!st.tier.opens) return;
       var needs = t ? townNeeds(t, st.needs) : st.needs.map(function (n) { return { text: n.text, met: n.met, kind: n.kind }; });
       var unmet = needs.filter(function (n) { return n.met === false; });
-      if (!unmet.length) return;              // nothing blocks it: it is not "coming soon", it is available now
+      if (!unmet.filter(function (n) { return n.text !== "Not yet"; }).length) return;              // nothing blocks it: it is not "coming soon", it is available now
       rows.push({ label: st.tier.name, sector: sec.id, tierName: st.tier.name, needs: needs.map(function (n) { return { text: n.text, met: n.met }; }),
-        score: unmet.length * 10 + (unmet.some(function (n) { return /^Opens/.test(n.text); }) ? 5 : 0) + k * 0.01 });
+        score: unmet.length * 10 + (unmet.some(function (n) { return n.text === "Not yet"; }) ? 5 : 0) + k * 0.01 });
     });
     rows.sort(function (a, b) { return a.score - b.score; });
     return rows.slice(0, COMING_SOON_MAX).map(function (r) { delete r.score; return r; });
@@ -659,6 +659,7 @@ var DolPlay = (function () {
     var rows = fs.scores.map(function (r) {
       var row = { rank: r.rank, id: mapId(r.id), name: r.name, total: r.total, wealth: r.wealth, people: r.people, service: r.service,
         influence: r.influence, mission: r.mission, you: r.id === G.eid };
+      var cr = G.state.c[sim().ids.indexOf(r.id)]; row.crown = cr.fav; row.defense = cr.def;     // the score strip shows where these two meters stand
       if (row.you) mine = { wealth: r.wealth, people: r.people, service: r.service, influence: r.influence, mission: r.mission, favor: r.favor, defense: r.defenseBonus, total: r.total, rank: r.rank };
       if (r.rank === 1) leader = { id: row.id, name: row.name };
       return row;
@@ -1031,7 +1032,7 @@ var DolPlay = (function () {
       var list = [need_(goodName(GOOD_KEYS.imports) + " in store " + one(have) + " of " + one(want), have >= want, "Set your crop to Keep in the Treasury, send it to London next year, or swap for it. A full store softens the boycott."),
         need_("Friends who may follow you: " + friends, friends >= 2, "Swap with other colonies, especially goods they cannot make.")];
       if (last) list.push(need_("Colonies that joined last time: " + last + " (" + R2.BOYCOTT_NEEDED + " make it work)", last >= R2.BOYCOTT_NEEDED, "Each join makes others likelier next time."));
-      return { id: id, name: "Be ready for the " + y + " boycott", needs: list, ready: have >= want, desk: "assembly" };
+      return { id: id, name: "Be ready for a boycott", needs: list, ready: have >= want, desk: "assembly" };
     }
     if (kind === "goal") {
       var x = goals().list.filter(function (q) { return q.id === key; })[0];
@@ -1043,7 +1044,7 @@ var DolPlay = (function () {
   function pinChoices() {
     need(); if (isOver()) return [];
     var ids = [], have = G.pins || [];
-    if (nextBoycott()) ids.push("boycott");
+    if (rules().BOYCOTT_YEARS.indexOf(G.state.year) >= 0) ids.push("boycott");
     rules().ROADS.forEach(function (rd) { ids.push("power:" + rd.id); });
     legal().invest.forEach(function (e) { if (!/nowhere|no ground|cannot grow|top/i.test(e.why)) ids.push("build:" + e.sector); });
     goals().list.forEach(function (x) { ids.push("goal:" + x.id); });
@@ -1056,22 +1057,28 @@ var DolPlay = (function () {
     G.pins = list.concat([id]); persist(); return { ok: true };
   }
   function unpin(id) { need(); G.pins = (G.pins || []).filter(function (x) { return x !== id; }); persist(); }
-  // THE ALMANAC (chunk 7): what is coming this year and the next two.
-  function ahead() {
-    need(); var R2 = rules(), from = G.state.year, W = typeof DolLetterWords !== "undefined" ? DolLetterWords.YEARS : {}, out = [];
-    var rumor = sim().priceRumor ? sim().priceRumor(G.state) : null;
-    for (var y = from; y <= Math.min(from + 2, R2.YEAR_END + 1); y++) {
-      var lines = [];
-      if (y > R2.YEAR_END) lines.push("The vote. The best ranked colony wins.");
-      else {
-        if (W[y] && W[y].title) lines.push(W[y].title + ".");
-        if (R2.BOYCOTT_YEARS.indexOf(y) >= 0) lines.push("A boycott of British goods is called. It works if " + R2.BOYCOTT_NEEDED + " of 13 join.");
-        if (R2.CONGRESS_YEARS.indexOf(y) >= 0) lines.push("A Congress of the colonies meets.");
-        if (y === from + 1 && rumor) lines.push(goodName(GOOD_KEYS[R2.GOODS[rumor.good].id]) + " prices are likely to " + (rumor.dir > 0 ? "jump" : "fall") + ".");
-      }
-      out.push({ year: y, lines: lines });
+  // THE ALMANAC: this year, the rumors already heard (next year's price news is one), and a log of past years. Never what is coming.
+  function almanac() {
+    need(); var R2 = rules(), year = G.state.year, W = typeof DolLetterWords !== "undefined" ? DolLetterWords.YEARS : {}, now = [], rumors = [], past = [];
+    var title = function (y) { return W[y] && W[y].title ? W[y].title : ""; };
+    if (year > R2.YEAR_END) now.push("The vote. The best ranked colony wins.");
+    else {
+      if (title(year)) now.push(title(year) + ".");
+      if (R2.BOYCOTT_YEARS.indexOf(year) >= 0) now.push("A boycott of British goods is called. It works if " + R2.BOYCOTT_NEEDED + " of 13 join.");
+      if (R2.CONGRESS_YEARS.indexOf(year) >= 0) now.push("A Congress of the colonies meets.");
+      var rumor = sim().priceRumor ? sim().priceRumor(G.state) : null;
+      if (rumor) rumors.push(goodName(GOOD_KEYS[R2.GOODS[rumor.good].id]) + " prices are likely to " + (rumor.dir > 0 ? "jump" : "fall") + " next year.");
     }
-    return out;
+    for (var y = Math.min(year, R2.YEAR_END + 1) - 1; y >= START_YEAR; y--) if (title(y)) past.push({ year: y, title: title(y) });
+    return { year: year, now: now, rumors: rumors, past: past };
+  }
+  // History facts on cards: leave out any sentence that names a year still to come. It shows once that year arrives.
+  function soFar(text) {
+    if (!text) return text || "";
+    var year = G ? (isOver() ? rules().YEAR_END + 1 : G.state.year) : START_YEAR;
+    return String(text).split(/(?<=[.!?]) +/).filter(function (s) {
+      return !(s.match(/\b17[6-9]\d\b/g) || []).some(function (y) { return Number(y) > year; });
+    }).join(" ");
   }
   function endStateNow() { return cached("end|" + previewKey(G.draft), function () { return runYear(G.draft).state; }); }
   // { year, stars (total so far), last (the year just judged, or null), list: [{ id, text, how, desk, plan, onTrack }] }
@@ -1349,7 +1356,7 @@ var DolPlay = (function () {
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
-    pins: pins, pinChoices: pinChoices, pin: pin, unpin: unpin, ahead: ahead, preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
+    pins: pins, pinChoices: pinChoices, pin: pin, unpin: unpin, almanac: almanac, soFar: soFar, preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, neighbors: neighbors, mission: mission, road: road, buildsToward: buildsToward
   };
 })();

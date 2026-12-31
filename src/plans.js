@@ -58,7 +58,7 @@ var DolPlans = (function () {
         var closed = "";
         if (st.kind === "boycotts" && !m.done && R.BOYCOTT_YEARS.indexOf(state.year) < 0) {
           var later = R.BOYCOTT_YEARS.filter(function (y) { return y > state.year; })[0];
-          closed = later ? "Next one: " + later : "No more boycotts";
+          closed = later ? "Not yet" : "No more boycotts";
         }
         return { name: st.name, gives: st.gives, desk: st.desk, from: st.from && state.year < st.from ? st.from : 0, closed: closed, done: m.done, frac: m.frac, words: progressWords(st, m) };
       });
@@ -159,14 +159,14 @@ var DolPlans = (function () {
         rs("frontiersman", "envoys", "nt", "frontier", { list: [{ type: "act", act: "envoys" }] }, "Win Native trust {n}", "Send envoys on the Frontier desk."),
         rs("frontiersman", "survey", "sa:survey", "frontier", { list: [{ type: "act", act: "survey" }] }, "Survey the west", "Survey on the Frontier desk.", "exact"),
         rs("patriot", "muster", "def", "militia", { list: [{ type: "muster" }] }, "Raise Defense to {n}", "Muster the militia."),
-        rs("statesman", "aid", "au", "letters", { list: [{ type: "aid", to: "common", amount: R.AID_AMOUNTS[0] }] }, "Send Coin to the common cause", "Use the common cause card in Letters.", "exact"),
+        rs("statesman", "aid", "au", "letters", { list: [{ type: "aid", to: "common", amount: R.AID_AMOUNTS[0] }] }, "Send Coin to the common cause", "Use the common cause card in Diplomacy.", "exact"),
         rs("grower", "relief", "sa:relief", "people", { list: [{ type: "act", act: "relief" }] }, "Start poor relief", "Choose poor relief on The People desk.", "exact"),
         rs("grower", "market", "sa:market", "people", { list: [{ type: "act", act: "market" }] }, "Open fair market days", "Choose market days on The People desk.", "exact"),
         rs("courtier", "comply", "fav", "assembly", { pol: { stance: "comply" } }, "Win Crown Favor {n}", "Answer Britain by obeying."),
         rs("patriot", "defy", "pat", "assembly", { pol: { stance: "defy" } }, "Raise Patriot feeling to {n}", "Answer Britain by defying."),
         rs("merchant", "goodwill", "gw", "trade", { list: (L.deals || []).filter(function (d) { return d.legal && d.answer && d.answer.accept !== false; }).slice(0, 1).map(function (d) { return { type: "deal", with: d.with, give: d.give, get: d.get }; }) }, "Win Goodwill {n}", "Swap goods with another colony on Trade and Works.")
       ];
-      if (vent) table.push(rs("statesman", "venture", "jv", "letters", { list: [{ type: "venture", with: vent.with }] }, "Start a joint venture", "Join a neighbour in Letters.", "exact"));
+      if (vent) table.push(rs("statesman", "venture", "jv", "letters", { list: [{ type: "venture", with: vent.with }] }, "Start a joint venture", "Join a neighbour in Diplomacy.", "exact"));
       table.push(rs("merchant", "mission", "ms", "mission", { list: [{ type: "mission" }] }, "Take a step on your secret Mission", "Work on your mission on the Secret Mission board.", "exact"));
       // the chosen plan first, then the other plans from this year's turn; within a plan in the table's order
       var order = R.PLAN_TRACKS.map(function (t) { return t.id; }), start = plan ? order.indexOf(plan) : rot % order.length;

@@ -290,7 +290,7 @@ var DolActions = (function () {
       var years = cost / yearly, left = DolPlay.yearsLeft();
       var worth = " (worth about +" + num(yearly) + " Coin a year in all)";
       if (years <= left) return "Pays for itself in about " + num(Math.max(1, Math.round(years))) + " year" + (Math.round(years) <= 1 ? "" : "s") + worth;
-      return "Slow: pays for itself in about " + num(Math.round(years)) + " years, after the game ends in 1775" + worth;
+      return "Slow: pays for itself in about " + num(Math.round(years)) + " years, after the game ends" + worth;
     }
     var words = [];
     if (fx.growthPct > 0) words.push("grows your people"); if (fx.patriot > 0) words.push("spreads Patriot feeling"); if (fx.defense > 0) words.push("raises Defense");
@@ -425,6 +425,7 @@ var DolActions = (function () {
     L.acts.forEach(function (al, i) {
       var a = R.ACTS[i], t = ACT_TEXT[a.id];
       if (!t) return;
+      if (a.from && DolPlay.year() < a.from) return;                                // only a date opens it: no card, no hint, until then
       if (a.kind === "response" && al.why.indexOf("there is no") === 0) return;      // trouble that is not happening gives nothing to answer
       var gain = a.gain ? num(a.gain * lab) : "", yearly = a.yearly && a.yearly.coin ? num(Math.abs(a.yearly.coin) * lab) : "";
       var nowFx = a.now || {}, tallyC = L.committees || { count: 0, of: 13 }, rs = L.resolveStrength === undefined ? 1 : L.resolveStrength;
@@ -432,7 +433,7 @@ var DolActions = (function () {
         return fill(x).replace("{gain}", gain).replace("{yearly}", yearly).replace("{gw}", nowFx.gw < 0 ? String(-nowFx.gw) : "0").replace("{fav}", nowFx.fav < 0 ? String(-nowFx.fav) : "0").replace("{favneed}", String(a.favor || 0)).replace("{trustneed}", String(a.needsTrust || 0)).replace("{timber}", a.timber ? String(Math.max(1, Math.ceil(a.timber * lab - 1e-9))) : "0")
           .replace("{tally}", tallyC.count + " of " + tallyC.of + " colonies have one so far.").replace("{fade}", rs < 0.99 ? "You have passed resolves before: now " + Math.round(rs * 100) + "% strength." : "");
       };
-      var cons = t.cons.map(fillN);
+      var cons = t.cons.map(fillN).map(DolPlay.soFar).filter(Boolean);   // a warning that names a later year waits for that year
       if (al.veto) cons.unshift(al.veto);
       var e = withLegal({ id: "act:" + a.id, level: "colony", kind: "act", label: a.name, what: fillN(t.what), cost: { coin: al.cost, goods: {}, total: al.cost }, upkeep: { coin: 0, goods: {} }, gainNow: a.gain ? Math.round(a.gain * lab) : 0,
         pros: t.pros.map(fillN), cons: cons, touches: copy(t.touches), order: { type: "act", act: a.id }, desk: a.desk, event: a.ev ? a.ev[0] : -1, veto: al.veto || "", standing: a.kind === "standing" });
@@ -488,7 +489,7 @@ var DolActions = (function () {
       var got = num(Math.round(ld.perUnit * amt * 10) / 10);
       out.push(orderEntry("london", "colony", "london", "Send " + amt + " " + crop + " to London for " + got + " Imported Goods",
         "Your " + crop + " goes to London and comes back as Imported Goods at today's prices, after Britain's duty. No order slot.",
-        { type: "london", amount: amt }, { coin: 0, goods: { cash: amt }, total: 0 }, { pros: ["About " + got + " Imported Goods, ready for this year's orders.", "No merchant's markup, and no buying limit."], cons: ["The " + crop + " you send earns no Coin.", "Shut in a boycott you join, and from 1775."] }));
+        { type: "london", amount: amt }, { coin: 0, goods: { cash: amt }, total: 0 }, { pros: ["About " + got + " Imported Goods, ready for this year's orders.", "No merchant's markup, and no buying limit."], cons: ["The " + crop + " you send earns no Coin.", "Shut in a boycott you join" + (DolPlay.year() >= 1775 ? ", and now that fighting has started." : ".")] }));
     }
     out.push(orderEntry("petition", "colony", "petition", "Petition the Crown", OTHER.petition.what, { type: "petition" }, { coin: 0, goods: {}, total: 0 }, OTHER.petition));
     out[out.length - 1].pros = out[out.length - 1].pros.concat("With Imported Goods in store, a gift goes too: more Crown Favor and some Influence.");

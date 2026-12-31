@@ -166,7 +166,7 @@ var DolRules = (function () {
       { name: "Militia green", build: "a militia green", what: "Neighbours drill on the village green.", levels: [1, 2], needs: [] },
       { name: "Drill hall and powder magazine", build: "a drill hall and powder magazine", what: "A hall to drill in and a store of powder: Defense rises faster.", levels: [3, 4], needs: [{ sector: "lumber", level: 1 }] },
       { name: "Fort", build: "a fort", what: "Walls and cannon: a strong Defense.", levels: [5, 5], needs: [{ sector: "militia", level: 4 }] },
-      { name: "Minutemen companies", build: "minutemen companies", what: "Men ready to march at a minute's notice: the best Defense (from 1774).", levels: [6, 6], needs: [{ sector: "militia", level: 5 }, { year: 1774 }] }
+      { name: "Minutemen companies", build: "minutemen companies", what: "Men ready to march at a minute's notice: the best Defense.", levels: [6, 6], needs: [{ sector: "militia", level: 5 }, { year: 1774 }] }
     ]
   };
   R.LAND_YIELD = 0.12;             // units a colony's land makes = strength x sqrt(pop) x this

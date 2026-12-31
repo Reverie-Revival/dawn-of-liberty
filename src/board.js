@@ -7,7 +7,7 @@
 //   tabs     at most four
 //   body     whatever the place puts there (tiles, rows, or a long desk that scrolls)
 //   road     (only if its power road exists) three medals and the next deed in one line
-// The POST tabs on the right edge (Letters, News, History) open the things you only read; they are built at the bottom.
+// The POST tabs on the right edge (Playbook, Overview, Letters, Almanac, History) open the things you step back to read; they are built at the bottom.
 //
 // This file keeps no game state and decides no rules. All text goes on the page with textContent, never innerHTML.
 var DolBoard = (function () {
@@ -192,10 +192,11 @@ var DolBoard = (function () {
   }
 
   // ---- 4. The post tabs on the right edge: things you only read ------------------------------------------------------------------
-  // One open at a time; pressing the open tab again closes it. News appears once a year has been played (never an empty tab).
+  // One open at a time; pressing the open tab again closes it. Last year's news lives inside Letters.
   var TABS = [
-    { id: "letters", name: "Letters", kind: "letterlist", also: ["note", "news", "trouble"] },
-    { id: "news", name: "News", kind: "yearnews" },
+    { id: "playbook", name: "Playbook", tut: "mat-button" },      // the player mat: how you plan to win
+    { id: "overview", name: "Overview", kind: "overview", tut: "overview-tab" },
+    { id: "letters", name: "Letters", kind: "letterlist", also: ["note", "news", "trouble", "yearnews"] },
     { id: "almanac", name: "Almanac", kind: "almanac" },
     { id: "history", name: "History", kind: "history" }
   ];
@@ -213,10 +214,13 @@ var DolBoard = (function () {
     var cur = openKind(), unread = typeof DolLetters !== "undefined" ? DolLetters.unread() : 0;
     bar.textContent = "";
     TABS.forEach(function (t) {
-      if (t.id === "news" && !safe(function () { return DolPlay.lastResult(); }, null)) return;
-      var on = cur === t.kind || (t.also || []).indexOf(cur) >= 0;
-      var b = button(t.name, "posttab" + (on ? " on" : ""), function () { if (on) DolCards.close(); else DolCards.open({ kind: t.kind, id: t.kind }); });
+      var on = !!t.kind && (cur === t.kind || (t.also || []).indexOf(cur) >= 0);
+      var b = button(t.name, "posttab" + (on ? " on" : ""), function () {
+        if (t.id === "playbook") { if (typeof DolMat !== "undefined") DolMat.open(); return; }
+        if (on) DolCards.close(); else DolCards.open({ kind: t.kind, id: t.kind });
+      });
       b.dataset.post = t.id; b.setAttribute("aria-pressed", on ? "true" : "false");
+      if (t.tut) b.setAttribute("data-tut", t.tut);
       if (t.id === "letters" && unread) { b.appendChild(el("i", "pcount", String(unread))); b.setAttribute("aria-label", "Letters, " + unread + " not yet read"); }
       bar.appendChild(b);
     });

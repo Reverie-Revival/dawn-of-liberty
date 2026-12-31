@@ -66,13 +66,13 @@ var DolAdvisorScript = (function () {
       say: "This is your Treasury. Coin comes in from taxes and sales, and goes out for upkeep and orders. Press Show me to see this year line by line." },
 
     { id: "standings", year: 1763, tour: true, target: { tut: "standings" }, wait: "next", showMe: { openCard: "overview" },
-      say: "This badge opens your Overview: your rank once the first year is played, your secret Mission, and how to play. Press it any time." },
+      say: "This badge, and the Overview tab, open your Overview: your rank once the first year is played, your secret Mission, and how to play. Press it any time." },
 
     { id: "mat", year: 1763, tour: true, target: { tut: "mat", or: { tut: "mat-button" } }, wait: "next", showMe: { openMat: true },
-      say: "This is your Player mat. It holds three small goals for the year, each worth a star, and six ways to play, each a track you fill by what you do. When you wonder what to do next, open it: it tells you." },
+      say: "This is your Playbook. It holds three small goals for the year, each worth a star, and six ways to play, each a track you fill by what you do. When you wonder what to do next, open it: it tells you." },
 
     { id: "council", year: 1763, tour: true, target: { tut: "council" }, wait: "next",
-      say: "These faces are your Council: the people who help you. I am one of them. Each can do things for you. Tap a face to meet them." },
+      say: "These faces, in This Year, are your Council: the people who help you. I am one of them. Each can do things for you. Tap a face to meet them." },
 
     { id: "zoom", year: 1763, tour: true, target: { sel: ".zoomgroup" }, wait: "next", showMe: { goLevel: 1 }, after: { goLevel: 2 },
       say: "Three zoom levels: all the colonies, your own colony, and one town up close. Press Show me to see all thirteen. I will take you back." },
@@ -84,10 +84,10 @@ var DolAdvisorScript = (function () {
       say: "A town's face shows its mood. Green means happy, yellow means uneasy, red means angry. The card tells you why, so you can fix it." },
 
     { id: "tour-tray", year: 1763, tour: true, target: { tut: "tray" }, wait: "next",
-      say: "This is your Orders tray: your plans for the year. Every order you add costs Coin, and you will see your Coin count down." },
+      say: "This is This Year, your plans at a glance. Every order you add costs Coin, and you will see your Coin count down." },
 
     { id: "desks", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
-      say: "These eight buttons are the places you can go: Treasury, Trade and Works, The People, The Assembly, Letters, Militia, Frontier and your Secret Mission. Every choice you can make lives in one of them, and I will tell you my pick." },
+      say: "These eight buttons are the places you can go: Treasury, Trade and Works, The People, The Assembly, Diplomacy, Militia, Frontier and your Secret Mission. Every choice you can make lives in one of them, and I will tell you my pick." },
 
     { id: "desk-treasury", year: 1763, tour: true, target: { tut: "desk-treasury" }, wait: "next", showMe: { openScreen: "desk-treasury" },
       say: "The Treasury holds your Storehouse, your taxes and your money. Low taxes keep people happy; high taxes fill the chest. Press Show me." },
@@ -99,7 +99,7 @@ var DolAdvisorScript = (function () {
       say: "The Assembly decides how we answer Britain, and whether to boycott. Laws are free to set, but every law has a price somewhere else." },
 
     { id: "letters", year: 1763, tour: true, target: { tut: "desk-letters" }, wait: "next", showMe: { openScreen: "letters" },
-      say: "Letters tell you how Britain feels and where the colonies are heading, and it is where you write back: petitions and aid to other colonies. Read before you push your luck." },
+      say: "Diplomacy tells you how Britain feels and where the colonies are heading, and it is where you write back: petitions and aid to other colonies. Read before you push your luck." },
 
     { id: "desk-others", year: 1763, tour: true, target: { sel: ".tdesks" }, wait: "next",
       say: "The People, Militia, Frontier and Secret Mission places work the same way." },
@@ -126,7 +126,7 @@ var DolAdvisorScript = (function () {
       say: "Now build something you can afford. In a harbour town like Norfolk, fishing boats add Food and a little Coin. Read its Costs and Now lines, then press it to give the order." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
-      say: "See? Your order dropped into the Orders tray, and your Coin went down. Build as much as you can pay for; other orders need a slot, and Secret Mission steps earn you the right to buy more slots." },
+      say: "See? Your order dropped into This Year, and your Coin went down. Build as much as you can pay for; other orders need a slot, and Secret Mission steps earn you the right to buy more slots." },
 
     { id: "grow", year: 1763, target: { tut: "coming-soon" }, wait: "next", skipIf: noComingSoon,
       say: "Build the same thing again and it grows into something bigger. Some things unlock only after others: look at the pips under a button, or the Coming soon list, to see what to build next." },
@@ -150,7 +150,7 @@ var DolAdvisorScript = (function () {
 
     { id: "y64-letters", year: 1764, target: { tut: "desk-letters" }, wait: "screen:open", match: { id: "letters" },
       showMe: { openScreen: "letters" },
-      say: "With taxes in the air, check your Letters desk again. See how Britain's mood has changed?" },
+      say: "With taxes in the air, check Diplomacy again. See how Britain's mood has changed?" },
 
     { id: "y64-end", year: 1764, target: { tut: "end-year" }, wait: "year:done",
       say: "Make your orders, set your laws, and end the year when you are ready." },
@@ -185,13 +185,13 @@ var DolAdvisorScript = (function () {
   // Each is a nudge for the year's big event or a plain strategy hint. Dates marked "verify" are from memory and wait for the
   // history check before the owner relies on them.
   var tips = {
-    1766: "A new year. Tempers are still warm after the Stamp Act. Look at the Forecast in your Letters, and check your standing badge to see how Virginia ranks.", // verify: Stamp Act repealed in 1766
+    1766: "A new year. Tempers are still warm after the Stamp Act. Look at the Forecast in Diplomacy, and check your standing badge to see how Virginia ranks.", // verify: Stamp Act repealed in 1766
     1767: "More taxes may be coming from London. Keep some Coin in your chest, because surprises cost money.", // verify: Townshend duties 1767
     1768: "Remember your Council. Every leader you invite adds to your Influence and your Patriot feeling. Have you invited anyone new?",
     1769: "Hint: a few good orders beat many scattered ones. Build where a town is strong already. Then click your standing badge to see if it helped.",
     1770: "Trouble is stirring in the cities. A calm colony grows faster, so watch your laws.", // verify: Boston Massacre 1770
     1771: "A quiet year can be a good year to build. Try a school or a mill.",
-    1772: "Check your Letters. Britain's mood tells you how far you can push.",
+    1772: "Check Diplomacy. Britain's mood tells you how far you can push.",
     1773: "Tea is the talk of the ports. Look at the news card carefully this year.", // verify: Tea Act 1773
     1774: "The colonies are drawing together. Look at the Forecast, because friends matter now.", // verify: First Continental Congress 1774
     1775: "This is the last year before the great choice. Check your standing, then spend your Coin and your orders on what matters most."

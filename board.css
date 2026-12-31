@@ -1,25 +1,31 @@
-/* DAWN OF LIBERTY: the boards, the bottom bar and the post tabs (src/board.js, src/panels.js).
-   The plan of the screen: a BOARD on the left (the thing you press), POST TABS on the right edge (the things you read),
-   and one BAR along the bottom (your orders, the eight places, End the year). Every board stops above the bar, so the two never fight.
-   Settings: --decide-w is the board's width, --bar-h is how much room the bar takes (panels.js measures it). */
-:root { --decide-w: 460px; --bar-h: 154px; --card-tray-clear: calc(var(--bar-h) + 8px); --post-w: 34px; }
-@media (min-width: 901px) and (max-width: 1199px) { :root { --decide-w: 440px; } }
-@media (min-width: 1200px) { :root { --decide-w: 540px; } }
-@media (max-width: 900px) { :root { --card-tray-clear: calc(var(--bar-h) + 6px); } }
+/* DAWN OF LIBERTY: the frame of the screen, the boards, the bottom bar and the post tabs (src/board.js, src/panels.js).
+   The plan of the screen: two thin strips on top (year, colony, zoom, goods; then the seven score piles, rank and goals), the MAIN
+   PANEL down the whole left side ("This Year", or the board of the place you opened), POST TABS on the right edge (the things you
+   read) and one slim BAR along the bottom (the eight places, End the year), centred in the space the panel leaves.
+   Settings: --decide-w is the panel's width, --main-r where the free map starts, --bar-h how much room the bar takes (panels.js measures it). */
+:root { --decide-w: 420px; --bar-h: 80px; --card-tray-clear: calc(var(--bar-h) + 8px); --post-w: 34px; --main-r: calc(var(--decide-w) + 12px); }
+body.main-folded { --main-r: 0px; }
+@media (min-width: 1200px) { :root { --decide-w: 480px; } }
+@media (min-width: 1600px) { :root { --decide-w: 540px; } }
+@media (max-width: 900px) { :root { --card-tray-clear: calc(var(--bar-h) + 6px); --main-r: 0px; --topbar-h: 78px; } }
 
 /* ---- 1. The board's frame -------------------------------------------------------------------------------------------- */
 @media (min-width: 901px) {
-  #decide { top: calc(var(--topbar-h) + var(--res-h) + 6px); left: 12px; bottom: auto; width: var(--decide-w);
-    height: min(620px, calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px)); }
+  #decide { top: calc(var(--topbar-h) + var(--res-h) + 6px); left: 12px; bottom: 8px; height: auto; width: var(--decide-w); }
+  #decide.wide { width: min(1040px, calc(100vw - 70px)); bottom: calc(var(--bar-h) + 4px); z-index: 8; }
+  /* a town or lot card takes the main panel's place while it is up: one thing at a time there */
+  body.towncard-open #decide { visibility: hidden; }
 }
 @media (max-width: 900px) {
-  #decide { left: 0; right: 0; width: auto; top: auto; bottom: calc(var(--bar-h) + 6px); height: min(560px, calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px)); border-radius: 12px; padding-bottom: 0; }
+  #decide { left: 0; right: 0; width: auto; top: auto; bottom: calc(var(--bar-h) + 4px); height: min(560px, calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 54px)); border-radius: 12px; padding-bottom: 0; z-index: 6; }
+  #decide.home { height: min(470px, 40vh); }
+  #decide.wide { height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px); }
+  body.card-open #decide { visibility: hidden; }     /* the card is a sheet too: one pop-up at a time */
 }
-@media (min-width: 901px) { #decide.wide { width: min(1040px, calc(100vw - 70px)); } }
-@media (max-width: 900px) { #decide.wide { height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px); } }
 @media (max-height: 520px) {
   #decide, #decide.wide { top: calc(var(--topbar-h) + 4px); bottom: 4px; height: auto; z-index: 8; }
 }
+#decide.away { opacity: 0; pointer-events: none; }
 
 #decide .bd-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 12px 0 16px; }
 #decide .bd-titles { min-width: 0; }
@@ -214,61 +220,138 @@
 #decide .ms-goal small { color: var(--gold); }
 #decide .ms-goal b { font-size: 15px; line-height: 1.3; color: #fff1c4; }
 
-/* ---- 6. The bottom bar: order slots, Coin after orders, eight doors, End the year ------------------------------------ */
-:root { --tray-slot-w: 118px; --tray-slot-h: 40px; }
-.tray { bottom: 20px; width: min(890px, calc(100vw - 164px)); max-width: none; padding: 6px 9px 7px; gap: 5px; }
-.tray .trow { gap: 8px; }
-/* The next step and the boycott tally share one line, so the bar stays low: only the step you are on keeps its words. */
-.tray .tnext { flex-wrap: nowrap; min-width: 0; }
-.tnext:has(.tboycott) .tstep:not(.now) span { display: none; }
-.tnext:has(.tboycott) .tstep:not(.now) { padding-right: 4px; }
-.tray .tboycott { min-width: 0; line-height: 1.2; }
-.tslotrow { align-items: center; }
-.tray .tlabel { flex: none; font-size: 13px; color: var(--paper2); }
-.tslots { padding: 7px 8px 1px 0; margin-top: -7px; }
-.tslot { gap: 5px; padding: 2px 8px; }
-.tslot.empty { flex-direction: row; gap: 5px; }
-.tslot.empty .tplus { font-size: 20px; }
-.tray .tslot.empty small { font-size: 12px; text-transform: none; letter-spacing: 0; }
-.tslot .dolicon { width: 22px; height: 22px; }
-.tslot .tinfo b { font-size: 12.5px; }
-.tslot .tsub { display: flex; gap: 5px; min-width: 0; font-size: 11.5px; line-height: 1.2; }
-.tslot .tinfo .tw, .tslot .tinfo em { font-size: 11.5px; }
-.tslot .tx { top: -7px; right: -6px; width: 21px; height: 21px; }
-.tslot.empty.locked { flex-direction: column; gap: 0; width: 100px; padding: 1px 4px; }
-.tslot.empty.locked b { font-size: 12px; line-height: 1.2; }
-.tray .tslot.empty.locked small { font-size: 11px; line-height: 1.15; }
-.tray .tcoin { flex: none; margin-left: auto; display: flex; align-items: baseline; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-.tcoin:hover { background: rgba(201,162,75,0.2); }
-.tcoin:focus-visible { outline: 2px solid #fff3c4; }
-.tcoin .tclab { font-size: 13px; color: var(--paper2); }
-.tcoin b { font-size: 21px; color: #fff1c4; } .tcoin.bad b { color: #ff9a8a; }
-.tnotice { margin: 0; padding: 3px 9px; font-size: 12.5px; line-height: 1.3; border-left: 3px solid #e08a6a; background: rgba(0,0,0,0.3); color: #ffd7c9; }
+/* ---- 6. The slim bottom bar: the eight places and End the year --------------------------------------------------- */
+:root { --tray-slot-w: 132px; --tray-slot-h: 40px; }
+.tray { left: var(--main-r); right: var(--post-w); bottom: 14px; margin: 0 auto; transform: none; width: min(880px, calc(100vw - var(--main-r) - var(--post-w) - 12px)); max-width: none; padding: 4px 5px; gap: 0; }
+.tray .trow { gap: 6px; }
 .tbtns { align-items: stretch; }
-.tdesks { flex: 1 1 auto; min-width: 0; gap: 4px; }
-.tray .tbtn.tdesk { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 58px; padding: 4px 2px 3px; font-size: 12px; line-height: 1.05; white-space: normal; text-align: center; }
-.tray .tbtn.tdesk .dolicon { width: 26px; height: 26px; }
+.tdesks { flex: 1 1 auto; min-width: 0; gap: 3px; }
+.tray .tbtn.tdesk { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 52px; padding: 2px 1px; font-size: 11.5px; line-height: 1; white-space: normal; text-align: center; }
+.tray .tbtn.tdesk .dolicon { width: 22px; height: 22px; }
 .tray .tbtn.tdesk.on { font-weight: 700; }
 .tdesk .tlab { display: block; }
 .tdesk .pbadge { position: absolute; top: -7px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #c8402c; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; box-shadow: 0 0 0 2px rgba(0,0,0,0.45); }
-.tray .tend { flex: none; width: 128px; min-height: 58px; padding: 4px 8px; font-size: 17px; line-height: 1.15; white-space: normal; }
+.tdesk .pbadge.did { background: #4f7d3a; }
+.tray .tend { flex: none; width: 108px; min-height: 52px; padding: 2px 8px; font-size: 16px; line-height: 1.1; white-space: normal; }
+@media (min-width: 1720px) { .tray { right: calc(var(--post-w) + 390px); width: min(880px, calc(100vw - var(--main-r) - var(--post-w) - 400px)); } }
 @media (max-width: 900px) {
-  :root { --tray-slot-w: 104px; --tray-slot-h: 40px; }
-  .tray { bottom: 30px; width: calc(100vw - 12px); padding: 5px 6px 6px; }
-  .tray .trow { gap: 5px; }
-  .tdesks { gap: 3px; }
-  .tray .tbtn.tdesk { padding: 3px 1px; font-size: 11.5px; }
-  .tray .tend { width: 88px; font-size: 15px; padding: 4px; }
-  .tray .tlabel { display: none; }
+  .tray { left: 0; right: 0; bottom: 6px; width: calc(100vw - 12px); padding: 4px; }
+  .tray .trow { gap: 4px; }
+  .tdesks { gap: 2px; }
+  .tray .tend { width: 80px; font-size: 14px; padding: 2px 4px; }
 }
-@media (max-width: 640px) { .tray .tbtn.tdesk .tlab { display: none; } .tray .tbtn.tdesk { min-height: 44px; } .tcoin .tclab { display: none; } }
+@media (max-width: 640px) { .tray .tbtn.tdesk .tlab { display: none; } .tray .tbtn.tdesk { min-height: 44px; } }
 @media (max-height: 520px) { .tray { bottom: 4px; } .tray .tbtn.tdesk, .tray .tend { min-height: 40px; } .tray .tbtn.tdesk .tlab { display: none; } }
 
-/* ---- 7. The post tabs on the right edge: Letters, News, History ------------------------------------------------------- */
+/* ---- 6b. Row 1 of the top: the goods sit inside the top bar ----------------------------------------------------------- */
+#topbar .spacer { flex: 0; }
+#topbar .zoomgroup { margin-left: 0; } #topbar .zoomgroup button, #topbar #btnJump, #topbar #btnFog { padding: 5px 9px; font-size: 13px; white-space: nowrap; }
+#topbar .resbar { position: static; flex: 1 1 0; min-width: 0; height: auto; padding: 0; gap: 2px; justify-content: center; background: none; border: 0; overflow: hidden; }
+#topbar .resitem { background: rgba(0,0,0,0.25); border: 1px solid transparent; border-radius: 13px; box-shadow: none; padding: 0 6px 0 3px; font-size: 13px; letter-spacing: 0; color: var(--paper); gap: 4px; min-width: 0; }
+#topbar .resitem:hover, #topbar .resitem.pinned, #topbar .resitem:focus-visible { border-color: var(--gold); background: rgba(60,74,92,0.8); color: var(--paper); }
+#topbar .resitem.ghost { border-style: dashed; border-color: #fff3c4; background: rgba(224,189,101,0.25); }
+#topbar .resitem .rhold { font-size: 8.5px; padding: 0 3px; }
+@media (max-width: 1719px) { #topbar .resitem .rlab, #topbar .chip small { display: none; } #topbar .chip { min-height: 32px; } }
+@media (max-width: 1280px) { #topbar .resitem .rarr { display: none; } #topbar .resitem .rhold { width: 6px; height: 6px; padding: 0; overflow: hidden; color: transparent; } #topbar { gap: 5px; padding: 3px 6px; } #topbar .chip { padding: 2px 6px; gap: 5px; } }
+@media (max-width: 900px) {
+  #topbar { flex-wrap: wrap; align-content: center; row-gap: 4px; }
+  #topbar .spacer { flex: 1; }
+  #topbar .resbar { order: 9; flex: 1 0 100%; }
+}
+
+/* ---- 6c. Row 2 of the top: the seven score piles, your rank and this year's goals -------------------------------------- */
+.scorebar { position: fixed; top: var(--topbar-h); left: 0; right: 0; height: var(--res-h); z-index: 4; display: flex; align-items: center; gap: 8px; padding: 0 8px; transition: opacity 0.25s;
+  background: linear-gradient(rgba(20,28,38,0.95), rgba(20,28,38,0.9)); border-bottom: 2px solid var(--gold); box-shadow: 0 3px 10px rgba(0,0,0,0.4); }
+.scorebar[hidden] { display: none; }
+.scorebar.away, .mainopen.away { opacity: 0; pointer-events: none; }
+body[data-state="title"] .scorebar, body[data-state="title"] .mainopen { display: none; }
+.sc-piles { flex: none; display: flex; gap: 3px; }
+.sc-pile { display: flex; align-items: center; gap: 5px; width: 96px; height: 32px; padding: 1px 6px 1px 4px; color: var(--paper); background: rgba(0,0,0,0.28); border: 1px solid rgba(201,162,75,0.35); border-radius: 7px; font-family: var(--serif); }
+.sc-pile:hover { border-color: var(--gold); background: rgba(60,74,92,0.85); }
+.sc-pile .dolicon { flex: none; width: 18px; height: 18px; }
+.sc-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sc-top { display: flex; justify-content: space-between; align-items: baseline; gap: 3px; line-height: 1; }
+.sc-lab { font-size: 11px; white-space: nowrap; } .sc-rank { font-size: 12px; color: #f3d27a; margin-left: auto; }
+.sc-bar { position: relative; display: block; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #8a3b34, #b98f34 50%, #5e8a34); margin: 0 3px 1px 2px; }
+.sc-bar i { position: absolute; top: -2px; width: 5px; height: 9px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px #17202b; }
+.scorebar .standbadge { position: static; flex: none; flex-direction: row; align-items: baseline; gap: 6px; height: 32px; padding: 3px 10px; border-radius: 8px; max-width: none; white-space: nowrap; box-shadow: none; }
+.scorebar .standbadge b { font-size: 17px; } .scorebar .standbadge b.sbnone { font-size: 12.5px; } .scorebar .standbadge b i { font-size: 11px; margin-left: 4px; } .scorebar .standbadge .sbmore { font-size: 11px; }
+.sc-goals { flex: 1 1 0; min-width: 0; display: flex; gap: 4px; }
+.sc-goal { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; height: 32px; padding: 1px 6px; text-align: left; color: var(--paper); background: rgba(0,0,0,0.28); border: 1px solid rgba(201,162,75,0.35); border-radius: 7px; font-family: var(--serif); font-size: 11.5px; line-height: 1.1; }
+.sc-goal:hover { border-color: var(--gold); }
+.sc-goal i { flex: none; font-style: normal; font-size: 16px; color: #c9a24b; } .sc-goal.on i { color: #f3d27a; } .sc-goal.on { border-color: #c98a0c; }
+.sc-goal span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (max-width: 1299px) { .sc-pile { width: 84px; gap: 3px; } .sc-pile .dolicon { width: 15px; height: 15px; } .sc-lab { font-size: 10px; } .sc-rank { font-size: 11px; } .scorebar { gap: 5px; padding: 0 5px; } .scorebar .standbadge .sbmore { display: none; } }
+@media (max-width: 1099px) { .sc-pile { width: 66px; } .sc-lab { display: none; } }
+@media (max-width: 900px) { .sc-goals { flex: 0 0 auto; margin-left: auto; } .sc-goal { flex: none; width: 28px; justify-content: center; padding: 0; } .sc-goal span { display: none; } }
+@media (max-width: 759px) { .sc-pile { width: 48px; } .sc-pile .dolicon { display: none; } .sc-goals, .scorebar .standbadge .sbmore { display: none; } }
+
+/* ---- 6d. This Year: the main panel while no place is open ---------------------------------------------------------- */
+#decide.home .bd-head { padding: 8px 10px 2px 14px; }
+#decide.home .bd-head h2 { font-size: 22px; }
+#decide.home .bd-q { font-size: 13px; }
+#decide.home .bd-body { display: flex; flex-direction: column; gap: 7px; padding: 6px 10px 8px; }
+#decide.home .bd-body > * { flex: none; }
+#decide .tnext { flex-wrap: wrap; gap: 5px; }
+#decide .tnext .tchip { display: flex; flex-wrap: wrap; justify-content: center; margin: 0; padding: 0; min-height: 0; background: none; border: 0; }
+#decide .tchip .tstep { min-height: 28px; padding: 2px 10px 2px 4px; }
+#decide .tboycott { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 8px; min-height: 30px; padding: 3px 10px; border-radius: 14px; font-size: 12px; line-height: 1.2; }
+body.matopen #decide .tnext .tchip, body:has(.adv-bubble:not([hidden])) #decide .tnext .tchip { visibility: hidden; }   /* the advisor and the Playbook each say their own next thing */
+.hm-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+#decide .hm-part { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 36px; padding: 2px 8px 2px 6px; text-align: left; }
+#decide .hm-part.did { border-color: #7fbf6a; } #decide .hm-part.need { border-color: #e0795f; }
+.hm-part .dolicon { flex: none; width: 22px; height: 22px; }
+.hm-words { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.12; }
+.hm-words b { font-size: 13px; white-space: nowrap; }
+.hm-state { font-size: 11.5px; font-style: italic; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-mark { flex: none; font-style: normal; font-weight: 700; font-size: 15px; color: var(--gold); }
+.hm-part.did .hm-mark { color: #9bd98a; } .hm-part.need .hm-mark { color: #ff9a8a; }
+.hm-part:hover .hm-mark { color: #17202b; }
+.hm-box { border: 1px solid var(--gold2); border-radius: 8px; padding: 5px 8px 7px; background: rgba(0,0,0,0.22); }
+.hm-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+#decide .hm-head h4 { margin: 0 0 4px; font-size: 14px; }
+.hm-count { font-size: 12px; color: var(--paper2); }
+#decide .hm-orders .tslots { display: flex; flex-wrap: wrap; gap: 5px; overflow: visible; padding: 4px 6px 1px 0; margin: 0; }
+#decide .hm-orders .tslot { width: var(--tray-slot-w); height: var(--tray-slot-h); min-height: 0; gap: 5px; padding: 2px 7px; }
+#decide .hm-orders .tslot.full { color: #2a1d0a; }
+#decide .hm-orders .tslot.empty { flex-direction: row; justify-content: center; gap: 5px; width: 60px; padding: 2px 3px; background: rgba(0,0,0,0.22); border: 1.5px dashed rgba(201,162,75,0.65); box-shadow: none; }
+#decide .hm-orders .tslot.empty:hover { background: rgba(201,162,75,0.2); color: var(--paper); }
+#decide .hm-orders .tslot.empty.locked { flex-direction: column; gap: 0; width: 72px; padding: 1px 0; }
+#decide .hm-orders .tslot.empty.locked.buy { border: 1.5px solid var(--gold); background: rgba(201,162,75,0.28); }
+#decide .hm-orders .tslot.empty small { font-size: 11px; line-height: 1.15; text-transform: none; letter-spacing: 0; }
+.tslot.empty .tplus { font-size: 20px; }
+.hm-orders .tslot .dolicon { width: 22px; height: 22px; flex: none; }
+.hm-orders .tslot .tinfo b { font-size: 12.5px; }
+.tslot .tsub { display: flex; gap: 5px; min-width: 0; font-size: 11.5px; line-height: 1.2; }
+.hm-orders .tslot .tinfo .tw, .hm-orders .tslot .tinfo em { font-size: 11.5px; }
+#decide .hm-orders .tslot .tx { top: -7px; right: -6px; width: 21px; height: 21px; min-height: 0; padding: 0; font-size: 15px; border-radius: 50%; }
+.hm-orders .tcoin { display: flex; justify-content: flex-end; align-items: baseline; gap: 6px; margin-top: 3px; padding: 1px 4px; border-radius: 6px; cursor: pointer; }
+.tcoin:hover { background: rgba(201,162,75,0.2); }
+.tcoin:focus-visible { outline: 2px solid #fff3c4; }
+.tcoin .tclab { font-size: 13px; color: var(--paper2); }
+.tcoin b { font-size: 19px; color: #fff1c4; } .tcoin.bad b { color: #ff9a8a; }
+.tnotice { margin: 4px 0 0; padding: 3px 9px; font-size: 12.5px; line-height: 1.3; border-left: 3px solid #e08a6a; background: rgba(0,0,0,0.3); color: #ffd7c9; }
+.hm-goals { display: flex; flex-direction: column; gap: 3px; }
+#decide .hm-goal { display: flex; align-items: center; gap: 7px; min-height: 27px; padding: 1px 8px; text-align: left; font-size: 13px; line-height: 1.15; }
+.hm-goal i { font-style: normal; font-size: 17px; color: var(--gold); } .hm-goal:hover i { color: #17202b; }
+#decide .hm-goal.on { border-color: #c98a0c; }
+#decide .council { position: static; max-width: none; flex-wrap: wrap; border-radius: 8px; padding: 5px 8px; box-shadow: none; }
+#decide .council[hidden] { display: none; }
+#decide .council .cface { min-height: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+#decide .council .cface img, #decide .council .cface .initial { width: 40px; height: 40px; }
+
+/* The folded panel's one tab */
+.mainopen { position: fixed; left: 0; top: calc(var(--topbar-h) + var(--res-h) + 12px); z-index: 6; writing-mode: vertical-rl; transform: none; width: 34px; padding: 12px 0; font-family: var(--serif); font-size: 14.5px; color: var(--paper); cursor: pointer;
+  background: linear-gradient(90deg, #17202b, #26323f); border: 1px solid var(--gold); border-left: 0; border-radius: 0 9px 9px 0; box-shadow: 0 3px 10px rgba(0,0,0,0.5); }
+.mainopen[hidden] { display: none; }
+.mainopen:hover { background: #c9a24b; color: #17202b; }
+@media (max-width: 900px) { .mainopen { writing-mode: horizontal-tb; width: auto; top: auto; bottom: calc(var(--bar-h) + 6px); padding: 8px 14px; border-left: 1px solid var(--gold); } }
+
+/* ---- 7. The post tabs on the right edge: Playbook, Overview, Letters, Almanac, History ------------------------------- */
 .posttabs { position: fixed; right: 0; top: calc(var(--topbar-h) + var(--res-h) + 12px); z-index: 7; display: flex; flex-direction: column; gap: 6px; transition: opacity 0.25s; }
 .posttabs[hidden] { display: none; }
 .posttabs.away { opacity: 0; pointer-events: none; }
-.posttab { position: relative; writing-mode: vertical-rl; width: var(--post-w); min-height: 90px; padding: 10px 0; font-size: 14.5px; letter-spacing: 0.04em; color: var(--paper); cursor: pointer;
+.posttab { position: relative; writing-mode: vertical-rl; width: var(--post-w); min-height: 76px; padding: 8px 0; font-size: 14px; letter-spacing: 0.04em; color: var(--paper); cursor: pointer;
   background: linear-gradient(90deg, #26323f, #17202b); border: 1px solid var(--gold); border-right: 0; border-radius: 9px 0 0 9px; box-shadow: 0 3px 10px rgba(0,0,0,0.5); }
 .posttab:hover, .posttab.on { background: linear-gradient(90deg, #e0bd65, #b98f34); color: #17202b; }
 .posttab.on { font-weight: 700; }
@@ -279,15 +362,32 @@ body[data-state="title"] .posttabs, body.matopen .posttabs, body.sweeping .postt
 .mailbox { right: calc(var(--post-w) + 10px); }
 .mailbox .envelope.folded { display: none; }
 #panel { right: calc(var(--post-w) + 12px); max-height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 24px); }
+.dolcard { top: calc(var(--topbar-h) + var(--res-h) + 8px); }
+#zoomBtns { right: calc(var(--post-w) + 8px); bottom: calc(var(--bar-h) + 8px); }
+.help { left: var(--main-r); right: var(--post-w); bottom: 0; text-align: center; font-size: 10px; white-space: nowrap; overflow: hidden; }
+body[data-state="title"] .help { left: 14px; right: auto; bottom: 10px; font-size: 12px; text-align: left; }
 @media (min-width: 901px) {
   .dolcard { right: calc(var(--post-w) + 12px); }
   body .dolcard.scrollcard { right: calc(var(--post-w) + 22px); max-height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 40px); top: calc(var(--topbar-h) + var(--res-h) + 18px); }
-  /* A town or a lot is a board, so it opens where boards open: on the left, leaving the right edge for the post. */
-  .dolcard[data-kind="town"], .dolcard[data-kind="building"] { left: 12px; right: auto; top: calc(var(--topbar-h) + var(--res-h) + 6px); }
+  /* A town or a lot is a board, so it opens where boards open: the main panel's place, leaving the right edge for the post. */
+  .dolcard[data-kind="town"], .dolcard[data-kind="building"] { left: 12px; right: auto; top: calc(var(--topbar-h) + var(--res-h) + 6px); bottom: 8px; width: var(--decide-w); }
+}
+/* Only a very wide window has room for a full-height card on the right beside the bar. */
+@media (min-width: 1720px) {
+  .dolcard { bottom: 8px; }
+  body .dolcard.scrollcard { max-height: calc(100vh - var(--topbar-h) - var(--res-h) - 40px); }
+  #panel { max-height: calc(100vh - var(--topbar-h) - var(--res-h) - 24px); }
 }
 @media (max-width: 900px) {
-  #zoomBtns { bottom: calc(var(--bar-h) + 8px); }
-  body .dolcard.scrollcard { max-height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 40px); width: min(480px, calc(100vw - 100px)); }
+  .posttabs { top: calc(var(--topbar-h) + var(--res-h) + 4px); left: 6px; right: 6px; flex-direction: row; gap: 4px; }
+  .posttab { flex: 1; writing-mode: horizontal-tb; width: auto; min-height: 32px; padding: 2px 4px; border-right: 1px solid var(--gold); border-radius: 8px; }
+  .pcount { left: auto; right: -4px; }
+  .dolcard { top: auto; }
+  #panel { top: calc(var(--topbar-h) + var(--res-h) + 44px); right: 8px; }
+  .mailbox { right: 6px; top: 34%; }
+  #zoomBtns { top: calc(var(--topbar-h) + var(--res-h) + 44px); bottom: auto; right: 8px; }
+  .help { display: none; }
+  body .dolcard.scrollcard { max-height: calc(100vh - var(--topbar-h) - var(--res-h) - var(--bar-h) - 80px); width: min(480px, calc(100vw - 100px)); }
 }
 
 /* News and History are scrolls like the letters. */
@@ -299,7 +399,7 @@ body[data-state="title"] .posttabs, body.matopen .posttabs, body.sweeping .postt
   background: linear-gradient(#a9824a, #f0dba6 45%, #8e6a38); box-shadow: 0 3px 6px rgba(0,0,0,0.35); }
 .dolcard.scrollcard[hidden] { display: none; }
 @media (max-width: 899px) {
-  .dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"], .dolcard.scrollcard[data-kind="almanac"] { top: calc(72px + var(--res-h, 32px)); left: 50%; right: auto; transform: translateX(-50%); }
+  .dolcard.scrollcard[data-kind="yearnews"], .dolcard.scrollcard[data-kind="history"], .dolcard.scrollcard[data-kind="almanac"] { top: calc(var(--topbar-h) + var(--res-h) + 46px); left: 50%; right: auto; transform: translateX(-50%); }
   .dolcard.scrollcard[data-kind="yearnews"].show, .dolcard.scrollcard[data-kind="history"].show, .dolcard.scrollcard[data-kind="almanac"].show { animation: none; }
 }
 .yearnews .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
@@ -319,17 +419,14 @@ body[data-state="title"] .posttabs, body.matopen .posttabs, body.sweeping .postt
 .dolcard .hi-card { min-height: 36px; padding: 4px 10px; font-family: inherit; font-size: 13.5px; color: #2a1d10; background: rgba(255,250,228,0.6); border: 1.5px solid #8a6a2e; border-radius: 18px; cursor: pointer; box-shadow: none; }
 .dolcard .hi-card:hover { background: #f3d77a; }
 
-/* ---- 8. While a board is open, the map's own buttons tuck away (they come back when it closes) ------------------------ */
-body.desk-open .council, body.desk-open .standbadge, body.desk-open .matbtn,
-body.towncard-open .council, body.towncard-open .standbadge, body.towncard-open .matbtn { display: none; }
-.adv-btn { bottom: 40px; }
-@media (max-width: 900px) { body.desk-open .adv-btn, body.towncard-open .adv-btn { display: none; } }
+/* ---- 8. The advisor's round button sits at the foot of the free map, above the bar ------------------------------------- */
+.adv-btn { left: calc(var(--main-r) + 10px); bottom: calc(var(--bar-h) + 8px); }
+@media (max-width: 900px) { .adv-btn { left: 10px; top: calc(var(--topbar-h) + var(--res-h) + 46px); bottom: auto; } body.desk-open .adv-btn, body.card-open .adv-btn { display: none; } }
 
 /* ---- 9. Very wide screens (over 2000 px): boards, bar and text a quarter bigger ------------------------------------------ */
 @media (min-width: 2001px) {
   :root { --ui-zoom: 1.25; }
-  #topbar, .resbar, #decide, .tray, .posttabs, .dolcard, #panel, #modalCard, .council, .standbadge, .matbtn, .adv-btn, #zoomBtns, .help, .townpop, .restag { zoom: 1.25; }
-  #decide { height: min(700px, calc(100vh / 1.25 - var(--topbar-h) - var(--res-h) - var(--bar-h) - 14px)); }
+  #topbar, .scorebar, .mainopen, #decide, .tray, .posttabs, .dolcard, #panel, #modalCard, .adv-btn, #zoomBtns, .help, .townpop, .restag { zoom: 1.25; }
   .dolcard[data-kind="town"], .dolcard[data-kind="building"] { bottom: var(--card-tray-clear); }
   body .dolcard.scrollcard { max-height: calc(100vh / 1.25 - var(--topbar-h) - var(--res-h) - var(--bar-h) - 40px); }
   #panel { max-height: calc(100vh / 1.25 - var(--topbar-h) - var(--res-h) - var(--bar-h) - 24px); }

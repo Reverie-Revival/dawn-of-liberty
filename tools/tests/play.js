@@ -965,7 +965,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   if (mdv.legal) { const r = P.addOrder(mdv.order); check(r.ok, "the legal Maryland venture should go into the draft: " + r.errors); const mdv2 = DolActions.list({ level: "colony" }).filter((e) => e.id === "venture:maryland")[0]; check(!mdv2.legal && /Not now/.test(mdv2.why), "a venture already in the draft greys its card"); P.clearDraft(); }
   const grant = col.filter((e) => e.id === "act:grant")[0], com = col.filter((e) => e.id === "act:committee")[0];
   check(grant && grant.cost.goodwill === 3 && grant.cost.favor === 8 && !grant.legal && /Crown Favor 20/.test(grant.why), "the grant card says what it costs and what it needs (" + (grant && grant.why) + ")");
-  check(com && !com.legal && /Opens in 1772/.test(com.why) && /colonies have one so far/.test(com.pros.join(" ")), "the Committee card opens in 1772 and shows the tally");
+  check(!com, "a Committee opens with a date, so there is no card for it before then");
   const aid = col.filter((e) => e.id === "aid:common:10")[0];
   check(/Service for every 10 Coin/.test(aid.pros.join(" ")) && aid.pros.join(" ").indexOf("{") < 0, "the common-cause card says what it earns, in numbers");
   col.forEach((e) => check(!/\{[a-z0-9]+\}/.test(JSON.stringify(e)), "action " + e.id + " left a placeholder"));

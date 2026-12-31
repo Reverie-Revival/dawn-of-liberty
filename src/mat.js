@@ -1,12 +1,12 @@
 // DAWN OF LIBERTY: the player mat (chunk K2). One board-game mat for your colony: this year's three goals, the six ways to play as six tracks with a
 // marker on each, your Coin and goods as token stacks, your rank and your order slots. It shows and sets things through DolPlay only; the track and
-// goal rules are in plans.js. A "Player mat" button under the rank badge opens it. All text goes on the page with textContent, never innerHTML.
+// goal rules are in plans.js. On screen it is called the Playbook; the "Playbook" tab on the right edge opens it (src/board.js). All text goes on the page with textContent, never innerHTML.
 (function () {
   "use strict";
 
   // ---- 1. Settings and word tables --------------------------------------------------------------------------------------
   var PLAN_ICON = { merchant: "trading", grower: "farms", courtier: "britain", patriot: "mission", statesman: "unity", frontiersman: "frontier" };
-  var DESK_NAMES = { treasury: "Treasury", trade: "Trade and Works", people: "The People", assembly: "The Assembly", letters: "Letters", militia: "Militia", frontier: "Frontier", mission: "Secret Mission" };
+  var DESK_NAMES = { treasury: "Treasury", trade: "Trade and Works", people: "The People", assembly: "The Assembly", letters: "Diplomacy", militia: "Militia", frontier: "Frontier", mission: "Secret Mission" };
   var COIN_PER_TOKEN = 25, GOOD_PER_TOKEN = 3, MAX_TOKENS = 10;     // how many units one token in a stack stands for, and the tallest stack drawn
 
   // ---- 2. Small helpers ----------------------------------------------------------------------------------------------------
@@ -18,30 +18,9 @@
   function say(name, data) { if (typeof DolBus !== "undefined") DolBus.emit(name, data); }
   var NUM = new Intl.NumberFormat("en-US");
 
-  var layer = null, btn = null, fresh = false, open = false, openTrack = null, seen = null;      // seen = amounts last shown, so changes can float up
+  var layer = null, fresh = false, open = false, openTrack = null, seen = null;      // seen = amounts last shown, so changes can float up
 
   function playing() { return typeof DolPlay !== "undefined" && safe(function () { return !!DolPlay.player(); }, false) && document.body.dataset.state !== "title"; }
-
-  // ---- 3. The button on the map -----------------------------------------------------------------------------------------------
-  function ensureButton() {
-    if (btn) return btn;
-    btn = button("", "matbtn", function () { show(); }); btn.id = "matbtn"; btn.setAttribute("data-tut", "mat-button");
-    document.body.appendChild(btn);
-    return btn;
-  }
-  function refreshButton() {
-    ensureButton();
-    var tray = document.getElementById("tray"), g = playing() && tray && !tray.hidden ? safe(function () { return DolPlay.goals(); }, null) : null;
-    btn.hidden = !g;
-    btn.classList.toggle("away", !!(tray && tray.classList.contains("away")));
-    if (!g) return;
-    var n = g.list.filter(function (x) { return x.onTrack; }).length;
-    btn.textContent = "";
-    btn.appendChild(el("b", null, "Player mat"));
-    var stars = el("span", "mbstars"); g.list.forEach(function (x) { stars.appendChild(el("i", x.onTrack ? "on" : "", x.onTrack ? "★" : "☆")); }); btn.appendChild(stars);
-    btn.appendChild(el("small", null, g.list.length ? n + " of " + g.list.length + " goals" : "Your six plans"));
-    btn.title = "Open your player mat: this year's goals, your six plans, your Coin and goods."; btn.setAttribute("aria-label", btn.title);
-  }
 
   // ---- 4. The mat ----------------------------------------------------------------------------------------------------------------
   function ensureLayer() {
@@ -69,7 +48,7 @@
     if (miss) return { text: "Next: " + miss.text + ". " + miss.how, desk: miss.desk };
     if (slots && slots.normal < slots.slots) return { text: "All your goals are on track, and you have an order slot free. Tap a plan below to see its next step." };
     if (foc && foc.current === "none") return { text: "Your goals are on track. You may also lean on one plan: tap it below and set your focus." };
-    return { text: "All your goals are on track. Close the mat and end the year." };
+    return { text: "All your goals are on track. Close the Playbook and end the year." };
   }
 
   function goalsBox(g) {
@@ -123,7 +102,7 @@
     t.steps.forEach(function (s) {
       var li = el("li", s.done ? "done" : t.next === s || (t.next && t.next.name === s.name) ? "next" : "");
       li.appendChild(el("span", "mt-tick", s.done ? "✓" : ""));
-      var w = el("div"); w.appendChild(el("b", null, s.name)); w.appendChild(el("small", null, s.gives + (s.from ? ". Opens in " + s.from : "") + "."));
+      var w = el("div"); w.appendChild(el("b", null, s.name)); w.appendChild(el("small", null, s.gives + (s.from ? ". Not yet" : "") + "."));
       li.appendChild(w);
       li.appendChild(el("em", null, s.done ? "" : s.closed || s.words));
       if (!s.done && !s.from && !s.closed) li.appendChild(button(DESK_NAMES[s.desk], "mt-go", function () { goDesk(s.desk); }));
@@ -171,7 +150,7 @@
     if (slots) {
       var sl = el("div", "mt-slots"); sl.appendChild(el("b", null, "Order slots"));
       for (var k = 0; k < slots.slots; k++) sl.appendChild(el("span", "mt-slot " + (k < slots.normal ? "full" : "open"), k < slots.normal ? "✓" : ""));
-      slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.met ? "Open slot " + info.slot + " for " + Math.round(info.cost) + " Coin in the tray" : "Slot " + info.slot + " needs " + info.deed; sl.appendChild(s); });
+      slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.met ? "Open slot " + info.slot + " for " + Math.round(info.cost) + " Coin in This Year" : "Slot " + info.slot + " needs " + info.deed; sl.appendChild(s); });
       sl.appendChild(el("small", null, Math.max(0, slots.slots - slots.normal) + " free. Buildings and laws need no slot."));
       box.appendChild(sl);
       if (slots.locked[0]) box.appendChild(nextSlotLine(slots.locked[0]));
@@ -198,16 +177,16 @@
     var st = safe(function () { return DolPlay.standings(); }, null), slots = safe(function () { return DolPlay.slotsUsed(); }, null), foc = safe(function () { return DolPlay.focus(); }, null);
     if (!g) { close(); return; }
     layer.textContent = "";
-    var board = el("div", "mat" + (fresh ? " in" : "")); fresh = false; board.setAttribute("role", "dialog"); board.setAttribute("aria-modal", "true"); board.setAttribute("aria-label", "Your player mat"); board.setAttribute("data-tut", "mat");
+    var board = el("div", "mat" + (fresh ? " in" : "")); fresh = false; board.setAttribute("role", "dialog"); board.setAttribute("aria-modal", "true"); board.setAttribute("aria-label", "Your Playbook"); board.setAttribute("data-tut", "mat");
     var head = el("header", "mt-top");
-    var title = el("div", "mt-title"); title.appendChild(el("small", null, "Year " + g.year)); title.appendChild(el("h2", null, safe(function () { return DolPlay.colonyName(DolPlay.player()); }, "Your colony") + ": your mat")); head.appendChild(title);
+    var title = el("div", "mt-title"); title.appendChild(el("small", null, "Year " + g.year)); title.appendChild(el("h2", null, safe(function () { return DolPlay.colonyName(DolPlay.player()); }, "Your colony") + ": your Playbook")); head.appendChild(title);
     if (st) {      // the rank links to the Overview (chunk M); no place is shown before a year has been played
       var sb = safe(function () { return DolPlay.scoreboard(); }, null), ranked = !sb || sb.ranked;
       var rank = button("", "mt-rank", function () { close(); if (typeof DolCards !== "undefined") DolCards.open({ kind: "overview", id: "overview" }); });
       rank.appendChild(el("b", null, ranked ? ordinal(st.rank) : "\u2013")); rank.appendChild(el("small", null, ranked ? "of " + st.of + " \u25b8" : "not ranked \u25b8"));
       rank.setAttribute("aria-label", "Open your Overview"); head.appendChild(rank);
     }
-    var x = button("×", "mt-close", close); x.setAttribute("aria-label", "Close your mat"); head.appendChild(x);
+    var x = button("×", "mt-close", close); x.setAttribute("aria-label", "Close your Playbook"); head.appendChild(x);
     board.appendChild(head);
     var step = nextStep(g, slots, foc), ns = el("div", "mt-nextstep"); ns.setAttribute("data-tut", "mat-next"); ns.appendChild(el("span", null, step.text));
     if (step.desk) ns.appendChild(button("Open " + DESK_NAMES[step.desk], "mt-go", function () { goDesk(step.desk); }));
@@ -237,10 +216,9 @@
     if (!open) return;
     open = false; document.body.classList.remove("matopen"); layer.hidden = true; layer.textContent = "";
     say("screen:close", { id: "mat" });
-    refreshButton();
   }
-  // Called whenever the tray redraws (orders, laws, a new year), so the button and an open mat never show old numbers.
-  function refresh() { refreshButton(); if (open) render(); }
+  // Called whenever the tray redraws (orders, laws, a new year), so an open Playbook never shows old numbers.
+  function refresh() { if (open) render(); }
 
   if (typeof DolBus !== "undefined") DolBus.on("game:start", function () { seen = null; openTrack = null; });
   globalThis.DolMat = { open: show, close: close, refresh: refresh, isOpen: function () { return open; } };

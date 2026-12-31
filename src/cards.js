@@ -209,7 +209,7 @@ var DolCards = (function () {
     const P = peopleMod(), p = has(P, "get") ? P.get(id) : null;
     if (!p) return null;
     const card = { picture: null, portrait: p.portrait, name: p.name, role: p.role, ribbon: p.kind === "fictional" ? "Fictional" : (p.crown ? "Works for the King" : ""),
-      story: [p.bio], dyk: p.dyk, actions: [], extras: [], checked: p.checked || p.kind === "fictional", fictionalNote: p.kind === "fictional" };
+      story: [soFar(p.bio)].filter(Boolean), dyk: soFar(p.dyk), actions: [], extras: [], checked: p.checked || p.kind === "fictional", fictionalNote: p.kind === "fictional" };
     if (p.help && HELP_WORDS[p.help]) card.extras.push(el("p", "dc-help", HELP_WORDS[p.help] + "."));
     const T = typeof T13 !== "undefined" ? T13 : null, town = T && T.townById ? T.townById[p.town] : null;
     if (town) card.extras.push(el("p", "dc-where", "Lives near " + town.name + "."));
@@ -225,7 +225,7 @@ var DolCards = (function () {
       // say what they would do for you before you pay (Fun Tester P-Q)
       const jobs = (typeof DolRules !== "undefined" && DolRules.JOBS || []).filter(function (j) { return j.person === p.id; });
       if (jobs.length && typeof DolActions !== "undefined" && DolActions.jobName) card.actions.push({ note: "On your Council they can: " + jobs.map(function (j) { return DolActions.jobName(j.id); }).join(", or ") + "." });
-    } else if (p.from > safe(function () { return D.year(); }, 0) && D) card.actions.push({ note: p.name + " only becomes active in " + p.from + "." });
+    } else if (p.from > safe(function () { return D.year(); }, 0) && D) card.actions.push({ note: p.name + " is not active yet." });
     else card.actions.push({ note: "You can't invite " + p.name + " right now." });
     const ctx = { person: p.id };
     card.actions.forEach(function (a) { if (a.order) withAct(a, "person", ctx); });
@@ -241,7 +241,7 @@ var DolCards = (function () {
     const colony = T.colonyById && T.colonyById[t.colony] ? T.colonyById[t.colony].name : "";
     const card = { nav: townNav(id), picture: townPicture(t, pop), name: t.name, role: kind.charAt(0).toUpperCase() + kind.slice(1) + (colony ? " in " + colony : "") + ", about " + NUM_FMT.format(Math.round(pop)) + " people",
       story: [t.name + " is " + townSizeWord(pop) + " founded in " + t.founded + (t.coastal ? ", with a harbour where ships tie up." : t.river ? ", beside a river that carries goods and turns mill wheels." : ", where roads bring in goods and news.")],
-      dyk: TOWN_FACTS[id] || t.didYouKnow || "", actions: [], extras: [], checked: !!TOWN_FACTS[id] };
+      dyk: soFar(TOWN_FACTS[id] || t.didYouKnow || ""), actions: [], extras: [], checked: !!TOWN_FACTS[id] };
     // who lives here: little portrait buttons that open that person's card
     const P = peopleMod(), folks = has(P, "list") ? P.list(t.colony).filter(function (p) { return p.town === id; }) : [];
     if (folks.length) {
@@ -322,7 +322,7 @@ var DolCards = (function () {
       card.nav = townNav(townId, sector);
       ordered = has(D, "draft") && safe(function () { return D.draft().list.some(function (o) { return o.sector === sector && o.town === townId; }); }, false);
       if (ordered) card.role = (here ? "Being improved in " : "Being built in ") + town.name + " this year";
-      if (ordered) card.status = "Ordered for this year: see the tray at the bottom.";
+      if (ordered) card.status = "Ordered for this year: see This Year, on the left.";
     }
     if (town && has(D, "townActions")) {
       safe(function () { return D.townActions(townId); }, []).filter(function (a) { return a.sector === sector; }).forEach(function (a) {
@@ -428,6 +428,8 @@ var DolCards = (function () {
       b.appendChild(el("b", null, title)); b.appendChild(el("span", null, l.read ? "Read" : "Not yet read"));
       card.extras.push(b);
     });
+    const D = plays(), last = D && has(D, "lastResult") ? safe(function () { return D.lastResult(); }, null) : null;
+    if (last) card.extras.push(button("Last year: what happened in " + last.year, "hi-card", function () { open({ kind: "yearnews", id: "yearnews" }); }));
     return card;
   }
   function newsTitle(year) {
@@ -841,10 +843,10 @@ var DolCards = (function () {
     card.extras.push(box);
     return card;
   }
-  // Your pinned goals, what each still needs, and what is coming (chunk 7).
+  // Your pinned goals and what each still needs, this year, the rumors you have heard, and a log of the past. It never names what is coming.
   function buildAlmanac() {
     const D = plays(); if (!D || !has(D, "pins")) return null;
-    const card = { scroll: true, noBack: true, name: "The Almanac", role: "What you are working toward, and what is coming", extras: [] };
+    const card = { scroll: true, noBack: true, name: "The Almanac", role: "What you are working toward, and what has happened", extras: [] };
     const box = el("div", "almanac"), note = el("p", "al-note"); note.setAttribute("aria-live", "polite");
     box.appendChild(el("h4", "sc-head", "Pinned goals"));
     const pins = safe(function () { return D.pins(); }, []);
@@ -860,11 +862,17 @@ var DolCards = (function () {
       row.appendChild(button("Unpin", "hi-card", function () { D.unpin(p.id); redraw(); }));
       d.appendChild(row); box.appendChild(d);
     });
-    box.appendChild(el("h4", "sc-head", "This year and the next two"));
-    safe(function () { return D.ahead(); }, []).forEach(function (y) {
-      const d = el("div", "al-year"); d.appendChild(el("b", null, String(y.year)));
-      const ul = el("ul"); y.lines.forEach(function (t) { ul.appendChild(el("li", null, t)); }); d.appendChild(ul); box.appendChild(d);
-    });
+    const al = safe(function () { return D.almanac(); }, null);
+    if (al) {
+      const block = function (title, lines) {
+        if (!lines.length) return;
+        box.appendChild(el("h4", "sc-head", title));
+        const d = el("div", "al-year"), ul = el("ul"); lines.forEach(function (t) { ul.appendChild(el("li", null, t)); }); d.appendChild(ul); box.appendChild(d);
+      };
+      block("This year, " + al.year, al.now);
+      block("Rumors you have heard", al.rumors);
+      block("Years gone by", al.past.map(function (p) { return p.year + ": " + p.title; }));
+    }
     const choices = safe(function () { return D.pinChoices(); }, []);
     if (choices.length && pins.length < 3) {
       box.appendChild(el("h4", "sc-head", "Pin something"));
@@ -896,12 +904,15 @@ var DolCards = (function () {
       card.extras.push(row);
     };
     group("Your towns", T && T.townsOf ? T.townsOf(mine).map(function (t) { return { name: t.name, spec: { kind: "town", id: t.id } }; }) : []);
-    group("People", has(P, "list") ? P.list(mine).map(function (p) { return { name: p.name, spec: { kind: "person", id: p.id } }; }) : []);
+    group("People", has(P, "list") ? P.list(mine).filter(function (p) { return !(p.from > now); }).map(function (p) { return { name: p.name, spec: { kind: "person", id: p.id } }; }) : []);
     group("Buildings", Object.keys(SECTORS).map(function (k) { return { name: SECTORS[k].name, spec: { kind: "building", id: k } }; }));
     group("Laws", Object.keys(LAWS).map(function (k) { return { name: LAWS[k].name, spec: { kind: "law", id: k } }; }));
     card.extras.push(el("p", "sc-small", "Facts still being checked."));
     return card;
   }
+
+  // Sentences that speak of a year still to come are left out until that year (the rule lives in play.js).
+  function soFar(text) { const D = plays(); return D && has(D, "soFar") ? safe(function () { return D.soFar(text); }, text) : text; }
 
   // ---- 4d. The Overview (chunk M), opened from the rank badge: four tabs -----------------------------------------------
   const OV_TABS = [["score", "Score and rank"], ["neighbors", "Neighbors"], ["mission", "Mission and powers"], ["objectives", "Objectives"], ["how", "How to play"]];
@@ -972,7 +983,7 @@ var DolCards = (function () {
       add(ul);
       add(el("p", "dc-where", "Stars won so far: " + g.stars + ". Stars add no points."));
     } else add(el("p", "dc-where", "No more goals: the years are over."));
-    if (typeof DolMat !== "undefined") add(button("Open your player mat: goals and six plans", "dc-btn ov-mat", function () { close(); DolMat.open(); }));
+    if (typeof DolMat !== "undefined") add(button("Open your Playbook: goals and six plans", "dc-btn ov-mat", function () { close(); DolMat.open(); }));
   }
   // Who the other colonies are to you: how you stand, and what each cannot make (so a swap with them counts for more).
   function neighborsTab(add) {

@@ -432,6 +432,7 @@
     if (!r || r.ok === false) { DolPanels.showDecisions("trade"); return; }
     openingDone(); DolLetters.clear(); state.newsOpen = false;   // unread letters are old news once the year is over
     if (have("DolCards") && DolCards.isOpen()) DolCards.close();
+    closePanel();
     DolPanels.hide();
     // keep the old numbers on the map until the sweep reaches each town
     Object.keys(popsBefore).forEach(function (id) { state.pops[id] = popsBefore[id]; });
@@ -556,7 +557,7 @@
   function setFog(on) {
     state.fog = !!on;
     const btn = document.getElementById("btnFog");
-    btn.textContent = state.fog ? "Fog of war: ON" : "Fog of war: OFF";
+    btn.textContent = state.fog ? "Fog: ON" : "Fog: OFF";
     btn.classList.toggle("on", state.fog);
     map.view.visibility = visibility;
     const apply = function (table) { Object.keys(table).forEach(function (id) { visibility[id] = table[id]; }); map.view.version++; refreshAfterFog(); map.requestDraw(); };
@@ -597,6 +598,8 @@
   function openPanel(sel) {
     const body = ui.panelBody; body.textContent = "";
     if (!sel) { closePanel(); return; }
+    if (have("DolCards") && DolCards.isOpen()) DolCards.close();
+    if (have("DolMat") && DolMat.isOpen()) DolMat.close();
     ui.panel.hidden = false;
     setSideInset(true);
     if (sel.type === "colony") {
@@ -608,7 +611,7 @@
       if (info.people) row(dl, "People", fmtPeople(info.people) + " (colony, 1763)");
       row(dl, "Capital", info.capital);
       body.appendChild(dl);
-      if (info.didYouKnow) body.appendChild(dyk(info.didYouKnow));
+      if (info.didYouKnow) body.appendChild(dyk(DolPlay.soFar(info.didYouKnow)));
       if (info.note) body.appendChild(el("p", "fogcard", info.note));
       if (info.towns) {
         body.appendChild(el("p", "sub", "Towns:"));
@@ -627,7 +630,7 @@
         const dl = el("dl");
         row(dl, "Founded", String(info.founded)); row(dl, "People", fmtPeople(pop));
         if (info.isCapital) row(dl, "Role", "Capital of " + c.name);
-        body.appendChild(dl); body.appendChild(dyk(info.didYouKnow));
+        body.appendChild(dl); body.appendChild(dyk(DolPlay.soFar(info.didYouKnow)));
       } else {
         body.appendChild(el("p", "sub", (info.size ? "A " + info.size + " place" : "Capital") + " in " + c.name + (info.isCapital ? " \u00b7 capital" : "")));
         body.appendChild(el("p", "fogcard", info.level === "known" ? "We know this is the capital, but little more." : info.note));
@@ -661,7 +664,7 @@
   function freeBand() {
     const W = window.innerWidth, H = window.innerHeight, g = BAND_GAP_PX;
     const band = { l: 0, t: 0, r: 0, b: 0 };   // insets from each screen edge
-    ["topbar", "resbar"].forEach(function (id) { const e = document.getElementById(id); if (shown(e)) band.t = Math.max(band.t, e.getBoundingClientRect().bottom + g); });
+    ["topbar", "scorebar"].forEach(function (id) { const e = document.getElementById(id); if (shown(e)) band.t = Math.max(band.t, e.getBoundingClientRect().bottom + g); });
     const tray = document.getElementById("tray");
     if (shown(tray)) band.b = Math.max(band.b, H - tray.getBoundingClientRect().top + g);
     // Pop-ups (offset sizes, so a slide-in animation does not matter): a wide one is a bottom sheet and lifts the bottom edge;
@@ -676,7 +679,12 @@
       else if (x + w / 2 < W / 2) band.l = Math.max(band.l, x + w + g);
       else band.r = Math.max(band.r, W - x + g);
     });
-    ["mailbox", "posttabs"].forEach(function (id) { const e = document.getElementById(id); if (shown(e)) band.r = Math.max(band.r, W - e.getBoundingClientRect().left + g); });
+    ["mailbox", "posttabs"].forEach(function (id) {
+      const e = document.getElementById(id); if (!shown(e)) return;
+      const r = e.getBoundingClientRect();
+      if (r.width > r.height) band.t = Math.max(band.t, r.bottom + g);   // narrow screens: the tabs lie in a row under the strips
+      else band.r = Math.max(band.r, W - r.left + g);
+    });
     return band;
   }
   // Is every town of your colony (badge included) inside the band at the current camera?
@@ -772,6 +780,9 @@
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
     DolBus.on("card:open", function () { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); });
+    // One pop-up at a time: a card or the Playbook takes the place of the colony panel on the right (openPanel does the reverse).
+    DolBus.on("card:open", function () { if (!ui.panel.hidden) closePanel(); });
+    DolBus.on("screen:open", function (d) { if (d && d.id === "mat" && !ui.panel.hidden) closePanel(); });
     ["card:open", "screen:open", "screen:close", "screen:size"].forEach(function (n) { DolBus.on(n, function () { checkBand(); setTimeout(checkBand, 60); }); });
     DolBus.on("card:close", function () {
       refreshAll();
@@ -813,7 +824,7 @@
       // Test option: &pin=boycott,power:trade pins goals (for screenshots).
       (q.get("pin") || "").split(",").forEach(function (id) { if (id && DolPlay.pin) DolPlay.pin(id); });
       // Test option: &side=letters|news|history opens that post tab (for screenshots).
-      if (q.get("side") && have("DolCards")) { const kind = { letters: "letterlist", news: "yearnews", almanac: "almanac", history: "history" }[q.get("side")]; if (kind) setTimeout(function () { DolCards.open({ kind: kind, id: kind }); }, 200); }
+      if (q.get("side") && have("DolCards")) { const kind = { letters: "letterlist", news: "yearnews", almanac: "almanac", history: "history", overview: "overview" }[q.get("side")]; if (kind) setTimeout(function () { DolCards.open({ kind: kind, id: kind }); }, 200); }
       // Test option: &townpop=norfolk opens the list behind that town's face (for screenshots).
       if (q.get("townpop") && have("DolMarkers")) setTimeout(function () { DolMarkers.openList(q.get("townpop")); }, 1500);
       if (q.get("expand") === "1") setTimeout(function () { const b = document.querySelector(".dexpand"); if (b) b.click(); }, 500);   // test option: the desk expanded
@@ -821,6 +832,7 @@
       if (q.get("focus_plan") && DolPlay.setPolicy) DolPlay.setPolicy("focus", q.get("focus_plan"));
       // Test option: &scrollto=goods-strip scrolls the open desk so the element with that data-tut name is at the top (for screenshots).
       if (q.get("scrollto")) setTimeout(function () { const el = document.querySelector('[data-tut="' + q.get("scrollto") + '"]'); if (el) el.scrollIntoView({ block: "start" }); }, 600);
+      if (q.get("fold") === "1") setTimeout(function () { const b = document.querySelector('[data-key="fold"]'); if (b) b.click(); }, 300);   // test option: the main panel folded
       if (q.get("bandcheck") === "1") bandReport(q.get("bandopen"));
       const level = parseInt(q.get("level") || "2", 10), townId = q.get("town") && T13.townById[q.get("town")] ? q.get("town") : null;
       if (q.get("panel") === "0") selectNothing();
@@ -874,7 +886,12 @@
   }
   function openPerson(id) { bus("person:select", { id: id }); if (have("DolCards")) DolCards.open({ kind: "person", id: id }); }
   function openScreen(id) {
-    if (id === "tray" || id === "council") { const e = document.getElementById(id); if (e) { e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); } bus("screen:open", { id: id }); return; }
+    if (id === "tray" || id === "council") {   // both live in This Year now: show it and flash them
+      DolPanels.showHome();
+      const e = id === "tray" ? document.querySelector('[data-tut="tray"]') : document.getElementById("council");
+      if (e) { e.scrollIntoView({ block: "nearest" }); e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); }
+      bus("screen:open", { id: id }); return;
+    }
     if (DolPanels.openScreenId() !== id) DolPanels.showScreen(id);
   }
   T13.page = {

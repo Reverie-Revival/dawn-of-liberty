@@ -1,12 +1,12 @@
-// DAWN OF LIBERTY: the game screens. The bottom bar (orders, Coin, the eight places, End the year), the Council row, the boards
-// opened from the bar (the eight places: Treasury, Trade and Works, The People, The Assembly, Letters, Militia, Frontier, Secret
+// DAWN OF LIBERTY: the game screens. The top strips (goods, seven score piles, goals), the slim bottom bar (the eight places and End
+// the year), the main panel on the left ("This Year" with your orders and Council, or the board of the place you opened from the bar (the eight places: Treasury, Trade and Works, The People, The Assembly, Letters, Militia, Frontier, Secret
 // Mission; all drawn with the one header in board.js), the "What happened" card, the vote at the end of 1775 and the ending screen.
 //
 // This file only talks to the game through the global DolPlay (src/play.js); it never touches the rules engine.
 // All text is put on the page with textContent (never innerHTML), so no game text can ever turn into page code.
 //
 // Numbered sections: 1 settings and word tables, 2 small helpers, 3 the boards (3b the Treasury, 3c Secret Mission), 3d the bottom
-// bar and the Council row, 4 the cards (what changed, vote, ending), 5 public functions (DolPanels).
+// bar, This Year and the score strip, 4 the cards (what changed, vote, ending), 5 public functions (DolPanels).
 // The page (game.js) hands in hooks; this file also tells the message bus (DolBus) about orders, laws and screens.
 (function () {
   "use strict";
@@ -62,7 +62,7 @@
       blurb: "Who may settle, how land is sold, and schools. Happy, growing towns are the heart of the colony." },
     { key: "assembly", name: "The Assembly", title: "The Assembly", icon: "deskAssembly", legacy: "assembly",
       blurb: "How your colony answers Britain, and who sits on your Council." },
-    { key: "letters", name: "Letters", title: "Letters", icon: "deskLetters", legacy: "letters",
+    { key: "letters", name: "Diplomacy", title: "Diplomacy", icon: "deskLetters", legacy: "letters",
       blurb: "What Britain is doing, and your letters to the Crown and to the other colonies." },
     { key: "militia", name: "Militia", title: "The Militia", icon: "deskMilitia", legacy: null,
       blurb: "Drill your men and raise militia companies, so your colony can defend itself." },
@@ -132,6 +132,7 @@
     bindTips();
     // One pop-up at a time: when a card opens, an expanded desk goes back to its side so it never covers the card.
     if (typeof DolBus !== "undefined") DolBus.on("card:open", function () { if (wide) setWide(false); });
+    if (typeof DolBus !== "undefined") { DolBus.on("card:open", function () { markOpen(); }); DolBus.on("card:close", function () { markOpen(); }); }
   }
 
   // One set of names: the same word the top bar uses (Food, Tobacco, Timber), never the engine's.
@@ -170,12 +171,13 @@
   }
 
   // While the panel is open the chip is hidden, so only one of the two needs redrawing.
-  function rerender() { if (!ui.panel.hidden) renderPanel(); changed(); }
+  function rerender() { if (openId) renderPanel(); changed(); }
   // Anything the badges, tray or Council show may have changed: tell the page, which redraws them.
   function changed() { refreshTray(); if (hooks.onChange) hooks.onChange(); }
 
   function renderPanel() {
-    const p = ui.panel; tipHide();
+    if (!openId) { renderHome(); return; }
+    const p = ui.panel; tipHide(); p.classList.remove("home");
     // The board is rebuilt from scratch on every click, which would jump the list back to the top and drop keyboard
     // focus. So remember the scroll position and the focused control (by data-key) and put them back afterwards.
     const oldBody = p.querySelector(".dbody"), keepScroll = oldBody && !scrollReset ? oldBody.scrollTop : 0;
@@ -492,10 +494,14 @@
   // ---- The older desks: Expand, and the jump buttons to each part --------------------------------------------------
   const JUMPS = { "Laws": "Laws", "Orders": "Orders", "Joint ventures with your neighbours": "Ventures", "Build in a town": "Build", "People": "People", "Coming soon": "Soon" };
   let wide = false;
+  // Body classes the CSS reads: a place is open, the panel is folded, or a right-hand or town card is up.
   function markOpen() {
-    const open = !!ui.panel && !ui.panel.hidden;
-    if (ui.panel) ui.panel.classList.toggle("wide", wide);
-    if (document.body.classList) { document.body.classList.toggle("desk-open", open); document.body.classList.toggle("desk-wide", open && wide); }
+    if (!document.body || !document.body.classList) return;
+    const c = document.body.classList, kind = typeof DolCards !== "undefined" ? openCardKind() : null;
+    c.toggle("desk-open", !!openId && !!ui.panel && !ui.panel.hidden);
+    c.toggle("main-folded", folded && !openId);
+    c.toggle("card-open", !!kind);
+    c.toggle("towncard-open", kind === "town" || kind === "building");
   }
   function setWide(on) { wide = !!on; rerender(); markOpen(); say("screen:size", { wide: wide }); }
   function jumpBar(body) {
@@ -1381,29 +1387,33 @@
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
-    tray = el("section", "tray"); tray.id = "tray"; tray.hidden = true; tray.setAttribute("data-tut", "tray"); tray.setAttribute("aria-label", "Your orders this year, and the eight places");
+    tray = el("section", "tray"); tray.id = "tray"; tray.hidden = true; tray.setAttribute("aria-label", "The eight places, and End the year");
     document.body.appendChild(tray);
     if (window.addEventListener) window.addEventListener("resize", measureBar);
     council = el("nav", "council"); council.id = "council"; council.hidden = true; council.setAttribute("data-tut", "council"); council.setAttribute("aria-label", "Your Council");
-    document.body.appendChild(council);
-    // The Standings badge sits right under the Council: your place among the thirteen if the game ended today.
+    // The score strip: the seven piles, your rank (the Standings badge) and this year's three goals.
+    scorebar = el("nav", "scorebar"); scorebar.id = "scorebar"; scorebar.hidden = true; scorebar.setAttribute("aria-label", "Your score piles, rank and goals");
     badge = el("button", "standbadge"); badge.type = "button"; badge.id = "standbadge"; badge.hidden = true; badge.setAttribute("data-tut", "standings");
-    badge.addEventListener("click", function () { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "overview", id: "overview" }); });
-    document.body.appendChild(badge);
+    badge.addEventListener("click", openOverview);
+    document.body.appendChild(scorebar);
+    // The folded main panel leaves one small tab at the left edge.
+    mainTab = button("This Year \u00bb", "mainopen", function () { showHome(); }); mainTab.id = "mainopen"; mainTab.hidden = true;
+    document.body.appendChild(mainTab);
     buildResBar();
     if (typeof DolBoard !== "undefined") DolBoard.onGhost = ghostShow;
   }
+  function openOverview() { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "overview", id: "overview" }); }
 
   // ---- 3e. The resource bar: Coin, goods and People, in a slim strip under the top bar ---------------------------------------------
   // Why a strip and not more pills in the top bar: the owner's rule is that the top-bar pills never grow. Each item shows the amount, an
   // arrow for last year's change, and a tag (hover, or first tap on a touch screen) with where it comes from and goes. Opening an
   // item (click, or second tap) opens the Treasury (Coin), the Storehouse (goods) or Objectives (People).
   // The numbers come from DolCards.economy(), which asks DolPlay.preview(); until that exists the bar shows Coin and People only.
-  let bar = null, barTag = null, pinned = null, hovered = null, lastEco = null;
+  let bar = null, scorebar = null, mainTab = null, folded = false, barTag = null, pinned = null, hovered = null, lastEco = null;
   function buildResBar() {
     bar = el("nav", "resbar"); bar.id = "resbar"; bar.hidden = true; bar.setAttribute("data-tut", "resources"); bar.setAttribute("aria-label", "Your Coin and goods");
     barTag = el("div", "restag"); barTag.hidden = true; barTag.setAttribute("role", "tooltip");
-    document.body.appendChild(bar); document.body.appendChild(barTag);
+    (document.getElementById("topbar") || document.body).appendChild(bar); document.body.appendChild(barTag);
     // a tap anywhere else puts a pinned tag away
     document.addEventListener("pointerdown", function (e) { if (pinned && !(e.target.closest && e.target.closest(".resitem"))) { pinned = null; showTag(); } });
   }
@@ -1552,7 +1562,7 @@
     if (typeof DolJuice !== "undefined") DolJuice.rank(top, badge, ranked ? st.rank : null, DolPlay.player(), function (n) { return ordinal(n) + " of " + st.of; });
     // Progress you can see before the rank moves: points gained last year (building counts at once, through Wealth).
     const gain = lr && lr.points ? lr.points.after - lr.points.before : null;
-    badge.appendChild(el("small", "sbmore", (gain != null ? (gain >= 0 ? "+" : "\u2212") + num(Math.abs(Math.round(gain * 10) / 10)) + " \u00b7 " : "") + "Overview \u25b8"));
+    badge.appendChild(el("small", "sbmore", (gain != null ? (gain >= 0 ? "+" : "\u2212") + num(Math.abs(Math.round(gain * 10) / 10)) + " pts" : "Overview \u25b8")));
     const place = ranked ? ordinal(st.rank) + " of " + st.of : "Not ranked yet: end your first year";
     badge.title = (ranked ? pointsWords(st, gain) : place + ".") + " Click to open your Overview.";
     badge.setAttribute("aria-label", place + ". Click to open your Overview.");
@@ -1608,7 +1618,7 @@
     const s = el("button", "tslot empty"); s.type = "button";
     s.appendChild(el("span", "tplus", "+"));
     s.appendChild(el("small", null, "order"));
-    s.title = "An empty order slot, for one order this year. Pick one in a place below. Buildings and laws need no slot.";
+    s.title = "An empty order slot, for one order this year. Pick one in a place on the bar below. Buildings and laws need no slot.";
     s.setAttribute("aria-label", s.title);
     s.addEventListener("click", function () { showScreen("desk-letters"); });
     return s;
@@ -1645,8 +1655,6 @@
   function placeNeeds(chk, coin, yearEnd) {
     const out = {};
     const add = function (key, n, why) { const x = out[key] || (out[key] = { n: 0, why: [] }); x.n += n; x.why.push(why); };
-    const unread = typeof DolLetters !== "undefined" ? DolLetters.unread() : 0;
-    if (unread) add("letters", unread, unread + (unread === 1 ? " letter not yet read" : " letters not yet read"));
     if (typeof DolActions !== "undefined" && DolActions.events) DolActions.events().forEach(function (t) { add(t.desk, 1, "Trouble: " + t.name); });
     const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
     if (cost > coin + 0.001) add("treasury", 1, "Your orders cost more than you have");
@@ -1665,40 +1673,26 @@
   function refreshTray() {
     if (!tray) return;
     tray.hidden = !playing || !DolPlay || (typeof DolPlay.player === "function" && !safePlayer());
-    if (tray.hidden) { if (council) council.hidden = true; if (badge) badge.hidden = true; if (bar) bar.hidden = true; if (barTag) barTag.hidden = true; if (typeof DolMat !== "undefined") DolMat.refresh(); if (typeof DolBoard !== "undefined") DolBoard.refreshPosts(); return; }
-    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, draft = DolPlay.draft();
-    const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
+    if (tray.hidden) {
+      openId = null; if (ui.panel) ui.panel.hidden = true;
+      [badge, bar, barTag, scorebar, mainTab].forEach(function (n) { if (n) n.hidden = true; }); markOpen();
+      if (typeof DolMat !== "undefined") DolMat.refresh(); if (typeof DolBoard !== "undefined") DolBoard.refreshPosts(); return;
+    }
+    const m = DolPlay.meters(), chk = DolPlay.check(), draft = DolPlay.draft();
     const had = tray.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.key : null;
     tray.textContent = "";
-    // line 1: what to do next, and the boycott flags in a boycott year
-    if (typeof DolJuice !== "undefined") tray.appendChild(DolJuice.row());
-    // line 2: the order slots, and the Coin left after them
-    const top = el("div", "trow tslotrow");
-    top.appendChild(el("span", "tlabel", "This year's orders"));
-    const slots = el("div", "tslots");
-    fillSlots(slots, draft, legal, used, m.coin - cost);
-    top.appendChild(slots);
-    const e = eco(), yearEnd = e && e.coin.end != null ? e.coin.end : null;
-    const coin = el("div", "tcoin" + (cost > m.coin + 0.001 ? " bad" : "")); coin.setAttribute("data-tut", "coin");
-    coin.appendChild(el("span", "tclab", "Coin after orders")); coin.appendChild(el("b", null, num(m.coin - cost)));
-    coin.title = "Coin " + num(m.coin) + " in the chest, orders cost " + num(cost) + (yearEnd != null ? ". At year's end about " + fm(yearEnd) : "") + ". Open the Treasury's books.";
-    coin.setAttribute("role", "button"); coin.tabIndex = 0; keyed(coin, "coin");
-    coin.addEventListener("click", function () { openRes("coin"); });
-    coin.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openRes("coin"); } });
-    top.appendChild(coin);
-    tray.appendChild(top);
-    // A message about a slot has nowhere else to show while no board is open.
-    if (notice && (!ui.panel || ui.panel.hidden)) { const n = el("p", "tnotice", notice); n.setAttribute("role", "status"); tray.appendChild(n); }
-    // line 3: the eight places, all doors the same size, and End the year
+    // The slim bar: the eight places, all doors the same size, and End the year. Nothing else.
     const bot = el("div", "trow tbtns");
     const desks = el("div", "tdesks");
-    const needs = placeNeeds(chk, m.coin, yearEnd);
+    const e = eco(), yearEnd = e && e.coin.end != null ? e.coin.end : null;
+    const needs = placeNeeds(chk, m.coin, yearEnd), chosen = chosenByPlace(draft);
     DESKS.forEach(function (d) {
-      const on = openId === d.key && ui.panel && !ui.panel.hidden;
+      const on = openId === d.key;
       const bt = button("", "tbtn tdesk" + (on ? " on" : ""), function () { showScreen("desk-" + d.key); });
       bt.appendChild(iconEl(d.icon, 24)); bt.appendChild(el("span", "tlab", d.name));
-      const need = needs[d.key];
+      const need = needs[d.key], done = (chosen[d.key] || []).length;
       if (need) bt.appendChild(el("span", "pbadge", String(need.n)));
+      else if (done) bt.appendChild(el("span", "pbadge did", "\u2713"));
       keyed(bt, "door:" + d.key);
       bt.setAttribute("data-tut", "desk-" + d.key); bt.title = d.name + ": " + (need ? need.why.join(". ") + "." : d.blurb);
       bt.setAttribute("aria-label", d.name + (need ? ". " + need.why.join(". ") : "")); bt.setAttribute("aria-pressed", on ? "true" : "false");
@@ -1710,14 +1704,162 @@
     bot.appendChild(end);
     tray.appendChild(bot);
     if (had) { const again = Array.from(tray.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === had; }); if (again) again.focus({ preventScroll: true }); }
-    if (typeof DolJuice !== "undefined") DolJuice.tray(tray, draft, cost);
     measureBar();
     refreshCouncil();
     refreshStandings();
+    refreshScores();
     refreshBar();
+    if (!openId) renderHome();
+    markOpen();
     if (typeof DolMat !== "undefined") DolMat.refresh();
     if (typeof DolBoard !== "undefined") DolBoard.refreshPosts();
   }
+
+  // What you have chosen so far this year, sorted onto the eight places: { key: [labels] }. Orders first, then laws you changed.
+  function chosenByPlace(draft) {
+    const out = {}, add = function (k, label) { (out[k] = out[k] || []).push(label); };
+    let acts = [];
+    if (draft.list.some(function (o) { return o.type === "act"; })) acts = actionsFor("colony", {}).filter(function (e) { return e.order && e.order.type === "act"; });
+    draft.list.forEach(function (o) {
+      if (o.type === "slot") { add("mission", "A new order slot"); return; }
+      const a = o.type === "act" ? acts.filter(function (e) { return e.order.act === o.act; })[0] : null;
+      let k = a ? deskOfEntry(a) : deskOfEntry({ order: o });
+      if (o.type === "power") { const road = DolRules.ROADS.filter(function (r) { return r.id === o.road; })[0]; if (road && DESK_BY_KEY[road.desk]) k = road.desk; }
+      add(k, o.type === "invest" ? (SECTOR_SHORT[o.sector] || o.sector) : orderLabel(o));
+    });
+    Object.keys(draft.pol || {}).forEach(function (key) {
+      if (key === "focus") return;
+      const lab = POLICY_LABELS[key], opt = lab && lab.options[draft.pol[key]];
+      add(LAW_DESK[key] || "assembly", lab ? lab.name.split(":")[0] + ": " + (opt || draft.pol[key]) : key);
+    });
+    return out;
+  }
+
+  // THIS YEAR: what the main panel shows while no place is open. The year, what Britain is doing, the eight places, your orders,
+  // your Council and the three goals. Every order and Coin figure the old tray showed is here.
+  function renderHome() {
+    const p = ui.panel; if (!p) return;
+    const show = !!tray && !tray.hidden && !folded;
+    if (mainTab) mainTab.hidden = !folded || !tray || tray.hidden;
+    if (!show) { p.hidden = true; p.textContent = ""; p.classList.remove("home"); return; }
+    const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), used = m.orders, draft = DolPlay.draft();
+    const cost = chk && typeof chk.cost === "number" ? chk.cost : 0;
+    const old = p.classList.contains("home") ? p.querySelector(".bd-body") : null, keep = old ? old.scrollTop : 0;
+    const had = p.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+    p.hidden = false; p.textContent = ""; p.classList.add("home"); delete p.dataset.board;
+    p.setAttribute("data-tut", "this-year"); p.setAttribute("aria-label", "This year");
+    const head = el("div", "bd-head"), titles = el("div", "bd-titles");
+    titles.appendChild(el("h2", null, "This Year, " + DolPlay.year()));
+    let br = null; try { br = DolPlay.britain(); } catch (x) { br = null; }
+    if (br && br.headline) titles.appendChild(el("p", "bd-q", br.headline));
+    head.appendChild(titles);
+    const btns = el("div", "bd-btns");
+    const fold = button("\u00ab", "bd-close", function () { folded = true; refreshTray(); if (hooks.onChange) hooks.onChange(); });
+    fold.setAttribute("aria-label", "Fold this panel away"); fold.title = "Fold this panel away"; keyed(fold, "fold"); btns.appendChild(fold);
+    head.appendChild(btns); p.appendChild(head);
+    const body = el("div", "dbody bd-body");
+    if (typeof DolJuice !== "undefined") body.appendChild(DolJuice.row());
+    // the eight places, as a checklist
+    const chosen = chosenByPlace(draft), e = eco(), needs = placeNeeds(chk, m.coin, e && e.coin.end != null ? e.coin.end : null);
+    const grid = el("div", "hm-parts");
+    DESKS.forEach(function (d) {
+      const list = chosen[d.key] || [], need = needs[d.key];
+      const b = keyed(button("", "hm-part" + (list.length ? " did" : "") + (need ? " need" : ""), function () { showDecisions(d.key); }), "home:" + d.key);
+      b.appendChild(iconEl(d.icon, 22));
+      const words = el("span", "hm-words"); words.appendChild(el("b", null, d.name));
+      words.appendChild(el("span", "hm-state", need ? need.why[0] : list.length ? list[0] + (list.length > 1 ? " +" + (list.length - 1) : "") : "Nothing chosen"));
+      b.appendChild(words);
+      b.appendChild(el("i", "hm-mark", need ? "!" : list.length ? "\u2713" : "\u203a"));
+      b.title = d.name + ": " + (need ? need.why.join(". ") : list.length ? list.join(", ") : d.blurb);
+      grid.appendChild(b);
+    });
+    body.appendChild(grid);
+    // this year's orders (the old tray): what is chosen, the open and shut slots, and the Coin left
+    const orders = el("section", "hm-box hm-orders"); orders.setAttribute("data-tut", "tray");
+    const oh = el("div", "hm-head"); oh.appendChild(el("h4", null, "This year's orders")); oh.appendChild(el("span", "hm-count", ordersWord(used))); orders.appendChild(oh);
+    const slots = el("div", "tslots");
+    fillSlots(slots, draft, legal, used, m.coin - cost);
+    orders.appendChild(slots);
+    const yearEnd = e && e.coin.end != null ? e.coin.end : null;
+    const coin = el("div", "tcoin" + (cost > m.coin + 0.001 ? " bad" : "")); coin.setAttribute("data-tut", "coin");
+    coin.appendChild(el("span", "tclab", "Coin after orders")); coin.appendChild(el("b", null, num(m.coin - cost)));
+    coin.title = "Coin " + num(m.coin) + " in the chest, orders cost " + num(cost) + (yearEnd != null ? ". At year's end about " + fm(yearEnd) : "") + ". Open the Treasury's books.";
+    coin.setAttribute("role", "button"); coin.tabIndex = 0; keyed(coin, "coin");
+    coin.addEventListener("click", function () { openRes("coin"); });
+    coin.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openRes("coin"); } });
+    orders.appendChild(coin);
+    if (notice) { const n = el("p", "tnotice", notice); n.setAttribute("role", "status"); orders.appendChild(n); }
+    body.appendChild(orders);
+    // your Council, then the three goals (the goals also show in the top strip, so they are what may sit below the fold)
+    if (council && !council.hidden) body.appendChild(council);
+    let g = null; try { g = DolPlay.goals(); } catch (x) { g = null; }
+    if (g && g.list.length) {
+      const box = el("section", "hm-box hm-goals");
+      const gh = el("div", "hm-head"); gh.appendChild(el("h4", null, "Goals")); gh.appendChild(el("span", "hm-count", "\u2605 " + g.stars + " won")); box.appendChild(gh);
+      g.list.forEach(function (x, i) {
+        const b = keyed(button("", "hm-goal" + (x.onTrack ? " on" : ""), function () { if (x.onTrack || !x.desk) { if (typeof DolMat !== "undefined") DolMat.open(); } else showDecisions(x.desk); }), "goal:" + i);
+        b.appendChild(el("i", null, x.onTrack ? "\u2605" : "\u2606")); b.appendChild(el("span", null, x.text));
+        b.title = x.onTrack ? "On track with this year's orders." : x.how;
+        box.appendChild(b);
+      });
+      body.appendChild(box);
+    }
+    p.appendChild(body);
+    body.scrollTop = keep;
+    if (had) { const again = Array.from(p.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === had; }); if (again) again.focus({ preventScroll: true }); }
+    if (typeof DolJuice !== "undefined") DolJuice.tray(orders, draft, cost);
+  }
+
+  // THE SCORE STRIP: seven piles, each with a bar showing where you sit between the last and the first colony, your place in it,
+  // then your place overall and this year's goals. Read-only numbers from DolPlay.standings() and goals().
+  const PILES = [
+    ["wealth", "Wealth", "coin", "Coin, goods and what your buildings are worth."],
+    ["people", "People", "people", "How many people live in your colony, and how they fare."],
+    ["service", "Service", "muster", "What your colony has done for the common cause."],
+    ["influence", "Influence", "unity", "Leaders, schools and friends in the other colonies."],
+    ["mission", "Mission", "mission", "Steps on your secret Mission."],
+    ["crown", "Crown", "britain", "How much the King likes you. What counts most can change with how the vote of 1776 goes."],
+    ["defense", "Defense", "militia", "How ready your militia is. What counts most can change with how the vote of 1776 goes."]
+  ];
+  function refreshScores() {
+    if (!scorebar) return;
+    let st = null; try { st = playing ? DolPlay.standings() : null; } catch (e) { st = null; }
+    scorebar.hidden = !st;
+    if (!st) return;
+    let sb = null; try { sb = DolPlay.scoreboard(); } catch (e) { sb = null; }
+    const ranked = !sb || sb.ranked;
+    scorebar.textContent = "";
+    const piles = el("div", "sc-piles"); piles.setAttribute("data-tut", "score-piles");
+    PILES.forEach(function (def) {
+      const id = def[0], mine = st.rows.filter(function (r) { return r.you; })[0];
+      const vals = st.rows.map(function (r) { return r[id] || 0; }), lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      const place = DolBoard.pileRank(st.rows, id), at = hi - lo > 1e-9 ? 100 * ((mine[id] || 0) - lo) / (hi - lo) : 50;
+      const b = button("", "sc-pile", openOverview); b.dataset.pile = id;
+      b.appendChild(iconEl(def[2], 18));
+      const mid = el("span", "sc-mid"), top = el("span", "sc-top");
+      top.appendChild(el("span", "sc-lab", def[1])); top.appendChild(el("b", "sc-rank", ranked && place ? ordinal(place) : "\u2013"));
+      mid.appendChild(top);
+      const barEl = el("span", "sc-bar"), mark = el("i"); mark.style.left = at + "%"; barEl.appendChild(mark); mid.appendChild(barEl);
+      b.appendChild(mid);
+      const words = def[1] + ": " + (ranked && place ? ordinal(place) + " of " + st.rows.length + ". " : "") + def[3];
+      b.dataset.tip = def[1] + (ranked && place ? ", " + ordinal(place) + " of " + st.rows.length : ""); b.dataset.tipText = def[3]; b.setAttribute("aria-label", words);
+      piles.appendChild(b);
+    });
+    scorebar.appendChild(piles);
+    if (badge) scorebar.appendChild(badge);
+    let g = null; try { g = DolPlay.goals(); } catch (e) { g = null; }
+    if (g && g.list.length) {
+      const box = el("div", "sc-goals"); box.setAttribute("data-tut", "score-goals");
+      g.list.forEach(function (x) {
+        const b = button("", "sc-goal" + (x.onTrack ? " on" : ""), function () { if (typeof DolMat !== "undefined") DolMat.open(); });
+        b.appendChild(el("i", null, x.onTrack ? "\u2605" : "\u2606")); b.appendChild(el("span", null, x.text));
+        b.title = x.text + ". " + (x.onTrack ? "On track with this year's orders." : x.how); b.setAttribute("aria-label", b.title);
+        box.appendChild(b);
+      });
+      scorebar.appendChild(box);
+    }
+  }
+
   function safePlayer() { try { return DolPlay.player(); } catch (e) { return null; } }
 
   // Round portraits of your Council. Rebuilt only when who is in it changes.
@@ -1768,34 +1910,38 @@
     if (k && k !== desk) { notice = ""; scrollReset = true; goodOpen = null; }
     if (k) desk = k;
     if (DolPlay.isOver()) { showEnding(); return; }
-    // A town card is a board too, so it gives way. On a narrow screen the board and a letter share the same space.
+    // A town card sits where the board does, so it gives way. On a narrow screen the board and a letter share the same space.
     const kind = openCardKind();
     if (kind && (kind === "town" || kind === "building" || window.innerWidth <= 900)) DolCards.close();
-    const prev = openId && !ui.panel.hidden ? openId : null;
+    const prev = openId;
     if (prev && prev !== desk) emitScreen("close", prev);
     if (prev !== desk) delete pickCache[desk];      // Randolph's pick is worked out afresh each time a desk opens
-    ui.panel.hidden = false; renderPanel(); markOpen(); refreshTray();
-    if (prev !== desk) { openId = desk; emitScreen("open", desk); }
+    openId = desk; ui.panel.hidden = false; renderPanel(); markOpen(); refreshTray();
+    if (prev !== desk) emitScreen("open", desk);
   }
   function openCardKind() { const c = typeof DolCards !== "undefined" && document.querySelector ? document.querySelector(".dolcard") : null; return c && !c.hidden ? c.dataset.kind : null; }
+  // Close the open place: the main panel goes back to This Year (or stays folded away).
   function hide() {
     tipHide();
-    if (ui.panel) ui.panel.hidden = true;
-    wide = false; notice = ""; markOpen();
-    if (openId) { const k = openId; openId = null; emitScreen("close", k); }
+    const k = openId; openId = null;
+    if (ui.panel) { ui.panel.textContent = ""; ui.panel.hidden = true; ui.panel.classList.remove("home"); }
+    wide = false; notice = "";
+    if (k) emitScreen("close", k);
     refreshTray();
   }
+  // Show This Year: close any place, and unfold the panel.
+  function showHome() { folded = false; if (openId) hide(); else refreshTray(); if (hooks.onChange) hooks.onChange(); }
   // Redraw the tray and the Council row (the name is kept from the old Decisions chip, which the tray replaces).
   function refreshChip() { refreshTray(); }
   function setPlaying(on) { playing = !!on; refreshTray(); }
   // True while the decisions panel or any card (what changed, vote, ending) is on screen; game.js uses it to leave the keyboard alone.
-  function isDecisionsOpen() { return !!ui.panel && !ui.panel.hidden; }
+  function isDecisionsOpen() { return !!openId && !!ui.panel && !ui.panel.hidden; }
   function isOpen() { return isDecisionsOpen() || (!!ui.modal && !ui.modal.hidden); }
   function isCardOpen() { return !!ui.modal && !ui.modal.hidden; }
-  function setTrayHidden(on) { if (typeof DolMat !== "undefined") setTimeout(DolMat.refresh, 0); if (tray) tray.classList.toggle("away", !!on); if (council) council.classList.toggle("away", !!on); if (badge) badge.classList.toggle("away", !!on); if (bar) bar.classList.toggle("away", !!on); if (typeof DolBoard !== "undefined") DolBoard.refreshPosts(); }
+  function setTrayHidden(on) { if (typeof DolMat !== "undefined") setTimeout(DolMat.refresh, 0); [tray, scorebar, mainTab, ui.panel, bar].forEach(function (n) { if (n) n.classList.toggle("away", !!on); }); if (typeof DolBoard !== "undefined") DolBoard.refreshPosts(); }
 
   globalThis.DolPanels = { init: init, showBoard: showBoard, resultInto: resultInto, showDecisions: showDecisions, showScreen: showScreen, hide: hide, showChanged: showChanged, showEnding: showEnding, refreshChip: refreshChip,
-    refreshTray: refreshTray, refreshOpen: function () { if (ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,
+    refreshTray: refreshTray, showHome: showHome, refreshOpen: function () { if (openId && ui.panel && !ui.panel.hidden) renderPanel(); }, setPlaying: setPlaying, setTrayHidden: setTrayHidden, isOpen: isOpen, isCardOpen: isCardOpen, isDecisionsOpen: isDecisionsOpen,
     _groupBuilds: groupBuilds, _pickTown: pickTown,
     openScreenId: function () { if (!(ui.panel && !ui.panel.hidden && openId)) return null; const d = DESK_BY_KEY[openId]; return d.legacy || "desk-" + openId; } };
 })();

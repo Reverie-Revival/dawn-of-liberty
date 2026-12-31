@@ -368,7 +368,7 @@ var DolSim = (function () {
   // Why an act cannot be ordered now ("" when it can). Coin is checked by the whole-draft check, not here.
   function actTimber(c, a) { return a.timber ? Math.max(1, Math.ceil(a.timber * labour(c) - 1e-9)) : 0; }
   function actWhy(s, c, a) {
-    if (a.from && s.year < a.from) return "Opens in " + a.from;
+    if (a.from && s.year < a.from) return "Not yet";
     if (a.kind === "standing" && c.sa[ACT_IDX[a.id]]) return "already in place";
     if (a.kind === "response" && !c.ev[a.ev[0]]) return "there is no " + R.EVENTS[a.ev[0]].name.toLowerCase() + " to answer";
     if (a.favor && c.fav < a.favor) return "needs Crown Favor " + a.favor + " (you have " + Math.round(c.fav) + ")";
@@ -621,7 +621,7 @@ var DolSim = (function () {
     if (nd.townMin) return "Needs a town of " + nd.townMin + " people or more";
     if (nd.harbour) return "Needs a harbour town";
     if (nd.act) return "Needs " + (R.ACT_NOUN[nd.act] || R.ACTS[ACT_IDX[nd.act]].name.toLowerCase());
-    if (nd.year) return "Opens in " + nd.year;
+    if (nd.year) return "Not yet";
     return "Needs something more";
   }
   // The needs of tier index ti, each {text, met, kind}. levels = the sector levels to judge by (so earlier orders in a draft count).

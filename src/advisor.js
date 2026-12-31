@@ -13,7 +13,7 @@ var DolAdvisor = (function () {
   var RING_PAD = 8;            // gap between the target and the glowing ring
   var TOWN_SIZE = 64;          // ring size around a town (a town is a point on the map, so we pick a size)
   var MARGIN = 10;             // keep the bubble this far from the screen edge
-  var TOP_SAFE = 62;           // the top bar is about 54px tall
+  var TOP_SAFE = 92;           // the two top strips are about 86px tall
   var DEFAULT_BOTTOM = 110;    // bubble sits above the bottom-left Decisions chip when it has no target
   var BUTTON_BOTTOM = 96;      // the round "bring the advisor back" button, also above that chip
   var AFTER_ACTION_MS = 350;   // short pause after the player does something, so the screen settles before the next bubble
@@ -45,6 +45,7 @@ var DolAdvisor = (function () {
   var pendingAdvice = false, adviceYear = 0;   // advice is due once the year's news card is closed
   var snapNow = null, snapPrev = null;  // standings at the start of this year and of the year before, to explain a falling rank
   var names = {};                       // every bus event we listen to
+  var HOME_TARGETS = ["tray", "tray-slot", "coin", "council"];
   var TRAY_TARGETS = ["tray", "tray-slot", "end-year", "assembly-btn", "letters-btn", "ledger-btn", "coin", "desks", "desk-treasury", "desk-trade", "desk-people", "desk-assembly", "desk-letters", "desk-militia", "desk-frontier"];
   var els = {};                         // root, dim, bubble, portrait, name, role, say, next, show, off, btn
 
@@ -208,6 +209,8 @@ var DolAdvisor = (function () {
     // A step about something in the tray or the top bar: an open card (a bottom sheet on a small screen) could sit on
     // top of it, so close it first. Closing sends card:close; that is harmless to the step we are about to show.
     if (s.target && s.target.tut && TRAY_TARGETS.indexOf(s.target.tut) >= 0 && typeof DolCards !== "undefined" && DolCards.isOpen && DolCards.isOpen()) DolCards.close();
+    // Orders, Coin and the Council live in This Year, the main panel: bring it up before pointing at them.
+    if (s.target && HOME_TARGETS.indexOf(s.target.tut) >= 0 && typeof DolPanels !== "undefined" && DolPanels.showHome) DolPanels.showHome();
     var colonyData = typeof T13 !== "undefined" && T13.colonyById ? T13.colonyById[colony] : null;
     var text = typeof s.say === "function" ? s.say({ name: advisorPerson.name || "your advisor", mr: "Mr. " + String(advisorPerson.name || "").split(" ").pop(), colony: colonyData ? colonyData.name : "your colony" }) : s.say;
     fillPortrait(els.portrait, advisorPerson, 64);
@@ -328,8 +331,11 @@ var DolAdvisor = (function () {
       spots = narrow ? [above, below] : (wide || nearBottom) ? (lowerHalf ? [above, below, right, left] : [below, above, right, left]) : [right, left, below, above];
     }
     var bl = [MARGIN, vh - bh - DEFAULT_BOTTOM], tl = [MARGIN, TOP_SAFE + 6], br = [vw - bw - MARGIN, vh - bh - MARGIN], tr = [vw - bw - MARGIN, TOP_SAFE + 6];
-    // With no target, the bubble sits bottom-left but never on the Orders tray (its Coin card): lift it above the tray when they would meet.
-    var trayEl = document.querySelector('[data-tut="tray"]'), tb = trayEl ? trayEl.getBoundingClientRect() : null;
+    // With no target, the bubble sits bottom-left of the free map: right of the main panel (above it when that panel is a
+    // sheet along the bottom), and never on the bottom bar.
+    var mainEl = document.getElementById("decide"), mb = mainEl && !mainEl.hidden ? mainEl.getBoundingClientRect() : null;
+    if (mb && mb.width > 0) { if (mb.width < vw * 0.7) bl[0] = mb.right + MARGIN; else bl[1] = Math.max(TOP_SAFE + 6, mb.top - bh - 10); }
+    var trayEl = document.getElementById("tray"), tb = trayEl ? trayEl.getBoundingClientRect() : null;
     if (tb && tb.width > 0 && tb.top > 0 && bl[0] + bw > tb.left - 4 && bl[1] + bh > tb.top - 6) bl[1] = Math.max(TOP_SAFE + 6, tb.top - bh - 10);
     spots = r ? spots.concat([bl, tl, br, tr]) : [bl];
     // How much of the target a bubble at (x, y) would cover (0 = none).
@@ -530,7 +536,7 @@ var DolAdvisor = (function () {
   var SCORE_HINT = {
     wealth: "Build things that earn Coin, such as Fisheries or a Trading house.",
     people: "Food and farms keep your people growing.",
-    service: "Sending aid or calling the militia earns Service. Open the Letters desk to send aid, or the Militia desk to muster.",
+    service: "Sending aid or calling the militia earns Service. Open Diplomacy to send aid, or the Militia desk to muster.",
     influence: "Invite someone to your Council, or build a Trading house."
   };
 
@@ -632,7 +638,7 @@ var DolAdvisor = (function () {
     },
     function newSlot() {
       var u = dol(function () { return DolPlay.slotsUsed(); }, null), n = u && u.locked[0];
-      if (n && n.met && u.normal >= u.slots) return { text: "Your order slots are full, and your Secret Mission has earned you another for " + Math.round(n.cost) + " Coin: see the gold slot in the tray." };
+      if (n && n.met && u.normal >= u.slots) return { text: "Your order slots are full, and your Secret Mission has earned you another for " + Math.round(n.cost) + " Coin: see the gold slot in This Year." };
     },
     function powerReady() {
       var r = dol(function () { return DolPlay.road("trade"); }, null), n = r && r.rungs[r.owned];
@@ -645,7 +651,7 @@ var DolAdvisor = (function () {
     },
     function goal(c) {
       var g = dol(function () { return DolPlay.goals(); }, null), miss = g && g.list.filter(function (x) { return !x.onTrack; })[0];
-      if (miss) return { text: "Not sure what to do? This year's goal: " + miss.text + ". " + miss.how + " Your Player mat shows all three goals and your six plans." };
+      if (miss) return { text: "Not sure what to do? This year's goal: " + miss.text + ". " + miss.how + " Your Playbook shows all three goals and your six plans." };
     },
     function noOrders(c) {
       if (year > 1763 && c.draftEmpty) return { text: "You have not given any orders yet. Orders are how your colony grows. Click a town to see what it can do." };

@@ -24,7 +24,7 @@ var DolMarkers = (function () {
     farms: "Farms", plantations: "Plantation", lumber: "Lumber", petition: "Petition", aid: "Aid", sympathy: "Aid", muster: "Muster",
     recruit: "Invite", deal: "Trade deal", mission: "Mission", tick: "Order placed", coin: "Coin",
     goods: "Goods", mood: "Mood", britain: "Britain", unity: "Unity", frontier: "Frontier",
-    deskTreasury: "Treasury", deskWorks: "Trade and Works", deskPeople: "The People", deskAssembly: "The Assembly", deskLetters: "Letters", deskMilitia: "Militia", deskFrontier: "Frontier",
+    deskTreasury: "Treasury", deskWorks: "Trade and Works", deskPeople: "The People", deskAssembly: "The Assembly", deskLetters: "Diplomacy", deskMilitia: "Militia", deskFrontier: "Frontier",
     food: "Food", tobacco: "Tobacco", timber: "Timber", furs: "Furs", rum: "Rum", imports: "Imported Goods", people: "People"
   };
   // Town mood faces (phase 1): green smile, yellow straight face, red frown. The words are what a tag or screen reader says.
@@ -276,7 +276,7 @@ var DolMarkers = (function () {
     b.addEventListener("click", function (e) { e.stopPropagation(); if (opts.onLot) opts.onLot(town, sector); });
     return b;
   }
-  const PIN_AVOID = "#council, .standbadge, .matbtn, .adv-btn, #zoomBtns, .zoombtns";
+  const PIN_AVOID = "#decide, #tray, .posttabs, .adv-btn, #zoomBtns, .zoombtns";
   function floating() {
     if (!document.querySelectorAll) return [];
     return Array.prototype.map.call(document.querySelectorAll(PIN_AVOID), function (e) { var r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })
