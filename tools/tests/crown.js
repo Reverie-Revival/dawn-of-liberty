@@ -13,7 +13,7 @@ function yearWith(s, seat, mine, seatOnly) {
   const ords = {}; IDS.forEach((id) => { ords[id] = id === seat ? mine : S.computerOrders(s, id); });
   return S.resolveYear(s, ords);
 }
-function fresh(seat, seed, year) { const s = S.newGame(seed || 3, { humans: [seat] }); if (year) s.year = year; return s; }
+function fresh(seat, seed, year) { const s = S.newGame(seed || 3, { humans: [seat] }); if (year) s.year = year; return S.openAll(s, seat); }      // the keys have their own test (unlocks.js)
 function line(r, seat, key) { return r.report[seat].lines.filter((l) => l.key === key)[0]; }
 
 // 1. THE CROWN'S BOUNTY: paid only from Favor 12, on the Timber a colony makes; the ledger shows it as its own line.
@@ -86,7 +86,7 @@ function line(r, seat, key) { return r.report[seat].lines.filter((l) => l.key ==
   const full = copy(s); full.c[vi].jv = [mi, IDS.indexOf("northcarolina")]; check(!S.validateOrders(full, "virginia", { list: [{ type: "venture", with: "maryland" }] }).ok, "only two joint ventures at a time");
   const refused = yearWith(poor, "virginia", { list: [{ type: "venture", with: "maryland" }] }).state.c[vi]; check(refused.jv.length === 0, "a refusing neighbour means no venture (and no cost beyond nothing)");
   // two people: only a matching pair of orders makes it happen
-  const two = S.newGame(9, { humans: ["virginia", "maryland"] }); two.year = 1766; two.c[vi].coin = 80; two.c[mi].coin = 80;
+  const two = S.newGame(9, { humans: ["virginia", "maryland"] }); two.year = 1766; S.openAll(two, "virginia"); S.openAll(two, "maryland"); two.c[vi].coin = 80; two.c[mi].coin = 80;
   const lone = yearWith(two, "virginia", { list: [{ type: "venture", with: "maryland" }] }); check(lone.state.c[vi].jv.length === 0, "a person's neighbour must send the same venture");
   const o2 = {}; IDS.forEach((id) => { o2[id] = S.computerOrders(two, id); }); o2.virginia = { list: [{ type: "venture", with: "maryland" }] }; o2.maryland = { list: [{ type: "venture", with: "virginia" }] };
   const pair = S.resolveYear(two, o2).state; check(pair.c[vi].jv.length === 1 && pair.c[mi].jv.length === 1, "matching orders from two people make the venture");

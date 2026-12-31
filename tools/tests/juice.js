@@ -27,8 +27,10 @@ let seen = 0;
     check(P.done().ok, "year resolves");
     if (t2) {
       seen++; P.save();
-      const joined = JSON.parse(BOX[Object.keys(BOX)[0]]).snap, br = DolSim.restore(joined).br;
-      check(br.jl === t2.others + (t2.mine ? 1 : 0), "seed " + seed + " " + y + ": the tally said " + t2.others + " (+" + (t2.mine ? 1 : 0) + "), " + br.jl + " joined");
+      const joined = JSON.parse(BOX[Object.keys(BOX)[0]]).snap, after = DolSim.restore(joined), br = after.br;
+      // the tally counts votes: a colony with "A loud voice" counts twice
+      const extra = DolSim.ids.filter((id, k) => br.bj[k] && R.ROADS.some((r) => (r.rungs || []).slice(0, (after.c[k].pw || {})[r.id] || 0).some((g) => g.twoVotes))).length;
+      check(br.jl + extra === t2.others + (t2.mine ? 1 : 0), "seed " + seed + " " + y + ": the tally said " + t2.others + " (+" + (t2.mine ? 1 : 0) + "), " + br.jl + " joined");
     }
   }
 });

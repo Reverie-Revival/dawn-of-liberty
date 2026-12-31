@@ -67,7 +67,7 @@ var DolSim = (function () {
   // met = the deed is done; deed = what it is in words; progress = how far along it is.
   function slotStep(s, c, n) {
     var st = R.SLOTS.steps[n]; if (!st) return null;
-    var i = s.c.indexOf(c), met = st.goal ? missionOK(s, i) : c.ms >= st.steps;
+    var i = s.c.indexOf(c), met = !!(c.op && c.op["slot:" + n] !== undefined) || (st.goal ? missionOK(s, i) : c.ms >= st.steps);
     var deed = st.goal ? "your Secret Mission's goal met" : (st.steps >= R.MISSION_STEPS ? "all " + R.MISSION_STEPS : st.steps) + " Mission steps";
     var progress = st.goal ? (c.ms < R.MISSION_STEPS ? c.ms + " of " + R.MISSION_STEPS + " steps, then " : "") + missionProgress(s, i) : Math.min(c.ms, st.steps) + " of " + st.steps + " steps";
     return { slot: R.SLOTS.start + n + 1, name: st.name, cost: orderCoin(c, st.coin), met: met, deed: deed, progress: progress };
@@ -92,6 +92,153 @@ var DolSim = (function () {
     return { kind: d.kind, id: d.id || "", sector: d.sector || "", word: d.word, have: Math.min(have, at), need: at, met: have >= at };
   }
   function deedWords(parts) { return parts.map(function (p) { return p.kind === "act" ? p.word + (p.have ? " (in place)" : " (not yet)") : p.word + " " + p.have + " of " + p.need; }).join(", "); }
+  // UNLOCKS (R.UNLOCKS). A key is judged on the colony as it stands; once met it is written in c.op (the year) and never locks again.
+  var UNLOCK = {}; R.UNLOCKS.forEach(function (u) { UNLOCK[u.id] = u; });
+  function keyParts(s, i, u, c) {
+    c = c || s.c[i];
+    return u.deed.map(function (d) {
+      var have;
+      if (d.kind === "played") have = s.year - R.YEAR_START;
+      else if (d.kind === "hosted") have = c.ht || 0;
+      else if (d.kind === "aided") have = c.ad || 0;
+      else if (d.kind === "smuggled") have = c.sq || 0;
+      else if (d.kind === "mission") have = c.ms;
+      else if (d.kind === "friend") { have = 0; (c.rel || []).forEach(function (v, j) { if (j !== i && v >= R.REL.friend) have++; }); }
+      else return deedPart(c, d);
+      return { kind: d.kind, id: "", sector: "", word: d.word, have: Math.min(have, d.at), need: d.at, met: have >= d.at };
+    });
+  }
+  function keyMet(s, i, u, c) {
+    c = c || s.c[i];
+    if (u.from && s.year < u.from) return false;
+    if (u.id.indexOf("sector:") === 0 && c.s[SECTOR_IDX[u.id.slice(7)]] > 0) return true;       // you already have one
+    var parts = keyParts(s, i, u, c), test = function (p) { return p.met; };
+    return !parts.length || (u.any ? parts.some(test) : parts.every(test));
+  }
+  function openId(s, i, id) {
+    var u = UNLOCK[id];
+    if (!u) return true;
+    var c = s.c[i];
+    return !!(c.op && c.op[id] !== undefined) || keyMet(s, i, u);
+  }
+  // A key whose deed can slip back (Coin, a meter, a friend) has to be written down; the others only ever go up.
+  function canSlip(u) { return u.deed.some(function (d) { return d.kind === "coin" || d.kind === "stat" || d.kind === "friend"; }); }
+  // Write down every key that is met now; returns the ids that were not written before. A player's colony writes them all (the screens show what is
+  // new); a computer's only those that could slip back, so saved games stay small.
+  function openKeys(s, i) {
+    var c = s.c[i], out = [], mine = isHuman(s, R.COLONIES[i].id);
+    R.UNLOCKS.forEach(function (u) { if (c.op[u.id] === undefined && (mine || canSlip(u)) && keyMet(s, i, u)) { c.op[u.id] = s.year; out.push(u.id); } });
+    return out;
+  }
+  // Test links and tests only: open everything (or the ids named) without doing the deeds. An act's own requirement (Crown Favor, militia level,
+  // Native trust) still counts unless that key is named, so the tests of those rules keep their meaning.
+  function openAll(state, colonyId, ids) {
+    upgrade(state);
+    var c = state.c[IDX[colonyId]];
+    R.UNLOCKS.forEach(function (u) {
+      var named = ids && (ids.indexOf(u.id) >= 0 || ids.indexOf(u.id.replace(/^[a-z]+:/, "")) >= 0);
+      var own_ = u.id.indexOf("act:") === 0 ? R.ACTS[ACT_IDX[u.id.slice(4)]] : null;
+      if ((named || (!ids && !(own_ && (own_.favor || own_.needs || own_.needsTrust)))) && c.op[u.id] === undefined) c.op[u.id] = state.year - 1;
+    });
+    return state;
+  }
+  // Is this a card the colony may see at all? (Nothing dated before its year, nothing that can never apply.)
+  function keyShown(s, i, u) {
+    var c = s.c[i];
+    if (u.from && s.year < u.from) return false;
+    if (u.cash && !growsCash(i, c)) return false;
+    if (u.once && !((c[u.once] || 0) >= 1)) return false;
+    return true;
+  }
+  // Every key of one colony: { id, place, tab, name, gives, open, since, parts, near (0..1), go, goWord, hint, closed, any }. place = one part, or all.
+  function keyInfo(s, i, u) {
+    var c = s.c[i], parts = keyParts(s, i, u), open = openId(s, i, u.id);
+    var shares = parts.map(function (p) { return p.need > 0 ? Math.max(0, Math.min(1, p.have / p.need)) : 1; });
+    var near = !shares.length ? 0 : u.any ? Math.max.apply(null, shares) : shares.reduce(function (a, b) { return a + b; }, 0) / shares.length;
+    return { id: u.id, place: u.place, tab: u.tab, name: u.name, gives: u.gives, open: open, since: c.op ? c.op[u.id] : undefined, parts: parts, near: open ? 1 : near,
+      go: u.go || null, goWord: u.goWord || "", hint: u.hint || "", closed: !!u.closed, any: !!u.any, road: u.road || "", rung: u.rung || 0 };
+  }
+  function keysOf(state, colonyId, place) {
+    upgrade(state);
+    var i = IDX[colonyId];
+    return R.UNLOCKS.filter(function (u) { return (!place || u.place === place) && keyShown(state, i, u); }).map(function (u) { return keyInfo(state, i, u); });
+  }
+  // The locked cards of one part, closest to opening first. A closed part has one card, its own key. Only the next rung of a Power road counts.
+  function unlocks(state, colonyId, place) {
+    upgrade(state);
+    var i = IDX[colonyId], c = state.c[i], part = "part:" + place;
+    if (UNLOCK[part] && !openId(state, i, part)) return [keyInfo(state, i, UNLOCK[part])];
+    return keysOf(state, colonyId, place).filter(function (k) { return !k.open && !k.closed && (!k.road || k.rung === powerCount(c, k.road) + 1); })
+      .map(function (k, n) { k.order = n; return k; }).sort(function (a, b) { return b.near - a.near || a.order - b.order; });
+  }
+  // A tab is hidden until its first choice opens.
+  function tabShown(s, i, place, tab) {
+    var c = s.c[i], part = "part:" + place;
+    if (UNLOCK[part] && !openId(s, i, part)) return false;
+    if (tab === "powers") return R.UNLOCKS.some(function (u) { return u.place === place && u.road && (powerCount(c, u.road) > 0 || openId(s, i, u.id)); });
+    if (place === "trade" && tab === "ships") return growsCash(i, c) && openId(s, i, "london");
+    if (place === "letters" && tab === "ventures") return (c.jv || []).length > 0 || openId(s, i, "venture");
+    if (place === "mission" && tab === "slots") return (c.sl || 0) > 0 || openId(s, i, "slot");
+    return true;
+  }
+  // The words of a refusal.
+  function lockWords(s, i, id) {
+    var u = UNLOCK[id], parts = keyParts(s, i, u);
+    if (u.from && s.year < u.from) return "Not yet";
+    if (u.closed && !u.deed.some(function (d) { return d.kind !== "played"; })) return "needs your first year finished";
+    var bits = parts.map(function (p) {
+      return p.kind === "act" ? p.word : p.kind === "stat" ? p.word + " " + p.need + " (you have " + Math.floor(p.have) + ")" : p.word + " " + p.need + " (you have " + p.have + ")";
+    });
+    return "needs " + bits.join(u.any ? " or " : " and ") + (u.id === "act:treaty" ? ": send envoys" : "");
+  }
+  // Which locked thing stops this order ("" = none). Answering a trouble that is on is never locked.
+  function orderLock(s, i, o) {
+    var c = s.c[i], need = [], k = o && underlying(o);
+    if (!o) return "";
+    if (o.type === "act" && own(ACT_IDX, o.act)) { var a = R.ACTS[ACT_IDX[o.act]]; if (a.ev && c.ev[a.ev[0]] > 0) return ""; }
+    if (o.type === "invest") need = ["sector:" + o.sector];
+    else if (o.type === "mission" || o.type === "slot") need = ["part:mission"];
+    else if (o.type === "london") need = ["london"];
+    else if (o.type === "venture") need = ["venture"];
+    else if (o.type === "aid") need = [o.amount >= 15 ? "aid:15" : o.amount >= 10 ? "aid:10" : ""];
+    else if (k === "muster") need = ["part:militia"];
+    else if (typeof k === "string" && own(ACT_IDX, k)) {
+      if (R.ACTS[ACT_IDX[k]].desk === "frontier" && k !== "survey") need.push("part:frontier");
+      need.push("act:" + k);
+    }
+    for (var n = 0; n < need.length; n++) if (need[n] && !openId(s, i, need[n])) return need[n];
+    return "";
+  }
+  function lawLock(s, i, key, value) {
+    var c = s.c[i], id = "law:" + key + ":" + value;
+    if (R.POLICY_NAMES[key][c.pol[PK.indexOf(key)]] === value) return "";      // what you already have stays yours
+    if (key === "west" && value === "push" && !openId(s, i, "part:frontier")) return "part:frontier";
+    return openId(s, i, id) ? "" : id;
+  }
+  // What choosing an order (or a law: { key, value }) would move: every locked, visible key it takes a step toward. [{ id, name, have, need, done }]
+  function opensBy(state, colonyId, o) {
+    upgrade(state);
+    var s = state, i = IDX[colonyId], c = s.c[i], after = {}, out = [];
+    if (!o) return out;
+    Object.keys(c).forEach(function (k) { after[k] = c[k]; });
+    var act = function (id) { after.sa = c.sa.slice(); after.sa[ACT_IDX[id]] = 1; var a = R.ACTS[ACT_IDX[id]]; if (id === "host") after.ht = (c.ht || 0) + 1; if (a.now && a.now.nt) after.nt = c.nt + a.now.nt; if (a.now && a.now.pat) after.pat = c.pat + a.now.pat; };
+    var k = o.type ? underlying(o) : "";
+    if (o.key === "trade" && o.value !== "legal") after.sq = (c.sq || 0) + 1;
+    else if (o.type === "invest") { after.s = c.s.slice(); after.s[SECTOR_IDX[o.sector]]++; }
+    else if (o.type === "deal") after.sw = (c.sw || 0) + 1;
+    else if (o.type === "venture") { after.sw = (c.sw || 0) + 2; after.jv = (c.jv || []).concat([-1]); }
+    else if (o.type === "mission") after.ms = c.ms + 1;
+    else if (k === "aid") after.ad = (c.ad || 0) + 1;
+    else if (k === "muster") after.def = c.def + R.MUSTER_DEFENSE;
+    else if (k === "petition") after.fav = c.fav + R.PETITION_FAVOR;
+    else if (typeof k === "string" && own(ACT_IDX, k)) act(k);
+    R.UNLOCKS.forEach(function (u) {
+      if (!keyShown(s, i, u) || openId(s, i, u.id) || (u.road && u.rung !== powerCount(c, u.road) + 1)) return;
+      var was = keyParts(s, i, u, c), now = keyParts(s, i, u, after), done = keyMet(s, i, u, after);
+      for (var n = 0; n < now.length; n++) if (now[n].have > was[n].have) { out.push({ id: u.id, name: u.name, have: now[n].have, need: now[n].need, done: done }); return; }
+    });
+    return out;
+  }
   // How many units of a good a colony can expect to have to sell this autumn (storehouse plus this year's surplus), for "what would it do for me".
   function sellable(s, i, g, sur) { var c = s.c[i]; return Math.max(0, c.g[g] + (sur || expectedSurplus(s, i))[g] - (holdMode(c, g) === 0 ? baseKeep(c, g) : reserveAmount(s, c, g))); }
   function shipload(c, load) { return R.SHIPLOAD * labour(c) * (load || routeLoad(c)); }
@@ -145,7 +292,7 @@ var DolSim = (function () {
       return out;
     }
     road.rungs.forEach(function (rg, n) {
-      var parts = rg.deed.map(function (d) { return deedPart(c, d); }), met = n < own || parts.every(function (p) { return p.met; }), cost = orderCoin(c, rg.price);
+      var parts = rg.deed.map(function (d) { return deedPart(c, d); }), met = n < own || openId(s, i, "pw:" + road.id + ":" + (n + 1)), cost = orderCoin(c, rg.price);
       out.rungs.push({ n: n + 1, name: rg.name, what: rg.what, gives: givesWords(c, rg, R.FRONTIER_EXPOSURE[R.COLONIES[i].id] || 0), cost: cost, owned: n < own, next: n === own, met: met, parts: parts, progress: n < own ? "" : deedWords(parts), deed: "Needs " + parts.map(function (d) { return d.kind === "act" ? d.word : d.word + " " + d.need; }).join(" and "),
         legal: n === own && met && c.coin >= cost, why: n < own ? "" : n > own ? "buy the one before it first" : !met ? "do the deed first" : c.coin < cost ? "not enough Coin" : "",
         route: !!rg.routes, choices: rg.routes && n >= own ? routeChoices(s, i, rg.mult[rg.mult.length - 1], rg.load || 1) : null, today: n < own ? null : rungToday(s, i, roadId, n) });
@@ -286,6 +433,22 @@ var DolSim = (function () {
       if (!c.sw) c.sw = 0;
       if (!c.rv) c.rv = 0;
       if (!c.rel) c.rel = R.COLONIES.map(function () { return 0; });   // standing with each other colony (chunk 6)                                        // how many times this colony has passed resolves (they land softer each time)
+      if (!c.op) {      // saves from before the keys (chunk 3): whatever is built, passed, bought or in use stays open
+        c.op = {};
+        var had = function (id) { c.op[id] = state.year - 1; };
+        R.SECTORS.forEach(function (sec, k) { if (c.s[k] > 0) had("sector:" + sec.id); });
+        R.ACTS.forEach(function (a, k) { if (c.sa[k]) had("act:" + a.id); });
+        R.ROADS.forEach(function (r) { for (var n = 0; n < powerCount(c, r.id); n++) had(r.slots ? "slot:" + n : "pw:" + r.id + ":" + (n + 1)); });
+        if (c.sl) had("slot");
+        if ((c.jv || []).length) had("venture");
+        PK.forEach(function (key, p) { var v = R.POLICY_NAMES[key][c.pol[p]]; if (key === "stance" && v === "defy") had("law:stance:defy"); if (key === "trade" && v !== "legal") { had("law:trade:" + v); had("law:trade:smuggleLittle"); c.sq = 1; } });
+        if (state.year > R.YEAR_START) {
+          had("part:mission");
+          if (c.sa[ACT_IDX.survey] || c.sa[ACT_IDX.treaty] || c.sa[ACT_IDX.fort] || c.sa[ACT_IDX.rangers] || c.pol[P_WEST] === 1 || c.nt > 0) had("part:frontier");
+          if (c.s[F_MIL] > 0) had("part:militia");
+        }
+        openKeys(state, i);
+      }
     });
     return state;
   }
@@ -361,11 +524,10 @@ var DolSim = (function () {
     if (a.from && s.year < a.from) return "Not yet";
     if (a.kind === "standing" && c.sa[ACT_IDX[a.id]]) return "already in place";
     if (a.kind === "response" && !c.ev[a.ev[0]]) return "there is no " + R.EVENTS[a.ev[0]].name.toLowerCase() + " to answer";
-    if (a.favor && c.fav < a.favor) return "needs Crown Favor " + a.favor + " (you have " + Math.round(c.fav) + ")";
     if (a.now && a.now.gw < 0 && c.gw < -a.now.gw) return "needs " + (-a.now.gw) + " Goodwill (you have " + Math.round(c.gw) + ")";
-    if (a.needs && c.s[SECTOR_IDX[a.needs.sector]] < a.needs.level) return "needs " + R.SECTORS[SECTOR_IDX[a.needs.sector]].name.toLowerCase() + " at level " + a.needs.level;
     if (a.needsAct && !c.sa[ACT_IDX[a.needsAct]]) return "needs " + R.ACTS[ACT_IDX[a.needsAct]].name.toLowerCase() + " first";
-    if (a.needsTrust && c.nt < a.needsTrust) return "needs Native trust " + a.needsTrust + " (you have " + Math.round(c.nt) + "): send envoys";
+    var i = s.c.indexOf(c), lock = orderLock(s, i, { type: "act", act: a.id });      // favor, militia level and Native trust are keys now: open for good
+    if (lock) return lockWords(s, i, lock);
     if (a.timber && c.g[TIMB] < actTimber(c, a)) return "needs " + actTimber(c, a) + " Timber in the storehouse (you have " + Math.floor(c.g[TIMB]) + ")";
     return "";
   }
@@ -501,9 +663,11 @@ var DolSim = (function () {
       c.s.forEach(function (lvl, k2) { for (var l = 0; l < lvl; l++) invested += R.SECTORS[k2].cost * (1 + R.COST_GROWTH * l); });
       c.inv = r2(invested);
       c.w0 = r2(R.LEGACY.wealthRef * labour(c) * (d.yardstick || 1));   // wealth is judged against the colony's own size, so a small colony can compete
+      c.op = {};
       s.c.push(c);
       s.br.cs.push(R.CUSTOMS_BASE); s.br.bj.push(0);
     });
+    for (k = 0; k < N; k++) openKeys(s, k);
     return s;
   }
 
@@ -1014,20 +1178,21 @@ var DolSim = (function () {
     var out = { colony: colonyId, year: year, slots: openSlots(c), slot: null, missionSlot: R.MISSION_SLOT, coin: r2(c.coin), goodwill: c.gw,
       status: c.st ? "suspended" : "ok", path: c.path, boycottCalled: isBoycottYear(year), policies: {}, invest: [], recruit: null,
       aid: [], sympathy: [], muster: null, petition: null, deals: [], ventures: [], mission: null, paths: [], gameOver: over, acts: [], events: [], frontier: r2(c.fp), prices: r2(c.pl), favorInfo: favorReport(s, i), committees: { count: committeeCount(s), of: N, mine: !!c.sa[ACT_IDX.committee] }, resolveStrength: r2(Math.pow(R.RESOLVE_FADE, c.rv || 0)), growth: growthReport(s, i), frontierInfo: frontierReport(s, i) };
-    PK.forEach(function (key) { out.policies[key] = { options: R.POLICY_NAMES[key].slice(), current: R.POLICY_NAMES[key][c.pol[PK.indexOf(key)]] }; });
+    PK.forEach(function (key) { out.policies[key] = { options: R.POLICY_NAMES[key].slice(), locked: R.POLICY_NAMES[key].filter(function (v) { return !!lawLock(s, i, key, v); }), current: R.POLICY_NAMES[key][c.pol[PK.indexOf(key)]] }; });
     var k;
     for (k = 0; k < SN; k++) {
       var ic = investCost(s, c, k), why = "", st = c.s[k] >= sectorMax(k) ? null : stepInfo(year, c.s, k, c.s[k], c.sa);
       if (noGround(i, k)) why = "cash crops do not grow here";
       else if (!st) why = "already at the top level";
+      else if (orderLock(s, i, { type: "invest", sector: R.SECTORS[k].id })) why = lockWords(s, i, "sector:" + R.SECTORS[k].id);
       else if (unmetText(st.needs)) why = unmetText(st.needs);
       else if (ic.total > c.coin) why = "not enough Coin";
       else if (blocked && ic.goods[IMP] > c.g[IMP]) why = "the boycott blocks buying Imported Goods";
       else for (var bg = 0; bg < GN && !why; bg++) if (ic.goods[bg] - c.g[bg] > buyCap(c)) why = limitWords(c, bg, Math.ceil(ic.goods[bg] - c.g[bg] - 1e-9));
       out.invest.push({ type: "invest", sector: R.SECTORS[k].id, level: c.s[k], cost: ic.total, coin: ic.coin, goods: ic.goods, legal: why === "", why: why,
-        tier: st ? st.tier : null, needs: st ? st.needs : [], nextNeeds: st ? st.nextNeeds : [] });
+        tier: st ? st.tier : null, needs: st ? st.needs : [], nextNeeds: st ? st.nextNeeds : [], locked: !openId(s, i, "sector:" + R.SECTORS[k].id) });
     }
-    var next = slotStep(s, c, c.sl);
+    var next = openId(s, i, "part:mission") ? slotStep(s, c, c.sl) : null;
     if (next) out.slot = { type: "slot", slot: next.slot, cost: next.cost, deed: next.deed, progress: next.progress, legal: next.met && c.coin >= next.cost, why: !next.met ? "needs " + next.deed : c.coin < next.cost ? "not enough Coin" : "" };
     // Powers: the next rung of each road that is not the order slots.
     out.powers = R.ROADS.filter(function (r) { return !r.slots && r.rungs[powerCount(c, r.id)]; }).map(function (r) {
@@ -1037,6 +1202,8 @@ var DolSim = (function () {
     var rc = recruitCoin(c), mc = orderCoin(c, R.MUSTER_COIN), sc = orderCoin(c, R.MISSION_COIN);
     // Can this pick be paid for alone: its Coin, plus buying the goods the storehouse lacks, inside the year's buying limit.
     function short(order, coin) {
+      var lock = orderLock(s, i, order);
+      if (lock) return lockWords(s, i, lock);
       var q = pickCost(s, colonyId, order), why = "";
       Object.keys(q.buy).forEach(function (id) { var g = GOOD_IDX[id]; if (!why && !(q.home && g === IMP) && q.buy[id] > buyCap(c) + 1e-9) why = limitWords(c, g, Math.ceil(q.buy[id] - 1e-9)); });
       return why || (c.coin >= coin + q.buyCoin - 1e-9 ? "" : "not enough Coin");
@@ -1052,6 +1219,7 @@ var DolSim = (function () {
     out.buyLimit = buyCap(c);
     out.petition = { type: "petition", cost: 0, legal: !short({ type: "petition" }, 0), why: short({ type: "petition" }, 0) };
     var lmax = Math.floor(c.g[CASH] + 1e-9), shut = londonShut(s, c, c.pol[P_BOYCOTT] === 1);
+    if (orderLock(s, i, { type: "london" })) shut = lockWords(s, i, "london");
     var want = reserveAmount(s, c, IMP) + c.pop * R.IMPORT_NEED - c.g[IMP], per = londonUnits(s, c, 1, c.pol[P_TRADE]);
     var lamt = clamp(Math.ceil(want / Math.max(0.05, per) - 1e-9), 1, Math.max(1, lmax));
     out.london = { type: "london", amount: lamt, units: londonUnits(s, c, lamt, c.pol[P_TRADE]), perUnit: per, max: lmax, cost: 0,
@@ -1097,7 +1265,8 @@ var DolSim = (function () {
     var vq = ventureCost(s, c);
     R.NEIGHBOURS[colonyId].forEach(function (nid) {
       var nj = IDX[nid], why2 = "", tot = vq.coin + vq.buyCoin;
-      if ((c.jv || []).indexOf(nj) >= 0) why2 = "you already share a venture with " + R.COLONIES[nj].name;
+      if (!openId(s, i, "venture")) why2 = lockWords(s, i, "venture");
+      else if ((c.jv || []).indexOf(nj) >= 0) why2 = "you already share a venture with " + R.COLONIES[nj].name;
       else if ((c.jv || []).length >= R.VENTURE.max) why2 = "you already have " + R.VENTURE.max + " joint ventures";
       else if (c.coin < tot) why2 = "not enough Coin";
       var ans = ventureAnswer(s, i, nj);
@@ -1105,12 +1274,12 @@ var DolSim = (function () {
     });
     var mw = short({ type: "mission" }, sc), ml = c.ms < R.MISSION_STEPS && !mw;
     out.mission = { type: "mission", cost: sc, steps: c.ms, stepsNeeded: R.MISSION_STEPS, text: R.COLONIES[i].missions[c.mi].text, progress: missionProgress(s, i), legal: ml,
-      why: c.ms >= R.MISSION_STEPS ? "Mission steps all done" : mw };
+      why: c.ms >= R.MISSION_STEPS ? "Mission steps all done" : mw, locked: !openId(s, i, "part:mission") };
     if (c.st && !c.pu && !c.path) out.paths = ["shadow", "loyalist"];
     R.ACTS.forEach(function (a) {
       var cost = actCost(c, a), w = actWhy(s, c, a);
       if (!w) w = short({ type: "act", act: a.id }, cost);
-      out.acts.push({ type: "act", act: a.id, name: a.name, kind: a.kind, desk: a.desk, cost: cost, legal: w === "", why: w, veto: crownWhy(s, c, a), inPlace: a.kind === "standing" && !!c.sa[ACT_IDX[a.id]], ev: a.ev ? a.ev[0] : -1 });
+      out.acts.push({ type: "act", act: a.id, name: a.name, kind: a.kind, desk: a.desk, cost: cost, legal: w === "", why: w, veto: crownWhy(s, c, a), locked: !!orderLock(s, i, { type: "act", act: a.id }), inPlace: a.kind === "standing" && !!c.sa[ACT_IDX[a.id]], ev: a.ev ? a.ev[0] : -1 });
     });
     R.EVENTS.forEach(function (e, k) { out.events.push({ id: e.id, name: e.name, index: k, stage: c.ev[k], age: c.ea[k], answered: c.er[k] === 1 }); });
     return out;
@@ -1133,6 +1302,7 @@ var DolSim = (function () {
       else Object.keys(pol).forEach(function (key) {
         if (!own(R.POLICY_NAMES, key)) bad("unknown policy: " + String(key).slice(0, 20));
         else if (R.POLICY_NAMES[key].indexOf(pol[key]) < 0) bad("bad value for policy " + key);
+        else if (lawLock(state, i, key, pol[key])) bad(lockWords(state, i, lawLock(state, i, key, pol[key])));
       });
     }
     if (own(orders, "path")) {
@@ -1208,6 +1378,8 @@ var DolSim = (function () {
       if (o.type === "job") allowedKeys.job = 1;
       if (o.type === "power") { allowedKeys.road = 1; allowedKeys.route = 1; }
       Object.keys(o).forEach(function (key) { if (!own(allowedKeys, key)) bad(tag + "unknown field"); });
+      var lock = orderLock(state, i, o);
+      if (lock && o.type !== "act") return bad(tag + lockWords(state, i, lock));      // acts are judged by actWhy below
       if (o.type === "london") {
         if (seen.lon) return bad(tag + "only one shipment to London a year"); seen.lon = 1;
         if (!isInt(o.amount) || o.amount < 1) return bad(tag + "bad London shipment");
@@ -1224,7 +1396,7 @@ var DolSim = (function () {
         var had = seen["pw" + o.road] || 0;      // no limit: more than one rung a year, in order, if the deeds are done
         var rg = R.ROADS[ROAD_IDX[o.road]].rungs[powerCount(c, o.road) + had]; seen["pw" + o.road] = had + 1;
         if (!rg) return bad(tag + "you already own every Power on that road");
-        if (!rg.deed.every(function (d) { return deedPart(c, d).met; })) return bad(tag + rg.name + " needs its deed first");
+        if (!openId(state, i, "pw:" + o.road + ":" + (powerCount(c, o.road) + had + 1))) return bad(tag + rg.name + " needs its deed first");
         if (rg.routes) {
           if (typeof o.route !== "string" || !own(GOOD_IDX, o.route)) return bad(tag + "pick a good for the route");
           if ((c.rt || []).indexOf(GOOD_IDX[o.route]) >= 0 || seen["rt" + o.route]) return bad(tag + "you already have a route for that good");
@@ -1345,7 +1517,12 @@ var DolSim = (function () {
     var pol = {}, stance = Array.isArray(P.stance) ? P.stance[early ? 0 : 1] : P.stance;
     pol.stance = stance; pol.tax = c.coin < 0 ? "normal" : P.tax; pol.land = P.land; pol.tol = P.tol; pol.west = P.west;
     var smug = P.smuggle; if (c.sus > 75) smug = 0;
+    while (smug > 0 && lawLock(s, i, "trade", R.POLICY_NAMES.trade[smug])) smug--;
     pol.trade = R.POLICY_NAMES.trade[smug];
+    // KEYS: a computer that means to defy hosts its Assembly first (and asks politely until then).
+    var wantsDefy = pol.stance === "defy" && lawLock(s, i, "stance", "defy");
+    if (wantsDefy) pol.stance = "petition";
+    if (pol.west === "push" && lawLock(s, i, "west", "push")) pol.west = "honour";
     var join = 0;
     if (P.boycott === "always") join = 1;
     else if (P.boycott === "follow") join = (s.br.jl >= P.followN || c.pat >= P.joinPat || friendsIn(s, i) >= R.REL.boycottFriends) ? 1 : 0;
@@ -1369,9 +1546,10 @@ var DolSim = (function () {
     // boycott it expects to join. Merchants and loyal-leaning computers, who like trade with Britain, keep it up whenever London is open.
     var willJoin = P.boycott === "always" || (P.boycott === "follow" && (s.br.jl >= P.followN || c.pat >= P.joinPat || friendsIn(s, i) >= R.REL.boycottFriends));
     var stockUp = willJoin && isBoycottYear(year + 1), impWant = c.pop * R.IMPORT_NEED * (stockUp ? R.LONDON.stockYears : R.LONDON.years) - c.g[IMP];
-    if (growsCash(i, c) && year < 1774 && !rebuilding(c) && c.coin >= R.HOLD_MIN_COIN && (stockUp || importsShort(c))) pol.hold_cash = "keep";
+    var mayShip = !orderLock(s, i, { type: "london" });
+    if (mayShip && growsCash(i, c) && year < 1774 && !rebuilding(c) && c.coin >= R.HOLD_MIN_COIN && (stockUp || importsShort(c))) pol.hold_cash = "keep";
     var ship = null, per = londonUnits(s, c, 1, R.POLICY_NAMES.trade.indexOf(pol.trade));
-    if (impWant >= 1 && c.g[CASH] >= 1 && !londonShut(s, c, join === 1)) ship = { type: "london", amount: Math.min(Math.floor(c.g[CASH]), Math.ceil(impWant / per - 1e-9)) };
+    if (mayShip && impWant >= 1 && c.g[CASH] >= 1 && !londonShut(s, c, join === 1)) ship = { type: "london", amount: Math.min(Math.floor(c.g[CASH]), Math.ceil(impWant / per - 1e-9)) };
 
 
     var budget = Math.max(0, c.coin - P.reserve), cand = [], k, hunger = c.hg > 0 ? 1 : 0;
@@ -1383,17 +1561,23 @@ var DolSim = (function () {
       var w = P.invest[k] * 10 / (1 + c.s[k]);
       if (k === F_FARMS) w *= (0.7 + 0.12 * d.land[PROV]) * (1 + 3 * hunger);
       if (k === F_LUMBER) w *= d.land[TIMB] > 0 ? 1 : 0.4;
+      if (k === F_MIL && P.muster > 0 && !openId(s, i, "part:militia")) w += 6 * P.muster;      // the key to its militia
       if (joined && e.goods[IMP] > c.g[IMP]) continue;
       cand.push({ score: w - k * 0.001, order: { type: "invest", sector: e.sector }, cost: e.cost });
     }
-    if (P.aid > 0) cand.push({ score: 4 * P.aid, order: { type: "aid", to: "common", amount: P.aidAmount }, cost: P.aidAmount });
+    var aidAmount = P.aidAmount;
+    while (aidAmount > 5 && orderLock(s, i, { type: "aid", amount: aidAmount })) aidAmount -= 5;
+    if (P.aid > 0) cand.push({ score: 4 * P.aid, order: { type: "aid", to: "common", amount: aidAmount }, cost: aidAmount });
+    if (wantsDefy && L.acts[ACT_IDX.host].legal) cand.push({ score: 12, order: { type: "act", act: "host" }, cost: L.acts[ACT_IDX.host].cost });
+    // The bolder ones survey the west where there is a long frontier.
+    if (P.boycott !== "never" && (R.FRONTIER_EXPOSURE[d.id] || 0) >= 0.6 && year >= 1764 && L.acts[ACT_IDX.survey].legal && !L.acts[ACT_IDX.survey].inPlace) cand.push({ score: 3, order: { type: "act", act: "survey" }, cost: L.acts[ACT_IDX.survey].cost });
     if (P.muster > 0 && c.def < 90) cand.push({ score: P.muster * (3 + (c.def < 30 ? 2 : 0) + (year >= 1773 ? 3 : 0)), order: { type: "muster" }, cost: L.muster.cost });
     L.powers.forEach(function (pw) { if (pw.legal && !pw.route && pw.road !== "trade" && year <= 1771 && c.coin >= pw.cost * 3) cand.push({ score: 4, order: { type: "power", road: pw.road }, cost: pw.cost }); });
     if (P.petition > 0) cand.push({ score: P.petition * 3 * (early ? 1.3 : 0.8), order: { type: "petition" }, cost: 0 });
     if (P.leader > 0 && L.recruit.legal) cand.push({ score: P.leader * 3.5, order: { type: "recruit" }, cost: L.recruit.cost });
     if (P.sympathy > 0 && L.sympathy.length) {
       var first = L.sympathy[0];
-      cand.push({ score: P.sympathy * 5, order: { type: "aid", to: first.to, amount: P.aidAmount }, cost: P.aidAmount });
+      cand.push({ score: P.sympathy * 5, order: { type: "aid", to: first.to, amount: aidAmount }, cost: aidAmount });
     }
     if (P.deals > 0 && L.deals.length) {
       var best = L.deals[0], bestV = -1;
@@ -1406,7 +1590,7 @@ var DolSim = (function () {
       if (bv) cand.push({ score: 3.2 * P.ventures, order: { type: "venture", with: bv.with }, cost: bv.cost });
     }
     // With Rum in store a computer may host its Assembly (small, and the Assembly's only act before 1764).
-    if (L.acts[ACT_IDX.host].legal && c.g[RUM] >= pickGoods(c, { type: "act", act: "host" })[RUM]) cand.push({ score: 1 + (P.committee || 0), order: { type: "act", act: "host" }, cost: L.acts[ACT_IDX.host].cost });
+    if (!wantsDefy && L.acts[ACT_IDX.host].legal && c.g[RUM] >= pickGoods(c, { type: "act", act: "host" })[RUM]) cand.push({ score: 1 + (P.committee || 0), order: { type: "act", act: "host" }, cost: L.acts[ACT_IDX.host].cost });
     if (P.committee > 0 && year >= 1772 && L.acts[ACT_IDX.committee].legal) cand.push({ score: 5.5 * P.committee, order: { type: "act", act: "committee" }, cost: L.acts[ACT_IDX.committee].cost });
     // Computers answer each trouble with the first response they can afford (the first listed act of that event), and appoint a printer
     // when they want a grammar school (the school's second tier needs one).
@@ -1767,6 +1951,7 @@ var DolSim = (function () {
       if (veto) { c.gw = Math.max(0, c.gw - R.VETO_GOODWILL); note(ev, ci, a.name + ": the Crown strikes it down. " + veto.replace("The Crown will probably strike this down: ", "") + " It cost you a year and some Goodwill."); return; }
       payPick(ci, from);
       REP[ci].orders += cost; c.coin -= cost;
+      if (a.id === "host") c.ht = (c.ht || 0) + 1;      // a key (R.UNLOCKS)
       if (a.timber) { var burnt = actTimber(c, a); c.g[TIMB] -= burnt; REP[ci].used[TIMB] += burnt; REP[ci].ordered[TIMB] += burnt; }
       var fade = 1;
       if (a.id === "resolves") { fade = Math.pow(R.RESOLVE_FADE, c.rv || 0); c.rv = (c.rv || 0) + 1; }      // resolves land softer each time they are passed
@@ -2212,9 +2397,19 @@ var DolSim = (function () {
     for (i = 0; i < N; i++) br.cs[i] = r2(br.cs[i]);
     for (g = 0; g < GN; g++) s.pr[g] = r2(s.pr[g]);
     s.year = year + 1;
+    // THE KEYS are checked at year end: what was done this year opens next year's cards.
+    var opened = {};
+    for (i = 0; i < N; i++) {
+      c = s.c[i];
+      if (c.pol[P_TRADE] !== 0) c.sq = (c.sq || 0) + 1;
+      if (T[i].aid > 0 || T[i].sym > 0) c.ad = (c.ad || 0) + 1;
+      var fresh = openKeys(s, i).filter(function (id) { return keyShown(s, i, UNLOCK[id]); });
+      opened[R.COLONIES[i].id] = fresh;
+      if (fresh.length) note(ev, i, "Now open: " + fresh.map(function (id) { return UNLOCK[id].name; }).join(", ") + ".");
+    }
     var report = {};
     for (i = 0; i < N; i++) report[R.COLONIES[i].id] = finishReport(REP[i], start[i].coin, s.c[i].coin);
-    return { state: s, events: ev, report: report };
+    return { state: s, events: ev, report: report, opened: opened };
   }
 
   // THE REPORT'S SHAPE. One per colony per year. Coin amounts are signed (income +, spending -). Goods are units.
@@ -2380,6 +2575,9 @@ var DolSim = (function () {
     buyLimit: buyLimit, goodUses: goodUses, standing: standing, standWord: standWord, neighbors: function (state, colonyId) { return neighbors(upgrade(state), IDX[colonyId]); }, canMake: canMake, rumInfo: function (state, colonyId, use) { return rumInfo(state.c[IDX[colonyId]], use); },
     priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, roadReport: function (state, colonyId, road) { upgrade(state); return roadReport(state, IDX[colonyId], road); }, buildsToward: buildsToward, powerCount: function (state, colonyId, road) { return powerCount(state.c[IDX[colonyId]], road); }, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
+    unlocks: unlocks, keys: keysOf, isOpen: function (state, colonyId, id) { upgrade(state); return openId(state, IDX[colonyId], id); }, openAll: openAll, opensBy: opensBy,
+    tabShown: function (state, colonyId, place, tab) { upgrade(state); return tabShown(state, IDX[colonyId], place, tab); }, orderLock: function (state, colonyId, o) { upgrade(state); return orderLock(state, IDX[colonyId], o); },
+    lockWords: function (state, colonyId, id) { return lockWords(state, IDX[colonyId], id); }, lawLock: function (state, colonyId, key, value) { upgrade(state); return lawLock(state, IDX[colonyId], key, value); },
     tabOf: tabOf, tabFor: function (state, colonyId, o) { return pickTabFor(state.c[IDX[colonyId]], o); }, pickGoods: function (state, colonyId, o) { return pickGoods(state.c[IDX[colonyId]], o); }, pickCost: pickCost,
     picksLeft: function (state, colonyId, orders) { upgrade(state); return pickCount(state.c[IDX[colonyId]], orders && orders.list); }, slotInfo: slotInfo, sectorYield: sectorYield, goodPrice: function (state, goodId) { return priceNow(state, GOOD_IDX[goodId]); }, sectorOf: function (k) { return R.SECTORS[k].id; }, sectorMax: sectorMax, tierAt: tierAt, stepInfo: stepInfo, tierNeeds: tierNeeds, needText: needText, towns: towns, wealthValue: wealthValue
   };

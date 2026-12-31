@@ -10,7 +10,7 @@ const G = (id) => R.GOODS.findIndex((g) => g.id === id);
 const PROV = G("provisions"), TIM = G("timber"), RUM = G("rum"), IMP = G("imports");
 const sec = (id) => R.SECTORS.findIndex((s) => s.id === id);
 const vi = S.ids.indexOf("virginia");
-function game(seed, id) { return S.newGame(seed || 7, { humans: [id || "virginia"] }); }
+function game(seed, id) { return S.openAll(S.newGame(seed || 7, { humans: [id || "virginia"] }), id || "virginia"); }      // the keys have their own test (unlocks.js)
 function year(s, orders) { return S.resolveYear(s, { virginia: orders || { list: [] } }); }
 
 // 1. Every building but the lumber camp takes Timber, bigger ones more.

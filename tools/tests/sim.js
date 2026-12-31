@@ -47,7 +47,7 @@ const STRATEGY_NAMES = Object.keys(STRATEGIES);
 // The random-legal robot: any policy, any legal order, until six orders (buildings have no limit; the robot stops at the computer cap).
 function randomOrders(state, id, rnd) {
   const L = S.legalOrders(state, id), pol = {};
-  Object.keys(L.policies).forEach((key) => { const o = L.policies[key].options; pol[key] = o[Math.floor(rnd() * o.length)]; });
+  Object.keys(L.policies).forEach((key) => { const o = L.policies[key].options.filter((v) => L.policies[key].locked.indexOf(v) < 0); pol[key] = o[Math.floor(rnd() * o.length)]; });
   const powers = (L.powers || []).map((x) => x.route ? Object.assign({ route: x.choices[Math.floor(rnd() * 6)].good }, x, { route: x.choices[Math.floor(rnd() * 6)].good }) : x);
   const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals, L.ventures || [], L.slot ? [L.slot] : [], powers).filter((x) => x.legal);
   const list = [], used = {};
@@ -204,7 +204,7 @@ function quick() {
   });
   // 3b. Many picks of one tab (with Extra hands for them), the same sector twice at rising prices, tier requirements
   const rich = JSON.parse(JSON.stringify(st)), ny = IDS.indexOf("newyork");
-  rich.c[ny].coin = 500; rich.c[ny].sl = 12;
+  rich.c[ny].coin = 500; rich.c[ny].sl = 12; S.openAll(rich, "newyork");
   rich.c[ny].g = [50, 0, 99, 0, 30, 30];      // chunk 4: a full storehouse, so this asks about an order limit and not about the buying limit
   const lvl0 = rich.c[ny].s.slice();
   const many = ["farms", "lumber", "fisheries", "mills", "trading", "schools", "militia", "farms", "lumber"].map((s) => ({ type: "invest", sector: s }));
@@ -237,7 +237,7 @@ function quick() {
   });
   check(!S.validateOrders(st, "narnia", { list: [] }).ok, "an unknown colony was accepted");
   check(!S.validateOrders(st, "newyork", null).ok, "null orders were accepted");
-  check(S.validateOrders(st, "newyork", { pol: { tax: "low" }, list: [{ type: "petition" }, { type: "mission" }] }).ok, "a good order was rejected");
+  check(S.validateOrders(S.openAll(JSON.parse(JSON.stringify(st)), "newyork"), "newyork", { pol: { tax: "low" }, list: [{ type: "petition" }, { type: "mission" }] }).ok, "a good order was rejected");
   // resolving a bad order never crashes and never changes the input state
   const before = S.snapshot(st);
   const rr = S.resolveYear(st, { newyork: { list: [{ type: "conquer" }] } });
@@ -600,10 +600,13 @@ function buildBest(state, id, list, pol, reserve, order, boost) {
 function planOrdersFor(fullPlan, state, id) {
   const pw = /\+(powers|p[0-3]|d3)$/.exec(fullPlan), plan = pw ? fullPlan.slice(0, pw.index) : fullPlan, rungs = !pw ? 0 : pw[1] === "powers" ? 3 : pw[1] === "d3" ? 2 : +pw[1][1], deeds3 = !!pw && pw[1] === "d3";   // d3: rungs I and II, plus rung III's buildings without buying it
   const c = state.c[IDS.indexOf(id)], year = state.year, boy = R.BOYCOTT_YEARS.indexOf(year) >= 0;
-  const pol = {}, list = [], L = S.legalOrders(state, id);
+  const list = [], L = S.legalOrders(state, id);
+  // like a player, the robot cannot set a law that is still locked (chunk 3): it keeps what it has and does the key first
+  const pol = new Proxy({}, { set: (t, k, v) => { if (!S.lawLock(state, id, k, v)) t[k] = v; return true; } });
   // a person opens the next order slot when an order they want has no room and the Coin is there
   const fits = (more) => S.validateOrders(state, id, { pol: pol, list: list.concat(more) }).ok;
-  const add = (o) => { if (fits([o])) list.push(o); else if (!process_flags.noslot && o.type !== "invest" && fits([{ type: "slot" }, o])) list.push({ type: "slot" }, o); };
+  const add = (o) => { if (o.type === "aid" && o.to === "common" && o.amount > 5 && S.orderLock(state, id, o)) o = { type: "aid", to: "common", amount: 5 };      // the first gift is small (chunk 3)
+    if (fits([o])) list.push(o); else if (!process_flags.noslot && o.type !== "invest" && fits([{ type: "slot" }, o])) list.push({ type: "slot" }, o); };
   const dealsNow = () => L.deals.filter((d) => d.legal).slice(0, 2).forEach((d) => add({ type: "deal", with: d.with, give: d.give, get: d.get }));
   const cheap = (which) => {
     if (which.indexOf("boycott") >= 0 && boy) pol.boycott = "join";
@@ -682,6 +685,7 @@ function planOrdersFor(fullPlan, state, id) {
      acts(["survey", "rangers", "fort"]), acts(["treaty", "envoys"]), pw1("frontier"),
      [{ type: "mission" }], [{ type: "slot" }]].forEach(first);
   };
+  if (["frontiersman", "chain", "west+build", "west only", "everything", "everything+crown", "everything+jobs"].indexOf(plan) >= 0 && !S.isOpen(state, id, "part:frontier")) act("survey");
   switch (plan) {
     case "do-nothing": break;
     case "tabs, build first": goods(false); everyTab(true); break;
@@ -709,7 +713,7 @@ function planOrdersFor(fullPlan, state, id) {
     case "deals only": dealsNow(); break;
     case "hold only": holdWise(); break;
     case "patriot":
-      pol.stance = "defy"; if (boy) pol.boycott = "join";
+      pol.stance = "defy"; if (boy) pol.boycott = "join"; if (S.lawLock(state, id, "stance", "defy")) act("host");
       // with order slots a person picks the best first: the Mission, a leader, a printer, a swap, then resolves and the common cause
       add({ type: "mission" }); add({ type: "recruit" }); act("printer"); dealsNow(); act("resolves"); add({ type: "aid", to: "common", amount: 10 });
       buildBest(state, id, list, pol, reserve + 4, ["schools", "militia", "farms", "lumber", "fisheries", "mills", "trading", "shipyards", "plantations"]);

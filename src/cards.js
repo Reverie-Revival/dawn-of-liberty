@@ -261,7 +261,7 @@ var DolCards = (function () {
     if (names.length) card.extras.push(el("p", "dc-where", "Built here by you: " + names.join(", ") + "."));
     // what you can do here
     if (has(D, "townActions")) {
-      const list = safe(function () { return D.townActions(id); }, []);
+      const list = safe(function () { return D.townActions(id); }, []).filter(function (a) { return !a.locked; });      // shut buildings are not offered
       list.forEach(function (a) {
         card.actions.push(withAct({ label: tierLabel(a.label, a) + ", " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a,
           after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + t.name + "." }, "town", { town: id }));
@@ -289,7 +289,7 @@ var DolCards = (function () {
     if (!T || !T.townsOf || !has(D, "townActions")) return [];
     const mine = T.page && T.page.state ? T.page.state.player : null;
     return (mine ? T.townsOf(mine) : []).filter(function (t) {
-      return safe(function () { return D.townActions(t.id); }, []).some(function (a) { return !sector || a.sector === sector; });
+      return safe(function () { return D.townActions(t.id); }, []).some(function (a) { return !a.locked && (!sector || a.sector === sector); });
     }).map(function (t) { return t.id; });
   }
   // "< Richmond | Norfolk | Alexandria >" at the top of a town or lot card.
@@ -325,7 +325,7 @@ var DolCards = (function () {
       if (ordered) card.status = "Ordered for this year: see This Year, on the left.";
     }
     if (town && has(D, "townActions")) {
-      safe(function () { return D.townActions(townId); }, []).filter(function (a) { return a.sector === sector; }).forEach(function (a) {
+      safe(function () { return D.townActions(townId); }, []).filter(function (a) { return a.sector === sector && !a.locked; }).forEach(function (a) {
         card.actions.push(withAct({ label: (ordered ? "Order another level" : here ? "Improve it" : "Build it") + ": " + Math.round(a.cost) + " Coin", legal: a.legal !== false, why: a.why, hint: a.fits, order: a.order, srcAct: a, after: "Added to your orders: " + a.label.toLowerCase().replace(/ here$/, "") + " in " + town.name + "." }, "town", { town: townId }));
       });
       if (!card.actions.length) card.actions.push({ note: "Nothing of this kind can be built here." });

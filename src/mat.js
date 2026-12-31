@@ -147,7 +147,7 @@
       box.appendChild(row); seen = now;
       box.appendChild(el("p", "mt-note", "What you have left after this year's orders."));
     }
-    if (slots) {
+    if (slots && safe(function () { return DolPlay.tabShown("mission", "slots"); }, true)) {
       var sl = el("div", "mt-slots"); sl.appendChild(el("b", null, "Extra hands"));
       for (var k = 0; k < slots.slots; k++) sl.appendChild(el("span", "mt-slot " + (k < slots.used ? "full" : "open"), k < slots.used ? "✓" : ""));
       slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.met ? "Open Extra hand " + info.slot + " for " + Math.round(info.cost) + " Coin in This Year" : "Extra hand " + info.slot + " needs " + info.deed; sl.appendChild(s); });
@@ -155,6 +155,34 @@
       box.appendChild(sl);
       if (slots.locked[0]) box.appendChild(nextSlotLine(slots.locked[0]));
     }
+    return box;
+  }
+
+  // THE WHOLE TREE: every key by part, open or how to open it. Dated things are not listed before their year.
+  var PART_ORDER = ["treasury", "trade", "people", "assembly", "letters", "militia", "frontier", "mission"];
+  var openPart = null;
+  function treeBox() {
+    var keys = safe(function () { return DolPlay.keys(); }, []); if (!keys.length) return null;
+    var box = el("section", "mt-box mt-tree"); box.setAttribute("data-tut", "mat-tree");
+    var head = el("div", "mt-head"); head.appendChild(el("h3", null, "What opens what")); head.appendChild(el("span", "mt-hint", "Tap a part")); box.appendChild(head);
+    PART_ORDER.forEach(function (place) {
+      var list = keys.filter(function (k) { return k.place === place; }); if (!list.length) return;
+      var got = list.filter(function (k) { return k.open; }).length;
+      var row = button("", "mt-part" + (openPart === place ? " on" : ""), function () { openPart = openPart === place ? null : place; render(); });
+      row.appendChild(el("b", null, DESK_NAMES[place])); row.appendChild(el("span", null, got + " of " + list.length + " open \u25be"));
+      row.setAttribute("aria-expanded", openPart === place ? "true" : "false"); box.appendChild(row);
+      if (openPart !== place) return;
+      var ol = el("ul", "mt-keys");
+      list.forEach(function (k) {
+        var li = el("li", k.open ? "open" : "shut");
+        li.appendChild(el("i", "lk-icon" + (k.open ? " open" : "")));
+        var w = el("div"); w.appendChild(el("b", null, k.name)); w.appendChild(el("small", null, k.gives)); li.appendChild(w);
+        var words = k.open ? "Open" : (k.parts || []).length ? k.parts.map(function (p) { return p.word + " " + DolBoard.needWords(p); }).join(k.any ? " or " : " and ") : k.hint;
+        li.appendChild(el("em", null, words + (!k.open && k.hint && (k.parts || []).length ? ". " + k.hint : "")));
+        ol.appendChild(li);
+      });
+      box.appendChild(ol);
+    });
     return box;
   }
 
@@ -199,6 +227,7 @@
     grid.appendChild(tb);
     grid.appendChild(storesBox(slots));
     board.appendChild(grid);
+    var tree = treeBox(); if (tree) board.appendChild(tree);
     layer.appendChild(board);
     board.scrollTop = keep;
   }

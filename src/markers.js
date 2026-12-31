@@ -416,7 +416,7 @@ var DolMarkers = (function () {
     }
     ids.forEach(function (id) {
       var actions = [];
-      if (typeof DolPlay.townActions === "function") { try { actions = DolPlay.townActions(id) || []; } catch (e) { actions = []; } }
+      if (typeof DolPlay.townActions === "function") { try { actions = (DolPlay.townActions(id) || []).filter(function (a) { return !a.locked; }); } catch (e) { actions = []; } }
       var placed = draft.filter(function (o) { return o.town === id; }).length;
       var info = townInfo[id] = { sectors: {}, ordered: {} };
       fits[id] = {};

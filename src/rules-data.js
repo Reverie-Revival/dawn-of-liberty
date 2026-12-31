@@ -408,6 +408,71 @@ var DolRules = (function () {
   R.PICKS_PER_TAB = 1;
   R.HOMEMADE = 2;                  // in a boycott you join, Imported Goods cannot be bought: homemade ones cost this many times the buying price
 
+  // ---------------------------------------------------------------------------------------------------------
+  // UNLOCKS (chunk 3 of the cohesion plan): a few choices open in 1763, more every year. One table, one rule: a choice is open, or it is a
+  // locked card that says how to open it, or it is not shown at all. Keys are judged on the colony as it stands (so a deed done this year opens
+  // its card next year) and, once met, are written in c.op and never lock again. Anything not in this table is open from the start.
+  //   place, tab: where its card belongs. deed: the parts of the key (kinds as in R.ROADS, plus played, hosted, aided, friend, smuggled, mission);
+  //   any: true = one part is enough. gives: what you would get. go: [part, tab] the button on the locked card takes you to, with goWord on it.
+  //   hint: one more plain line. from: the first year it exists (never shown, counted or hinted before). once: ys = only shown after that.
+  //   cash: only for colonies that have a cash crop. closed: the key of a whole part.
+  // ---------------------------------------------------------------------------------------------------------
+  function key(id, place, t, name, gives, deed, go, goWord, more) {
+    var u = { id: id, place: place, tab: t, name: name, gives: gives, deed: deed, go: go, goWord: goWord };
+    Object.keys(more || {}).forEach(function (k) { u[k] = more[k]; });
+    return u;
+  }
+  function lvl(sector, at, word) { return { kind: "level", sector: sector, at: at, word: word }; }
+  R.UNLOCKS = [
+    // the three parts that start closed
+    key("part:militia", "militia", "defense", "Militia", "Musters and drill: Defense and Service.", [lvl("militia", 1, "militia green")], ["militia", "build"], "Build a militia green", { closed: true }),
+    key("part:frontier", "frontier", "acts", "Frontier", "Furs, western land, envoys, rangers and forts.", [{ kind: "act", id: "survey", word: "a western survey" }], ["frontier", "acts"], "Survey the western lands", { closed: true }),
+    key("part:mission", "mission", "mission", "Secret Mission", "A secret goal of your own, and Extra hands.", [{ kind: "played", at: 1, word: "years finished" }], null, "", { closed: true, hint: "Finish your first year." }),
+    // Treasury
+    key("act:loan", "treasury", "money", "A loan office", "Coin and Food every year.", [{ kind: "coin", at: 40, word: "Coin in the chest" }], ["treasury", "books"], "See your Coin"),
+    // Trade and Works
+    key("sector:mills", "trade", "build", "Mills", "Rum of your own.", [lvl("farms", 2, "farms level")], ["trade", "build"], "Build farms"),
+    key("sector:trading", "trade", "build", "Trading house", "Imported Goods and Coin.", [{ kind: "swaps", at: 1, word: "swaps made" }], ["trade", "swaps"], "Make a swap"),
+    key("sector:fisheries", "trade", "build", "Fishery", "Food and Coin from the sea.", [lvl("lumber", 1, "lumber camp")], ["trade", "build"], "Build a lumber camp"),
+    key("sector:shipyards", "trade", "build", "Shipyard", "Ships and Coin.", [lvl("lumber", 1, "lumber camp")], ["trade", "build"], "Build a lumber camp"),
+    key("act:granary", "trade", "market", "A public granary", "A poor harvest hurts half as much.", [lvl("farms", 2, "farms level")], ["trade", "build"], "Build farms"),
+    key("london", "trade", "ships", "London shipments", "Your cash crop becomes Imported Goods.", [lvl("trading", 1, "trading house")], ["trade", "build"], "Build a trading house", { cash: true }),
+    key("law:trade:smuggleLittle", "trade", "market", "Smuggle a little", "Untaxed Coin, and more suspicion.", [lvl("trading", 1, "trading house"), lvl("shipyards", 1, "shipyard")], ["trade", "build"], "Build a trading house", { any: true }),
+    key("law:trade:smuggleLot", "trade", "market", "Smuggle a lot", "Much more untaxed Coin, and much more suspicion.", [{ kind: "smuggled", at: 1, word: "years of smuggling a little" }], ["trade", "market"], "See the trade rules"),
+    // The People
+    key("act:inoculate", "people", "acts", "Smallpox inoculation", "More people, and protection from smallpox.", [{ kind: "act", id: "relief", word: "poor relief" }], ["people", "acts"], "Fund poor relief"),
+    key("act:printer", "people", "acts", "A public printer", "Influence, Patriot feeling, and the grammar school.", [lvl("schools", 1, "dame school")], ["people", "build"], "Build a dame school"),
+    key("act:market", "people", "acts", "Fair market days", "Happier towns and stall fees.", [lvl("farms", 2, "farms level")], ["trade", "build"], "Build farms"),
+    // The Assembly
+    key("law:stance:defy", "assembly", "answer", "Defy Britain", "Service and Patriot feeling, and more suspicion.", [{ kind: "hosted", at: 1, word: "Assemblies hosted" }], ["assembly", "acts"], "Host the Assembly"),
+    key("act:resolves", "assembly", "acts", "Resolves against the Acts", "Patriot feeling and Influence.", [], ["assembly", "acts"], "", { from: 1764 }),
+    key("act:committee", "assembly", "acts", "A Committee of Correspondence", "Unity and Influence every year.", [], ["assembly", "acts"], "", { from: 1772 }),
+    // Diplomacy
+    key("aid:10", "letters", "send", "Bigger aid: 10 Coin", "More Service and thanks.", [{ kind: "aided", at: 1, word: "gifts sent" }], ["letters", "send"], "Send aid"),
+    key("aid:15", "letters", "send", "Bigger aid: 15 and 20 Coin", "Much more Service and thanks.", [{ kind: "friend", at: 1, word: "friends" }], ["trade", "swaps"], "Make a swap", { hint: "Swaps make friends." }),
+    key("venture", "letters", "ventures", "A joint venture", "Coin and Influence every year.", [{ kind: "swaps", at: 2, word: "swaps made" }], ["trade", "swaps"], "Make a swap"),
+    key("act:grant", "letters", "britain", "A royal land grant", "Coin now, rents, and royal estates.", [{ kind: "stat", key: "fav", at: 20, word: "Crown Favor" }], ["assembly", "answer"], "Choose your answer", { hint: "Obeying Britain wins Crown Favor." }),
+    // Frontier (all of it behind the survey)
+    key("act:rangers", "frontier", "acts", "Frontier rangers", "Defense every year and a calmer frontier.", [lvl("militia", 2, "militia level")], ["militia", "build"], "Build the militia"),
+    key("act:treaty", "frontier", "trust", "A treaty", "Furs every year and a calmer frontier.", [{ kind: "stat", key: "nt", at: 20, word: "Native trust" }], ["frontier", "trust"], "Send envoys"),
+    key("act:fort", "frontier", "acts", "A frontier fort", "Defense and Frontier Peace.", [lvl("militia", 2, "militia level")], ["militia", "build"], "Build the militia", { hint: "It takes Timber to raise." }),
+    // Secret Mission
+    key("slot", "mission", "slots", "Extra hands", "One more pick a year, anywhere.", [{ kind: "mission", at: 2, word: "Mission steps" }], ["mission", "mission"], "Take a Mission step")
+  ];
+  // Every Power is a key too: its own deed (R.ROADS). Only the next rung of a road is ever shown.
+  var POWER_PART = { treasury: "treasury", trade: "trade", people: "people", crown: "assembly", liberty: "assembly", allies: "letters", militia: "militia", frontier: "frontier" };
+  R.ROADS.forEach(function (road) {
+    if (road.slots) return;
+    road.rungs.forEach(function (rg, n) {
+      var place = POWER_PART[road.id];
+      var u = key("pw:" + road.id + ":" + (n + 1), place, "powers", rg.name, rg.what, rg.deed, [place, "powers"], "", { road: road.id, rung: n + 1 });
+      if (road.id === "liberty" && n === 1) u.once = "ys";            // shown once you have joined a boycott
+      if (road.id === "liberty" && n === 2) u.from = 1772;            // its deed exists from 1772
+      R.UNLOCKS.push(u);
+    });
+  });
+  R.LOCKED_SHOWN = 2;              // locked cards a part shows at once: the two closest to opening
+
   R.AID_AMOUNTS = [5, 10, 15, 20]; // Coin sizes allowed for aid
   R.AID_MAX_PER_YEAR = 2;
   // FRIENDS AND RIVALS (chunk 6): each colony's standing with each other colony, -max to +max, both sides the same. Trading, ventures and aid raise it;
@@ -642,7 +707,7 @@ var DolRules = (function () {
   // missions: two draft secret Missions (the seed picks one). check = what must be true at the end:
   //   ["sector", id, level] | ["leaders", n] | ["service", points] | ["popGrowth", ratio] | ["defense", n] | ["boycott", years]
   R.COLONIES = [
-    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 1.047, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
+    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 0.946, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
       sectors: [1, 0, 1, 2, 1, 0, 0, 0, 1], pat: 32, con: 58, sus: 8, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Supply the masts and spars of the fleet", check: ["sector", "lumber", 3] },
                  { text: "Found a school the whole colony can use", check: ["sector", "schools", 2] }] },
@@ -650,11 +715,11 @@ var DolRules = (function () {
       sectors: [1, 0, 2, 1, 2, 2, 2, 1, 1], pat: 42, con: 54, sus: 14, faith: "Congregational", faithTight: 2, personality: "Radical",
       missions: [{ text: "Be the voice of the town meetings: gather three leaders", check: ["leaders", 3] },
                  { text: "Lead the Congress with the most Service", check: ["service", 9] }] },
-    { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 1.102, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
+    { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 0.971, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
       sectors: [1, 0, 2, 0, 2, 2, 2, 0, 0], pat: 42, con: 56, sus: 14, faith: "Baptist and many faiths", faithTight: 0, personality: "Radical",
       missions: [{ text: "Make Newport the busiest port", check: ["sector", "trading", 4] },
                  { text: "Distill the best rum on the coast", check: ["sector", "mills", 3] }] },
-    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 1.016, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
+    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 1.036, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
       sectors: [3, 0, 1, 1, 1, 1, 1, 1, 1], pat: 34, con: 60, sus: 6, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Fill the valley with farms", check: ["sector", "farms", 4] },
                  { text: "Raise the colony's people by a third", check: ["popGrowth", 1.35] }] },
@@ -662,19 +727,19 @@ var DolRules = (function () {
       sectors: [2, 0, 0, 1, 1, 0, 3, 1, 0], pat: 24, con: 56, sus: 6, faith: "Dutch Reformed and Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make New York the hub of the colonies", check: ["sector", "trading", 4] },
                  { text: "Grow the colony by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 1.056, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
+    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 1.004, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
       sectors: [3, 0, 0, 1, 0, 0, 1, 1, 1], pat: 26, con: 60, sus: 4, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Bridge the two big cities: grow trade and farms", check: ["sector", "trading", 3] },
                  { text: "Keep the militia ready", check: ["defense", 55] }] },
-    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 1.035, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
+    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 1.098, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
       sectors: [3, 0, 0, 1, 1, 0, 2, 2, 0], pat: 20, con: 62, sus: 4, faith: "Quaker and many faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Print the news for all colonies", check: ["sector", "schools", 3] },
                  { text: "Welcome the most newcomers", check: ["popGrowth", 1.35] }] },
-    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.802, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
+    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.868, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
       sectors: [2, 0, 0, 0, 0, 1, 1, 0, 1], pat: 22, con: 60, sus: 3, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Be the steady friend of every colony", check: ["service", 18] },
                  { text: "Build a school and a press", check: ["sector", "schools", 2] }] },
-    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.158, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
+    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.101, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
       sectors: [1, 2, 0, 1, 1, 0, 1, 0, 1], pat: 28, con: 58, sus: 6, faith: "Anglican and Catholic", faithTight: 1, personality: "Moderate",
       missions: [{ text: "Keep the tobacco fields growing", check: ["sector", "plantations", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
@@ -690,7 +755,7 @@ var DolRules = (function () {
       sectors: [1, 2, 0, 1, 0, 0, 1, 1, 0], pat: 30, con: 58, sus: 6, faith: "Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make Charles Town a rich port", check: ["sector", "trading", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.981, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
+    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 1.021, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
       sectors: [1, 1, 0, 1, 0, 0, 0, 0, 1], pat: 12, con: 56, sus: 2, faith: "Anglican", faithTight: 1, personality: "Loyal-leaning",
       missions: [{ text: "Grow the youngest colony", check: ["popGrowth", 1.5] },
                  { text: "Build up the militia on the frontier", check: ["defense", 50] }] }

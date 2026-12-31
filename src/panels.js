@@ -188,13 +188,18 @@
     // Each fact is asked for once per render and handed down (meters() already holds the order counts).
     const legal = DolPlay.legal(), m = DolPlay.meters(), chk = DolPlay.check(), D = DESK_BY_KEY[desk];
     ghostClear();
-    const make = desk === "treasury" ? treasuryBoard : desk === "mission" ? missionBoard : desk === "trade" ? tradeBoard : placeBoard;
-    const spec = make(D, legal, m, chk, m.orders);
-    spec.key = D.key; spec.title = D.title; spec.onClose = hide; spec.notice = notice;
     let part = null; try { part = DolPlay.tabState().filter(function (x) { return x.id === D.key; })[0] || null; } catch (x) { part = null; }
-    if (part) {
+    const make = desk === "treasury" ? treasuryBoard : desk === "mission" ? missionBoard : desk === "trade" ? tradeBoard : placeBoard;
+    const closed = !!part && part.closed;
+    const spec = closed ? closedBoard(D, chk) : make(D, legal, m, chk, m.orders);
+    if (!closed) {
+      const fresh = newLine(D.key); if (fresh) spec.body.insertBefore(fresh, spec.body.firstChild);
+      spec.body.appendChild(nextToOpen(D.key, spec.tab));
+    }
+    spec.key = D.key; spec.title = D.title; spec.onClose = hide; spec.notice = notice;
+    if (part && !closed) {
       const by = {}; part.tabs.forEach(function (t) { by[t.id] = t.state; });
-      spec.tabs = (spec.tabs || []).map(function (t) { return { id: t.id, name: t.name, state: by[t.id] }; });
+      spec.tabs = (spec.tabs || []).filter(function (t) { return by[t.id] !== undefined; }).map(function (t) { return { id: t.id, name: t.name, state: by[t.id] }; });
       spec.foot = partFoot(part);
     }
     const body = DolBoard.draw(p, spec);
@@ -205,6 +210,45 @@
       if (again) again.focus({ preventScroll: true });
     }
   }
+  // ---- Locked things on a board (rules-data.js R.UNLOCKS) --------------------------------------------------------------
+  function playbookLink() { return keyed(button("See everything in the Playbook", "small tlink lk-all", function () { hide(); if (typeof DolMat !== "undefined") DolMat.open(); }), "playbook"); }
+  // "Next to open": the two locked cards of this part closest to opening. The gold button takes you to the deed.
+  function nextToOpen(key, tab) {
+    const box = el("section", "lk-next"); box.setAttribute("data-tut", "next-to-open");
+    let list = []; try { list = DolPlay.unlocks(key).slice(0, DolSim.rules.LOCKED_SHOWN); } catch (x) { list = []; }
+    if (list.length) box.appendChild(el("h4", "dgroup", "Next to open"));
+    const row = el("div", "lk-row2");
+    list.forEach(function (info) {
+      const go = info.go, there = !!go && go[0] === key && go[1] === tab, reachable = !!go && !there && (!DolPlay.partOpen(go[0]) || DolPlay.tabShown(go[0], go[1]));
+      row.appendChild(DolBoard.lockedCard(info, { onGo: reachable ? function () { showBoard(go[0], go[1]); } : null }));
+    });
+    if (list.length) box.appendChild(row);
+    box.appendChild(playbookLink());
+    return box;
+  }
+  // A closed part shows one card, its own key, and the thing that opens it. Trouble can still be answered.
+  function closedBoard(D, chk) {
+    const body = el("div"), draft = DolPlay.draft(), ents = deskEntries(D.key);
+    const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
+    if (chk && chk.ok === false) body.appendChild(el("p", "dnotice", (chk.errors || []).join(" ")));
+    trouble.forEach(function (t) { body.appendChild(eventCard(t, ents.colony)); });
+    let info = null; try { info = DolPlay.unlocks(D.key)[0]; } catch (x) { info = null; }
+    body.appendChild(el("p", "lk-closed", "This part is not open yet."));
+    if (info) body.appendChild(DolBoard.lockedCard(info));
+    const deeds = el("div", "tr-col"); deeds.setAttribute("data-tut", "orders-" + D.key);
+    if (D.key === "frontier") ents.colony.filter(function (e) { return e.id === "act:survey"; }).forEach(function (e) { deeds.appendChild(entryTile(e, { what: true })); });
+    if (D.key === "militia") groupBuilds(ents.towns).filter(function (g) { return g.sector === "militia"; }).forEach(function (g) { deeds.appendChild(buildCard(g, draft, DolPlay.legal())); });
+    body.appendChild(deeds);
+    body.appendChild(playbookLink());
+    return { body: body };
+  }
+  // What opened in this part this year and has not been looked at yet. Leaving the part marks it looked at.
+  function newLine(key) {
+    let list = []; try { list = DolPlay.news(key); } catch (x) { list = []; }
+    if (!list.length) return null;
+    const p = el("p", "lk-new"); p.appendChild(el("b", null, "New")); p.appendChild(el("span", null, list.map(function (k) { return k.name; }).join(", "))); return p;
+  }
+  function seePart(key) { if (!key) return; try { DolPlay.seeNew(key); } catch (x) { /* no game */ } }
   // The six places that have not had their own board yet keep their desk, under the same header, scrolling.
   function plainBoard(D, legal, m, chk, used) {
     const body = el("div");
@@ -218,7 +262,8 @@
   function entryTile(e, opts) {
     const o = opts || {}, f = DolActions.facts(e), mine = DolActions.inDraft(e), undo = mine && !!e.order && e.kind !== "build";
     const off = e.legal === false && !mine;
-    const tag = e.policy ? (mine ? "\u2713 Your law" : "") : mine && undo ? "\u2713 In your orders" : off && e.current ? "In place" : "";
+    let fresh = false; try { fresh = DolPlay.isNew(e); } catch (x) { fresh = false; }
+    const tag = e.policy ? (mine ? "\u2713 Your law" : fresh ? "New" : "") : mine && undo ? "\u2713 In your orders" : off && e.current ? "In place" : fresh ? "New" : "";
     const more = o.more === false || typeof DolCards === "undefined" || !DolCards.foldout ? null : DolCards.foldout([e], o.ctx || {}, { noTut: !o.tut });
     const sub = [o.pick || o.sub ? o.sub : "", o.what ? e.what : ""].filter(Boolean).join(" ");
     return DolBoard.tile({ key: "act:" + e.id, name: o.name || e.label, tag: tag, sub: sub, facts: f, on: mine, off: off, radio: o.radio,
@@ -272,11 +317,14 @@
     const T = typeof T13 !== "undefined" ? T13 : null;
     return T && T.TOWNS ? T.TOWNS.filter(function (t) { return DolPlay.mapId(t.colony) === DolPlay.player(); }) : [];
   }
+  // Is this choice still shut? Shut things are never offered as tiles; they appear only as locked cards.
+  function lockedNow(e) { try { return !!(e.policy ? DolPlay.lockOf({ policy: e.policy }) : e.order && DolPlay.lockOf(e.order)); } catch (x) { return false; } }
+  function openOnes(list) { return list.filter(function (e) { return !lockedNow(e); }); }
   // The entries on one desk: { colony: [...], towns: [{ id, name, entries }] }.
   function deskEntries(key) {
-    const out = { colony: actionsFor("colony", {}).filter(function (e) { return deskOfEntry(e) === key; }), towns: [] };
+    const out = { colony: openOnes(actionsFor("colony", {}).filter(function (e) { return deskOfEntry(e) === key; })), towns: [] };
     if (DESK_TOWNS[key]) myTowns().forEach(function (t) {
-      const list = actionsFor("town", { town: t.id }).filter(function (e) { return deskOfEntry(e) === key; });
+      const list = openOnes(actionsFor("town", { town: t.id }).filter(function (e) { return deskOfEntry(e) === key; }));
       if (list.length) out.towns.push({ id: t.id, name: t.name, entries: list });
     });
     return out;
@@ -353,7 +401,7 @@
     else box.appendChild(keyed(button(part.started ? "Settle and next" : "Carry on", "bd-settle", function () {
       DolPlay.settle(part.id); notice = "";
       const at = DESKS.map(function (d) { return d.key; }).indexOf(part.id);
-      const next = DESKS.slice(at + 1).concat(DESKS.slice(0, at)).filter(function (d) { return !DolPlay.isSettled(d.key); })[0];
+      const next = DESKS.slice(at + 1).concat(DESKS.slice(0, at)).filter(function (d) { return !DolPlay.isSettled(d.key) && DolPlay.partOpen(d.key); })[0];
       if (next) { changed(); showScreen("desk-" + next.key); } else { hide(); changed(); }
     }), "settle"));
     return box;
@@ -450,6 +498,8 @@
       : "This colony has no open frontier, so there is no furs trade here, but trust still lowers the raid risk."));
     const ol = el("ol"); let nextMarked = false;
     f.chain.forEach(function (st) {
+      const own = entries.filter(function (x) { return x.id === CHAIN_ENTRY[st.id]; })[0];
+      if (!st.done && !own && CHAIN_ENTRY[st.id] && lockedNow({ order: { type: "act", act: CHAIN_ENTRY[st.id].split(":")[1] } })) return;     // still shut: its locked card is under "Next to open"
       const li = el("li", st.done ? "done" : !nextMarked ? "next" : ""); if (!st.done) nextMarked = true;
       li.appendChild(el("b", null, st.name + (st.done && st.id !== "west" ? " (in place)" : "")));
       li.appendChild(el("small", null, st.note));
@@ -667,7 +717,9 @@
     if (good === "cash" || good === "furs") out.push("the autumn market: sold for Coin");
     return out.join("; ");
   }
-  function boardTabOf(key, list) { return list.some(function (t) { return t.id === boardTab[key]; }) ? boardTab[key] : list[0].id; }
+  // A tab is hidden until its first choice opens.
+  function shownTabs(key, list) { const out = list.filter(function (t) { try { return DolPlay.tabShown(key, t.id); } catch (x) { return true; } }); return out.length ? out : list; }
+  function boardTabOf(key, all) { const list = shownTabs(key, all); return list.some(function (t) { return t.id === boardTab[key]; }) ? boardTab[key] : list[0].id; }
   function pickTab(key, id) { boardTab[key] = id; goodOpen = null; notice = ""; scrollReset = true; renderPanel(); }
   function holdChosen(good, legal, draft) {
     const key = "hold_" + good;
@@ -738,7 +790,7 @@
     const chosen = holdChosen(g.good, legal, draft);
     head.appendChild(holdSwitch(g.good, g.name, chosen));
     box.appendChild(head);
-    if (g.good === "cash" || g.good === "imports") actionsFor("colony", {}).filter(function (x) { return x.order && x.order.type === "london"; }).forEach(function (x) { box.appendChild(entryTile(x, { what: true })); });
+    if (g.good === "cash" || g.good === "imports") actionsFor("colony", {}).filter(function (x) { return x.order && x.order.type === "london" && !lockedNow(x); }).forEach(function (x) { box.appendChild(entryTile(x, { what: true })); });
     const facts = el("dl", "gd-facts");
     const fact = function (k, v, cls) { facts.appendChild(el("dt", null, k)); facts.appendChild(el("dd", cls, v)); };
     fact("Its job", GOOD_JOB[g.good]);
@@ -860,7 +912,7 @@
       if (ladder) body.appendChild(ladder);
     } else body.appendChild(el("p", "bd-foot", "Only you know it."));
     return { tabs: MISSION_TABS, tab: tab, onTab: function (id) { pickTab("mission", id); }, body: body,
-      road: tab === "mission" ? DolBoard.roadNode(road, function () { pickTab("mission", "slots"); }) : null };
+      road: tab === "mission" && DolPlay.tabShown("mission", "slots") ? DolBoard.roadNode(road, function () { pickTab("mission", "slots"); }) : null };
   }
 
   // ---- 3d. The five other boards (chunks 8 to 10): tabs, and pages of up to three tiles, so nothing has to be scrolled ------------
@@ -914,7 +966,7 @@
     return DolPowers.ladder(id, function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); });
   }
   function placeBoard(D, legal, m, chk) {
-    const tabs = PLACE_TABS[D.key], ents = deskEntries(D.key), draft = DolPlay.draft();
+    const tabs = shownTabs(D.key, PLACE_TABS[D.key]), ents = deskEntries(D.key), draft = DolPlay.draft();
     const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === D.key; }) : [];
     const answering = {}; trouble.forEach(function (t) { t.responses.forEach(function (id) { answering[id] = true; }); });
     const tab = boardTabOf(D.key, tabs), here = tabs.filter(function (t) { return t.id === tab; })[0], body = el("div");
@@ -1060,6 +1112,16 @@
     c.appendChild(grid);
     if (live && typeof DolJuice !== "undefined") DolJuice.yearCoins(grid.firstChild, r.before.coin, r.after.coin, num);
     const rl = rankLine(r); if (rl) c.appendChild(rl);
+    // What opened: the lock pops.
+    if (r.opened && r.opened.length) {
+      const box = el("div", "nowopen"); box.appendChild(el("h3", null, "Now open"));
+      r.opened.forEach(function (k, i) {
+        const row = el("p", live ? "pop" : null); if (live) row.style.animationDelay = (0.25 + i * 0.18) + "s";
+        row.appendChild(el("i", "lk-icon open")); row.appendChild(el("b", null, k.name));
+        const where = DESK_BY_KEY[k.place] ? DESK_BY_KEY[k.place].title : ""; if (where !== k.name) row.appendChild(el("span", null, where)); box.appendChild(row);
+      });
+      c.appendChild(box);
+    }
     // The year's three goals: a star for each one met (they add no points).
     if (r.goals && r.goals.length) {
       const box = el("div", "goalstars"); box.appendChild(el("h3", null, "Your goals: " + r.goals.filter(function (g) { return g.done; }).length + " of " + r.goals.length + " stars"));
@@ -1208,16 +1270,19 @@
     const groups = {}; groupBuilds(ents.towns).forEach(function (g) { groups[g.sector] = g; });
     if (tradeAt.kind && groups[tradeAt.kind]) { kindPage(body, groups[tradeAt.kind], pk); return; }
     tradeAt.kind = null;
-    const PER = 4, pages = Math.ceil((KINDS.length + 1) / PER), page = Math.max(0, Math.min(pages - 1, tradeAt.build));
+    const levels = DolPlay.legal().invest, topped = function (sector) {
+      const lv = levels.filter(function (x) { return x.sector === sector; })[0];
+      return !!lv && lv.level >= DolSim.sectorMax(DolSim.rules.SECTORS.map(function (s) { return s.id; }).indexOf(sector));
+    };
+    const kinds = KINDS.filter(function (sector) { return groups[sector] || topped(sector); });     // shut and never-possible kinds are left out
+    const PER = 4, pages = Math.ceil((kinds.length + 1) / PER), page = Math.max(0, Math.min(pages - 1, tradeAt.build));
     const grid = el("div", "tr-grid"); grid.setAttribute("data-tut", "builds-trade");
     const limit = buyNote();
-    KINDS.concat(["limit"]).slice(page * PER, page * PER + PER).forEach(function (sector) {
+    kinds.concat(["limit"]).slice(page * PER, page * PER + PER).forEach(function (sector) {
       if (sector === "limit") { grid.appendChild(limitTile(limit)); return; }
       const g = groups[sector], name = KIND_SHORT[sector];
       if (!g) {
-        const lv = DolPlay.legal().invest.filter(function (x) { return x.sector === sector; })[0];
-        const top = !!lv && lv.level >= DolSim.sectorMax(DolSim.rules.SECTORS.map(function (s) { return s.id; }).indexOf(sector));
-        const t = DolBoard.tile({ key: "kind:" + sector, name: name, sub: top ? "Built as high as it goes." : "No town of yours suits it.", off: true, nav: true, press: function () {} });
+        const t = DolBoard.tile({ key: "kind:" + sector, name: name, sub: "Built as high as it goes.", off: true, nav: true, press: function () {} });
         grid.appendChild(t); return;
       }
       const mine = pk && pk.entry.order && pk.entry.order.sector === sector ? g.picks.filter(function (p) { return p.entry.id === pk.entry.id; })[0] : null;
@@ -1370,6 +1435,7 @@
     const col = el("div", "tr-col"); col.setAttribute("data-tut", "powers-trade");
     if (road && DolActions.powerEntry) road.rungs.forEach(function (rg, n) {
       const e = DolActions.powerEntry("trade", n); if (!e) return;
+      if (!rg.owned && !rg.ordered && !(rg.next && keyOpen("pw:trade:" + (n + 1)))) return;
       const f = DolActions.facts(e), choose = !rg.owned && !rg.ordered && rg.route && rg.next && rg.met;
       const t = DolBoard.tile({ key: "power:" + (n + 1), name: ["I", "II", "III"][n] + ". " + rg.name, tag: rg.owned ? "\u2713 Yours" : rg.ordered ? "\u2713 In your orders" : "", facts: f,
         on: rg.owned || rg.ordered, off: !rg.owned && !rg.ordered && !e.legal && !choose, nav: rg.owned || choose,
@@ -1384,6 +1450,7 @@
     body.appendChild(col);
   }
 
+  function keyOpen(id) { try { return DolPlay.keys().some(function (k) { return k.id === id && k.open; }); } catch (x) { return false; } }
   function tradeBoard(D, legal, m, chk) {
     const ents = deskEntries("trade"), draft = DolPlay.draft(), body = el("div");
     const trouble = typeof DolActions !== "undefined" && DolActions.events && DolActions.events().some(function (x) { return x.desk === "trade"; });
@@ -1397,7 +1464,7 @@
     else tradePowersTab(body);
     let road = null; try { road = DolPlay.road("trade"); } catch (x) { road = null; }
     return { tabs: TRADE_TABS, tab: tab, onTab: function (id) { tradeAt.kind = null; tradeAt.road = false; pickTab("trade", id); }, body: body,
-      road: DolBoard.roadNode(road, function () { tradeAt.road = true; pickTab("trade", "powers"); }) };
+      road: DolPlay.tabShown("trade", "powers") ? DolBoard.roadNode(road, function () { tradeAt.road = true; pickTab("trade", "powers"); }) : null };
   }
 
   // ---- 3d. The bottom bar and the Council row ----------------------------------------------------------------------------------
@@ -1697,7 +1764,7 @@
     let n = 0;
     draft.list.forEach(function (o, i) { if (o.type === "slot") return; const e = slotEl(o, i, costOf(o, legal)); if (!n++) e.setAttribute("data-tut", "tray-slot"); box.appendChild(e); });
     if (!n) { const e = emptySlot(); e.setAttribute("data-tut", "tray-slot"); box.appendChild(e); }
-    if (used.locked.length) box.appendChild(lockedSlot(used.locked[0], true, coinLeft));
+    if (used.locked.length && DolPlay.tabShown("mission", "slots")) box.appendChild(lockedSlot(used.locked[0], true, coinLeft));
   }
 
   // What needs you in each place, for the little red counts: unread letters, trouble, and not being able to pay.
@@ -1738,15 +1805,18 @@
     const parts = partsNow();
     DESKS.forEach(function (d) {
       const on = openId === d.key, part = parts[d.key];
+      const shut = !!part && part.closed, fresh = !!part && part.fresh > 0;
       const bt = button("", "tbtn tdesk" + (on ? " on" : "") + partClass(part), function () { showScreen("desk-" + d.key); });
       bt.appendChild(iconEl(d.icon, 24)); bt.appendChild(el("span", "tlab", d.name));
-      if (part) bt.appendChild(el("span", "tcount", part.done + "/" + part.total));
+      if (shut) bt.appendChild(el("i", "lk-icon tlock"));
+      else if (part) bt.appendChild(el("span", "tcount", part.done + "/" + part.total));
+      if (fresh) bt.appendChild(el("i", "tspark"));
       const need = needs[d.key];
       if (need) bt.appendChild(el("span", "pbadge", String(need.n)));
       else if (part && part.settled) bt.appendChild(el("span", "pbadge did", "\u2713"));
       keyed(bt, "door:" + d.key);
       bt.setAttribute("data-tut", "desk-" + d.key); bt.title = d.name + ": " + (need ? need.why.join(". ") + "." : d.blurb);
-      bt.setAttribute("aria-label", d.name + (need ? ". " + need.why.join(". ") : "")); bt.setAttribute("aria-pressed", on ? "true" : "false");
+      bt.setAttribute("aria-label", d.name + (shut ? ". Not open yet" : "") + (fresh ? ". Something new" : "") + (need ? ". " + need.why.join(". ") : "")); bt.setAttribute("aria-pressed", on ? "true" : "false");
       desks.appendChild(bt);
     });
     bot.appendChild(desks);
@@ -1823,12 +1893,14 @@
     DESKS.forEach(function (d) {
       const list = chosen[d.key] || [], need = needs[d.key], part = parts[d.key];
       const b = keyed(button("", "hm-part" + partClass(part) + (need ? " need" : ""), function () { showDecisions(d.key); }), "home:" + d.key);
+      const shut = !!part && part.closed, fresh = !!part && part.fresh > 0;
+      let key1 = null; if (shut) { try { key1 = DolPlay.unlocks(d.key)[0] || null; } catch (x) { key1 = null; } }
       b.appendChild(iconEl(d.icon, 22));
       const words = el("span", "hm-words"); words.appendChild(el("b", null, d.name));
-      words.appendChild(el("span", "hm-state", need ? need.why[0] : (part ? part.done + " of " + part.total + " \u00b7 " : "") + (list.length ? list[0] + (list.length > 1 ? " +" + (list.length - 1) : "") : part && part.settled ? "Settled" : "No pick yet")));
+      words.appendChild(el("span", "hm-state", need ? need.why[0] : shut ? "To open: " + (key1 ? key1.goWord || key1.hint.replace(/\.$/, "") : "") : fresh ? "New things have opened" : (part ? part.done + " of " + part.total + " \u00b7 " : "") + (list.length ? list[0] + (list.length > 1 ? " +" + (list.length - 1) : "") : part && part.settled ? "Settled" : "No pick yet")));
       b.appendChild(words);
-      b.appendChild(el("i", "hm-mark", need ? "!" : part && part.settled ? "\u2713" : "\u203a"));
-      b.title = d.name + ": " + (need ? need.why.join(". ") : list.length ? list.join(", ") : d.blurb);
+      b.appendChild(el("i", need ? "hm-mark" : shut ? "lk-icon hm-mark" : fresh ? "tspark hm-mark" : "hm-mark", need ? "!" : shut || fresh ? "" : part && part.settled ? "\u2713" : "\u203a"));
+      b.title = d.name + ": " + (need ? need.why.join(". ") : shut ? "Not open yet." : list.length ? list.join(", ") : d.blurb);
       grid.appendChild(b);
     });
     body.appendChild(grid);
@@ -1972,7 +2044,7 @@
     const kind = openCardKind();
     if (kind && (kind === "town" || kind === "building" || window.innerWidth <= 900)) DolCards.close();
     const prev = openId;
-    if (prev && prev !== desk) emitScreen("close", prev);
+    if (prev && prev !== desk) { seePart(prev); emitScreen("close", prev); }
     if (prev !== desk) delete pickCache[desk];      // Randolph's pick is worked out afresh each time a desk opens
     openId = desk; ui.panel.hidden = false; renderPanel(); markOpen(); refreshTray();
     if (prev !== desk) emitScreen("open", desk);
@@ -1982,6 +2054,7 @@
   function hide() {
     tipHide();
     const k = openId; openId = null;
+    seePart(k);      // you have now looked at what was new there
     if (ui.panel) { ui.panel.textContent = ""; ui.panel.hidden = true; ui.panel.classList.remove("home"); }
     wide = false; notice = "";
     if (k) emitScreen("close", k);

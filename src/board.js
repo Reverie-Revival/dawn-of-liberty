@@ -158,7 +158,7 @@ var DolBoard = (function () {
     row("Costs", "costs", f.costs);
     row("Now", "now", f.now);
     if (f.why) box.appendChild(el("span", "tl-why", f.why));
-    else if (f.toward) row("Toward", "toward", [{ text: f.toward }]);
+    else if (f.toward) row("Opens", "toward", [{ text: f.toward }]);
     return box;
   }
   // PREVIEW: pointing at a tile shows ghost numbers (panels.js draws them on the goods bar and the board's meter). A finger has no hover,
@@ -196,6 +196,35 @@ var DolBoard = (function () {
     (o.extra || []).forEach(function (n) { if (n) t.appendChild(n); });
     return t;
   }
+
+  // ---- 3c. THE ONE LOCKED CARD: closed parts, "Next to open", and anything else still shut are all drawn by this -----------------
+  // How far a key is, in words. An act is done or not; everything else is a count.
+  function needWords(p) { return p.kind === "act" ? (p.have >= p.need ? "done" : "not yet") : Math.floor(p.have) + " of " + p.need; }
+  // One step away: nothing left needs more than one more thing (or, for a number like Favor, three quarters there).
+  function oneStep(info) {
+    var parts = info.parts || []; if (!parts.length) return false;
+    var close = function (p) { return p.need - p.have <= 1 || (p.kind === "stat" && p.have >= 0.75 * p.need); };
+    return info.any ? parts.some(close) : parts.every(close);
+  }
+  // info: one entry of DolPlay.unlocks(part). opts: { onGo } adds the gold button that takes you to the deed.
+  function lockedCard(info, opts) {
+    var o = opts || {}, c = el("div", "lk" + (oneStep(info) ? " near" : ""));
+    c.dataset.key = "lock:" + info.id;
+    var top = el("span", "lk-top"); top.appendChild(el("i", "lk-icon")); top.appendChild(el("b", null, info.name)); c.appendChild(top);
+    if (info.gives) { var g = el("p", "lk-get"); g.appendChild(el("span", "lk-k", "You would get")); g.appendChild(document.createTextNode(info.gives)); c.appendChild(g); }
+    var need = el("div", "lk-need"); need.appendChild(el("span", "lk-k", "To open"));
+    (info.parts || []).forEach(function (p, i) {
+      if (i && info.any) need.appendChild(el("span", "lk-or", "or"));
+      var r = el("span", "lk-row"); r.appendChild(el("span", "lk-word", cap(p.word)));
+      var bar = el("span", "lk-bar"), fill = el("i"); fill.style.width = meterAt(p.have, 0, p.need || 1) + "%"; bar.appendChild(fill); r.appendChild(bar);
+      r.appendChild(el("span", "lk-n", needWords(p))); need.appendChild(r);
+    });
+    if (info.hint) need.appendChild(el("span", "lk-hint", info.hint));
+    c.appendChild(need);
+    if (o.onGo && info.goWord) { var go = button(info.goWord, "lk-go", o.onGo); go.dataset.key = "go:" + info.id; c.appendChild(go); }
+    return c;
+  }
+  function cap(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
 
   // ---- 4. The post tabs on the right edge: things you only read ------------------------------------------------------------------
   // One open at a time; pressing the open tab again closes it. Last year's news lives inside Letters.
@@ -244,6 +273,6 @@ var DolBoard = (function () {
     ["news:open", "news:close", "changed:close", "game:start"].forEach(function (n) { DolBus.on(n, function () { setTimeout(refreshPosts, 0); }); });
   }
 
-  var api = { places: BY_KEY, draw: draw, tile: tile, lines: lines, onGhost: null, pileRank: pileRank, rankWords: rankWords, fillsWords: fillsWords, meterAt: meterAt, roadNode: roadNode, refreshPosts: refreshPosts };
+  var api = { places: BY_KEY, draw: draw, tile: tile, lines: lines, onGhost: null, pileRank: pileRank, rankWords: rankWords, fillsWords: fillsWords, meterAt: meterAt, roadNode: roadNode, lockedCard: lockedCard, oneStep: oneStep, needWords: needWords, refreshPosts: refreshPosts };
   return api;
 })();

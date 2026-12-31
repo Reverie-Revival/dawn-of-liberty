@@ -16,7 +16,7 @@ function yearWith(s, seat, mine) {
   const ords = {}; IDS.forEach((id) => { ords[id] = id === seat ? mine : S.computerOrders(s, id); });
   return S.resolveYear(s, ords);
 }
-function fresh(seat, seed, year) { const s = S.newGame(seed || 3, { humans: [seat] }); if (year) s.year = year; return s; }
+function fresh(seat, seed, year) { const s = S.newGame(seed || 3, { humans: [seat] }); if (year) s.year = year; return S.openAll(s, seat); }      // the keys have their own test (unlocks.js)
 function part(g, id) { const p = g.parts.filter((x) => x.id === id)[0]; return p ? p.pct : 0; }
 
 // 1. THE GROWTH LINE adds up: the parts are the whole story, and the total equals the sum of its parts.

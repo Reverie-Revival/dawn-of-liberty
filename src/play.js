@@ -238,7 +238,7 @@ var DolPlay = (function () {
     stCache = null;
     pc = null; compOrders = null;
     G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null,
-      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null }, pins: [], settled: {}, lastPicks: [] };
+      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null }, pins: [], settled: {}, lastPicks: [], seen: {} };
     G.council = startingCouncil();
     seedTowns();
     return true;
@@ -251,7 +251,7 @@ var DolPlay = (function () {
     need();
     // "final" is the vote result (null until the vote), so a finished game cannot be voted again after a reload.
     store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final,
-      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars, pins: G.pins, settled: G.settled, lastPicks: G.lastPicks });
+      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars, pins: G.pins, settled: G.settled, lastPicks: G.lastPicks, seen: G.seen });
     return true;
   }
   // Save after a change, unless autosave is off (URL test options turn it off).
@@ -265,7 +265,7 @@ var DolPlay = (function () {
     try { state = sim().upgrade(sim().restore(s.snap)); eng(s.player); } catch (err) { return false; }
     stCache = null; pc = null; compOrders = null;
     G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
-      settled: s.settled && typeof s.settled === "object" ? s.settled : {}, lastPicks: Array.isArray(s.lastPicks) ? s.lastPicks : [],
+      settled: s.settled && typeof s.settled === "object" ? s.settled : {}, seen: s.seen && typeof s.seen === "object" ? s.seen : {}, lastPicks: Array.isArray(s.lastPicks) ? s.lastPicks : [],
       pins: Array.isArray(s.pins) ? s.pins.filter(function (x) { return typeof x === "string"; }) : [], built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null, goals: s.goals && s.goals.list ? s.goals : null, stars: s.stars && typeof s.stars.total === "number" ? s.stars : { total: 0, last: null } };
     G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
     repairTowns();
@@ -551,8 +551,9 @@ var DolPlay = (function () {
       var lvl = levels[k], top = lvl >= S.sectorMax(k), st = top ? null : S.stepInfo(G.state.year, levels, k, lvl, mySA());
       var needs = st ? townNeeds(t, st.needs) : [], nextNeeds = st ? townNeeds(t, st.nextNeeds) : [];
       var q = top ? null : S.investQuote(G.state, G.eid, sec.id, lvl), ok = !top, why = top ? "Already at the top level" : "", cost = q ? q.total : 0;
-      var unmet = needs.filter(function (n) { return n.met === false; });
-      if (unmet.length) { ok = false; why = /^Opens/.test(unmet[0].text) ? unmet[0].text : "Needs " + unmet.map(function (n) { return n.text.replace(/^Needs /, ""); }).join(" and "); }
+      var unmet = needs.filter(function (n) { return n.met === false; }), locked = !!sim().orderLock(G.state, G.eid, { type: "invest", sector: sec.id });
+      if (locked) { ok = false; why = sim().lockWords(G.state, G.eid, "sector:" + sec.id).replace(/^needs/, "Needs"); }
+      else if (unmet.length) { ok = false; why = /^Opens/.test(unmet[0].text) ? unmet[0].text : "Needs " + unmet.map(function (n) { return n.text.replace(/^Needs /, ""); }).join(" and "); }
       if (ok) {
         // Ask the engine about the draft PLUS this order, so the buttons never offer something addOrder will refuse.
         var next = copy(G.draft);
@@ -569,7 +570,7 @@ var DolPlay = (function () {
       }
       var e = { order: { type: "invest", sector: sec.id, town: t.id }, label: FITS[sec.id].label, sector: sec.id, town: t.id, townName: t.name, cost: cost,
         coin: q ? q.coin : 0, goods: q ? q.goods : [], level: lvl, legal: ok, why: why, fits: FITS[sec.id].fits,
-        tier: st ? st.tier : null, needs: needs, nextNeeds: nextNeeds };
+        tier: st ? st.tier : null, needs: needs, nextNeeds: nextNeeds, locked: locked };
       if (sec.id === "plantations") {
         var w = !!PLANT_WELCOME[t.id];
         e.welcome = { welcome: w, text: w ? t.name + " has long welcomed plantations." : t.name + " does not want plantations: building one here will upset the town." };
@@ -608,6 +609,9 @@ var DolPlay = (function () {
         st = { ti: ti, tier: { n: ti + 1, of: R.TIERS[sec.id].length, name: tier.name, nextName: null, opens: true }, needs: S.tierNeeds(G.state.year, levels, k, ti, mySA()) };
       } else if (!st.tier.opens) return;
       var needs = t ? townNeeds(t, st.needs) : st.needs.map(function (n) { return { text: n.text, met: n.met, kind: n.kind }; });
+      if (levels[k] === 0 && sim().orderLock(G.state, G.eid, { type: "invest", sector: sec.id }))      // its key comes first
+        needs = [{ text: sim().lockWords(G.state, G.eid, "sector:" + sec.id).replace(/^needs/, "Needs"), met: false }].concat(needs);
+      if (needs.some(function (n) { return n.text === "Not yet"; })) return;      // only a date will open it: say nothing
       var unmet = needs.filter(function (n) { return n.met === false; });
       if (!unmet.filter(function (n) { return n.text !== "Not yet"; }).length) return;              // nothing blocks it: it is not "coming soon", it is available now
       rows.push({ label: st.tier.name, sector: sec.id, tierName: st.tier.name, needs: needs.map(function (n) { return { text: n.text, met: n.met }; }),
@@ -616,6 +620,45 @@ var DolPlay = (function () {
     rows.sort(function (a, b) { return a.score - b.score; });
     return rows.slice(0, COMING_SOON_MAX).map(function (r) { delete r.score; return r; });
   }
+  // ---------------------------------------------------------------------------------------------------------
+  // KEYS (R.UNLOCKS in the engine): what is locked, what is new, what a choice leads to. Screen reading only.
+  // ---------------------------------------------------------------------------------------------------------
+  // The id of the lock on an order or a law ({ policy: { key, value } }, { key, value } or an order); "" = open.
+  function lockOf(x) {
+    need();
+    if (!x) return "";
+    var p = x.policy || (x.key ? x : null);
+    return p ? sim().lawLock(G.state, G.eid, p.key, p.value) : sim().orderLock(G.state, G.eid, x.order || x);
+  }
+  function partOpen(place) { need(); return sim().isOpen(G.state, G.eid, "part:" + place); }
+  function tabShown(place, tab) { need(); return sim().tabShown(G.state, G.eid, place, tab); }
+  // The locked cards of one part, closest first, in plain words.
+  function plainKey(k) { k.name = plainGoods(k.name); k.gives = plainGoods(k.gives); return k; }
+  function unlocks(place) { need(); return sim().unlocks(G.state, G.eid, place).map(plainKey); }
+  function keys() { need(); return sim().keys(G.state, G.eid).map(plainKey); }
+  // What opened this year and has not been looked at: [{ id, name, place, tab }]. Nothing is "new" in the first year.
+  function news(place) {
+    need();
+    if (G.state.year <= START_YEAR || isOver()) return [];
+    return keys().filter(function (k) { return k.open && k.since === G.state.year && (!place || k.place === place) && !G.seen[k.id]; });
+  }
+  function isNew(x) {
+    need();
+    var o = x && (x.order || x), id = !o && !x ? "" : x.policy ? "law:" + x.policy.key + ":" + x.policy.value : !o ? "" : o.type === "invest" ? "sector:" + o.sector : o.type === "act" ? "act:" + o.act
+      : o.type === "venture" ? "venture" : o.type === "london" ? "london" : o.type === "aid" && o.amount >= 10 ? "aid:" + (o.amount >= 15 ? 15 : 10) : "";
+    return !!id && news().some(function (k) { return k.id === id; });
+  }
+  function seeNew(place) { need(); var list = news(place); list.forEach(function (k) { G.seen[k.id] = G.state.year; }); if (list.length) persist(); return list.length; }
+  // What choosing this leads to: the locked cards it takes a step toward.
+  function opens(x) {
+    need();
+    var o = x && (x.policy ? { key: x.policy.key, value: x.policy.value } : x.order || x), clean = {};
+    if (!o) return [];
+    if (o.key) clean = o; else ORDER_FIELDS.forEach(function (k) { if (o[k] !== undefined) clean[k] = o[k]; });
+    return sim().opensBy(G.state, G.eid, clean).map(plainKey);
+  }
+  function openAll(ids) { need(); sim().openAll(G.state, G.eid, ids); }
+
   // How many buildings of each sector were built in this town so far, e.g. { shipyards: 1 }.
   function townBuildings(townId) { need(); return copy(G.built[townId] || {}); }
 
@@ -837,7 +880,7 @@ var DolPlay = (function () {
     });
     var ptsAfter = st.mine.total;
     var result = { ok: true, year: played, gains: gains, goodLines: goodLines, points: { before: ptsBefore, after: ptsAfter }, gapUp: st.gapUp, buildingWorth: st.buildingWorth, rankBefore: rankBefore, rankAfter: st.rank, leader: st.leader, events: (r.events[G.eid] || []).map(function (t) { return plainGoods(t); }), before: before, after: after, towns: towns, over: isOver(),
-      built: builtList, joined: joined, goals: goalsMet, stars: G.stars.total, milestones: crossed, slotNews: powerNews(readyBefore, slotsWere) };
+      opened: news().map(function (k) { return { id: k.id, name: k.name, place: k.place }; }), built: builtList, joined: joined, goals: goalsMet, stars: G.stars.total, milestones: crossed, slotNews: powerNews(readyBefore, slotsWere) };
     G.last = copy(result);      // kept in the save, so a reload can still show "What happened"
     persist();
     return result;
@@ -1422,8 +1465,8 @@ var DolPlay = (function () {
     G.draft.list.forEach(function (o) { var t = sim().tabFor(G.state, G.eid, cleanOf(o)); if (t) picked[t.place + "/" + t.tab] = (picked[t.place + "/" + t.tab] || 0) + 1; });
     choices().forEach(function (x) { (byTab[x.place + "/" + x.tab] = byTab[x.place + "/" + x.tab] || []).push(x); });
     return R.PLACES.map(function (pl) {
-      var done = 0, total = 0, started = false, open = false;
-      var tabs = pl.tabs.map(function (t) {
+      var done = 0, total = 0, started = false, open = false, closed = !partOpen(pl.id);
+      var tabs = pl.tabs.filter(function (t) { return tabShown(pl.id, t.id); }).map(function (t) {
         var key = pl.id + "/" + t.id, state = "none";
         if (t.kind === "look") state = "look";
         else if (picked[key]) { state = "picked"; started = true; }
@@ -1436,7 +1479,7 @@ var DolPlay = (function () {
         if (t.kind !== "look" && state !== "none") { total++; if (state === "picked" || state === "set") done++; }
         return { id: t.id, name: t.name, kind: t.kind, state: state };
       });
-      return { id: pl.id, name: pl.name, tabs: tabs, done: done, total: total, started: started, open: open, settled: !!G.settled[pl.id] };
+      return { id: pl.id, name: pl.name, tabs: tabs, done: done, total: total, started: started, open: open, closed: closed, fresh: news(pl.id).length, settled: !!G.settled[pl.id] };
     });
   }
   // What choosing this would take the place of: the picks already in its tab, when taking them out would make room. null = nothing to swap.
@@ -1511,6 +1554,7 @@ var DolPlay = (function () {
   return {
     ghost: ghost, effects: effects,
     pickCost: pickCost, pot: pot, choices: choices, tabState: tabState, swapFor: swapFor, pickGoods: pickGoods, needsHand: needsHand, pickOrder: pickOrder, crowdsOut: crowdsOut,
+    lockOf: lockOf, partOpen: partOpen, tabShown: tabShown, unlocks: unlocks, keys: keys, news: news, isNew: isNew, seeNew: seeNew, opens: opens, openAll: openAll,
     settle: settle, isSettled: isSettled, carryOnRest: carryOnRest, lastPicksFor: lastPicksFor, sameAgain: sameAgain,
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,

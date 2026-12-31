@@ -790,8 +790,8 @@
     // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
     // player's own save. So they switch autosave off first: URL tricks never touch the real save. This comes BEFORE the
     // advisor starts, because the advisor's own progress is a save too: a test link must not reset or overwrite it.
-    if (["years", "changed", "ending", "vote", "order", "built", "pick", "settled"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
-    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "post", "opening", "screen", "built", "pick", "settled"].some(function (k) { return q.get(k) !== null; });
+    if (["years", "changed", "ending", "vote", "order", "built", "pick", "settled", "open"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
+    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "post", "opening", "screen", "built", "pick", "settled", "open"].some(function (k) { return q.get(k) !== null; });
     testMode = testLink;
     if (have("DolAdvisor")) { if (testLink) DolAdvisor.setSaving(false); DolAdvisor.init(); }   // before game:start, so it hears it
     buildCards(); buildJumpList();
@@ -808,6 +808,11 @@
       });
       // &law=hold_timber:hold,hold_rum:keep sets those laws in the draft before any years are played (for screenshots).
       (q.get("law") || "").split(",").forEach(function (o) { const parts = o.split(":"); if (parts.length === 2 && DolPlay.setPolicy) DolPlay.setPolicy(parts[0], parts[1]); });
+      // Test option: &open=all opens every locked thing, &open=treaty,fort just those (and settled=all below settles every part).
+      if (q.get("open") && DolPlay.openAll) {
+        const want = q.get("open").split(",");
+        DolPlay.openAll(q.get("open") === "all" ? undefined : DolPlay.keys().filter(function (k) { return want.indexOf(k.id) >= 0 || want.indexOf(k.id.split(":").pop()) >= 0; }).map(function (k) { return k.id; }));
+      }
       // Test helper: play N years with no orders at all (the engine's computer colonies still play), keeping the last result.
       const years = Math.min(MAX_TEST_YEARS, parseInt(q.get("years") || "0", 10) || 0);
       for (let i = 0; i < years && !DolPlay.isOver(); i++) { const r = DolPlay.done(); if (!r.ok) break; lastResultForTests = r; }

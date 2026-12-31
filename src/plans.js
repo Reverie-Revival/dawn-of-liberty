@@ -117,7 +117,9 @@ var DolPlans = (function () {
         var burnt = 0; R.GOODS.forEach(function (g, n) { burnt += sec.goods[n] * g.basePrice; });
         return (gain * Math.pow(R.DIMINISHING, c.s[k]) - sec.upkeep) / Math.max(1, x.cost + burnt);
       };
-      var legal = L.invest.filter(function (x) { return x.legal; }).sort(function (a, b) { return payback(b) - payback(a); });
+      // a building that also opens a locked card counts double: a goal is a good way to open the next thing
+      var worth = function (x) { var v = payback(x), o = S.opensBy(state, id, { type: "invest", sector: x.sector }); return o.length ? v + Math.abs(v) : v; };
+      var legal = L.invest.filter(function (x) { return x.legal; }).sort(function (a, b) { return worth(b) - worth(a); });
       turn(legal.slice(0, 3)).concat(legal.slice(3)).forEach(function (x) {
         add({ goal: { id: "build:" + x.sector, plan: BUILD_PLAN[x.sector], key: "lvl:" + x.sector, target: c.s[sector(x.sector)] + 1, desk: BUILD_DESK[x.sector] || "trade",
           text: "Build or improve " + BUILD_WORDS[x.sector], how: "Build it in one of your towns." }, orders: { list: [{ type: "invest", sector: x.sector }] } });

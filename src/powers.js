@@ -24,14 +24,20 @@
     return "";
   }
 
-  // One road: its three rungs. onChange is called after a Buy, so the screen can redraw itself. opts.title = the heading (false for none).
+  // A rung is shown once it is yours or its deed is done. Until then it is a locked card under "Next to open" (and in the Playbook).
+  function shownRungs(id, r) {
+    var open = {}; safe(function () { return DolPlay.keys(); }, []).forEach(function (k) { if (k.open) open[k.id] = true; });
+    return r.rungs.filter(function (rg) { return rg.owned || rg.ordered || (rg.next && (id === "mission" || open["pw:" + id + ":" + rg.n])); });
+  }
+
+  // One road: the rungs you have, and the next one. onChange is called after a Buy, so the screen can redraw itself. opts.title = the heading (false for none).
   function ladder(id, onChange, opts) {
     var r = road(id);
     if (!r) return null;
     opts = opts || {};
     var box = el("div", "pw-road"); box.setAttribute("data-tut", "powers-" + id);
     if (opts.title !== false) box.appendChild(el("h4", "pw-title dgroup", r.name + " powers"));
-    r.rungs.forEach(function (rg) {
+    shownRungs(id, r).forEach(function (rg) {
       var row = el("div", "pw-rung" + (rg.owned ? " owned" : rg.next ? " next" : " later") + (rg.ordered ? " ordered" : ""));
       var medal = el("span", "pw-medal", rg.owned ? "\u2713" : ROMAN[rg.n - 1]); row.appendChild(medal);
       var body = el("div", "pw-body");

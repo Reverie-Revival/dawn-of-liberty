@@ -8,7 +8,7 @@ function check(ok, msg) { if (!ok) { problems++; print("  BUG: " + msg); } }
 const copy = (x) => JSON.parse(JSON.stringify(x));
 const vi = IDS.indexOf("virginia");
 const GI = {}; R.GOODS.forEach((g, i) => { GI[g.id] = i; });
-function fresh() { const s = S.newGame(5, { humans: ["virginia"] }); s.c[vi].coin = 1000; R.GOODS.forEach((g, i) => { s.c[vi].g[i] = 100; }); return s; }
+function fresh() { const s = S.newGame(5, { humans: ["virginia"] }); s.c[vi].coin = 1000; R.GOODS.forEach((g, i) => { s.c[vi].g[i] = 100; }); return S.openAll(s, "virginia"); }
 function year(s, o) { return S.resolveYear(s, { virginia: o }).state; }
 const ok = (s, list, pol) => S.validateOrders(s, "virginia", { pol: pol || {}, list: list });
 const refused = (s, list, words) => { const v = ok(s, list); return !v.ok && v.errors.join(" ").indexOf(words) >= 0; };

@@ -343,6 +343,7 @@ var DolActions = (function () {
         out.push({ id: "law:" + key + ":" + opt, level: "colony", kind: "law", label: fill(LAWS[key].title) + ": " + (OPTION_WORDS[opt] || opt),
           what: fill(t.what), cost: { coin: 0, goods: {}, total: 0 }, upkeep: { coin: 0, goods: {} }, pros: fillAll(t.pros), cons: fillAll(t.cons),
           policy: { key: key, value: opt }, current: opt === cur, legal: true, why: "", touches: copy(TOUCHES[key + ":" + opt] || {}) });
+        if (L.policies[key].locked.indexOf(opt) >= 0) { out[out.length - 1].legal = false; out[out.length - 1].why = "Not now: it is still locked."; }
         if (key === "stance" && opt !== "comply") withRum(out[out.length - 1], L, "host");
         if (key === "boycott" && opt === "join") out[out.length - 1].pros.push(storeLine(L));
       });
@@ -884,18 +885,19 @@ var DolActions = (function () {
     var tier = rules().TIERS[o.sector][t.n];
     return tier ? t.nextName + " (level " + tier.levels[0] + ")" : "";
   }
-  function towardOf(e, now) {
+  // THE "OPENS" LINE: which locked cards choosing this takes a step toward (DolPlay.opens), else the building's next stage.
+  function opensWords(e) {
+    var list = safe(function () { return DolPlay.opens(e); }, []);
+    if (!list.length) return "";
+    list = list.slice().sort(function (a, b) { return (b.done ? 1 : 0) - (a.done ? 1 : 0); });
+    var k = list[0], words = k.done ? k.name + " (this opens it)" : "a step toward " + k.name + ", " + Math.floor(k.have) + " of " + k.need;
+    return words + (list.length > 1 ? ", and " + (list.length - 1) + " more" : "");
+  }
+  function towardOf(e) {
     var o = e.order || {};
-    if (e.order && o.type !== "power") {
-      var b = safe(function () { return DolPlay.buildsToward(o); }, []);
-      if (b.length) return tidyToward(b[0].text) + (b[0].done ? " (this finishes it)" : "");
-    }
-    if (o.type === "mission") { var ms = safe(function () { return DolPlay.mission(); }, null); if (ms) return "your Mission: " + Math.min(ms.needed, ms.done + 1) + " of " + ms.needed + " steps"; }
-    if (o.type === "muster") return "your Service score";
-    var next = nextBuilding(e); if (next) return next;
-    var step = safe(function () { return planStep(e); }, ""); if (step) return step;
-    var score = now.filter(function (c) { return !c.bad && c.score; })[0];
-    return score ? "your " + score.score + " score" : "";
+    var opens = opensWords(e); if (opens) return opens;
+    var next = nextBuilding(e); if (next) return "toward " + next;
+    return "nothing new";
   }
 
   // ---- 6. A power on the road, as an entry ------------------------------------------------------------------------------------
@@ -928,7 +930,7 @@ var DolActions = (function () {
     var mine = inDraft(e), why = "";
     if (e.legal === false && !mine) why = /^(Not now|Opens|First)/.test(e.why || "") ? e.why : "Not now: " + (e.why || "not allowed");
     var now = nowOf(e);
-    return { costs: costsOf(e), now: now.map(function (c) { return { text: c.text, bad: c.bad }; }), toward: why ? "" : towardOf(e, now), why: why };
+    return { costs: costsOf(e), now: now.map(function (c) { return { text: c.text, bad: c.bad }; }), toward: why ? "" : towardOf(e), why: why };
   }
 
   A.facts = facts; A.inDraft = inDraft; A.powerEntry = powerEntry; A.deedSentence = deedSentence; A.deedProgress = deedProgress; A.rungDeed = rungDeed; A.tidyToward = tidyToward;

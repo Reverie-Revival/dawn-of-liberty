@@ -36,6 +36,7 @@ const PREFS = { stance: "petition", boycott: "follow", followN: 3, joinPat: 30, 
     ["virginia", "newyork"].forEach((id) => {
       const plays = PLAY[plan], i = S.ids.indexOf(id);
       let s = S.newGame(5, { humans: [id] }), peak = 0;
+      S.openAll(s, id);      // the keys have their own test (tools/tests/unlocks.js)
       for (let y = 0; y < 13; y++) {
         const c = s.c[i], o = { pol: plays.pol || {}, list: [] };
         if (plan === "frontiersman" && !c.sa[R.ACTS.findIndex((a) => a.id === "fort")]) o.pol = {};
