@@ -238,7 +238,7 @@ var DolPlay = (function () {
     stCache = null;
     pc = null; compOrders = null;
     G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null,
-      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null }, pins: [], settled: {}, lastPicks: [], seen: {} };
+      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null }, hist: [], pins: [], settled: {}, lastPicks: [], seen: {} };
     G.council = startingCouncil();
     seedTowns();
     return true;
@@ -251,7 +251,7 @@ var DolPlay = (function () {
     need();
     // "final" is the vote result (null until the vote), so a finished game cannot be voted again after a reload.
     store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final,
-      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars, pins: G.pins, settled: G.settled, lastPicks: G.lastPicks, seen: G.seen });
+      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars, hist: G.hist, pins: G.pins, settled: G.settled, lastPicks: G.lastPicks, seen: G.seen });
     return true;
   }
   // Save after a change, unless autosave is off (URL test options turn it off).
@@ -266,7 +266,7 @@ var DolPlay = (function () {
     stCache = null; pc = null; compOrders = null;
     G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
       settled: s.settled && typeof s.settled === "object" ? s.settled : {}, seen: s.seen && typeof s.seen === "object" ? s.seen : {}, lastPicks: Array.isArray(s.lastPicks) ? s.lastPicks : [],
-      pins: Array.isArray(s.pins) ? s.pins.filter(function (x) { return typeof x === "string"; }) : [], built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null, goals: s.goals && s.goals.list ? s.goals : null, stars: s.stars && typeof s.stars.total === "number" ? s.stars : { total: 0, last: null } };
+      pins: Array.isArray(s.pins) ? s.pins.filter(function (x) { return typeof x === "string"; }) : [], built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null, goals: s.goals && s.goals.list ? s.goals : null, stars: s.stars && typeof s.stars.total === "number" ? s.stars : { total: 0, last: null }, hist: Array.isArray(s.hist) ? s.hist : [] };
     G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
     repairTowns();
     fitDraft();
@@ -858,6 +858,10 @@ var DolPlay = (function () {
     townsOfColony(G.eid).forEach(function (t) { rules().TOWN_MILESTONES.forEach(function (m) { if (townsBefore[t.id] < m.at && G.towns[t.id] >= m.at) crossed.push({ town: t.id, name: t.name, at: m.at, title: m.name, opens: opensAt(m.at), text: t.name + " passed " + NUM.format(m.at) + " people: " + aOpens(opensAt(m.at)) + "." }); }); });
     stCache = null;
     var st = standings();
+    // Each year's scores for all thirteen, as they stood when the year ended (the Overview's line chart reads these).
+    G.hist = (G.hist || []).filter(function (h) { return h.year !== played; });
+    G.hist.push({ year: played, rows: steadyScores(G.state).scores.map(function (x) {
+      return { id: mapId(x.id), rank: x.rank, total: x.total, wealth: x.wealth, people: x.people, service: x.service, influence: x.influence, mission: x.mission, favor: x.favor, defenseBonus: x.defenseBonus }; }) });
     // WHAT YOUR NEW BUILDINGS MADE, and why the goods moved (the "What happened" card): plain lines, worked out from the engine's own report.
     var gains = [], seenB = {};
     builtList.forEach(function (b) {
@@ -1131,7 +1135,7 @@ var DolPlay = (function () {
     need();
     var list = goalList(), ok = list.length && sim().validateOrders(G.state, G.eid, engineOrders(G.draft)).ok, end = ok ? endStateNow() : null;
     return { year: G.state.year, stars: G.stars.total, last: G.stars.last ? copy(G.stars.last) : null,
-      list: list.map(function (g) { return { id: g.id, text: plainGoods(g.text), how: plainGoods(g.how), desk: g.desk, plan: g.plan, onTrack: end ? DolPlans.check(g, end, G.eid) : false }; }) };
+      list: list.map(function (g) { return { id: g.id, text: plainGoods(g.text), how: plainGoods(g.how), desk: g.desk, plan: g.plan, pile: g.pile || "", onTrack: end ? DolPlans.check(g, end, G.eid) : false }; }) };
   }
   // The six tracks as they are now; `after` = how full each would be after the year with these orders (for a faint second marker).
   function plans() {
@@ -1397,6 +1401,79 @@ var DolPlay = (function () {
   }
   // ==== end of chunk 3 ===========================================================================================
 
+  // ==== WHAT EVERY CHOICE DOES TO THE SEVEN PILES =================================================================
+  // effect(choice, added) -> { ok, now: { pile: points }, later: { pile: -3..3 } }. choice = an order or { key, value } (a law).
+  // "Now" is exact: the year played with and without the choice, everything else in the draft the same. "Later" is a forecast to 1776 that changes only
+  // this choice: the other colonies do what they would have done, and you do nothing more. opts.now = skip the forecast (it takes longer).
+  var fx = { key: "", ahead: null, items: {} };      // the computers' orders for the years ahead, and answers, for one year of one game
+  function fxFresh() {
+    var key = G.player + "|" + G.state.year + "|" + G.state.seed;
+    if (fx.key !== key) fx = { key: key, ahead: null, items: {} };
+    return fx;
+  }
+  // The same colonies, `before` the choice and `after` it: the two order sets to compare, on a chest big enough to pay for both.
+  function pairFor(choice, added) {
+    var a = copy(G.draft), b, st = G.state;
+    if (choice.key !== undefined) {
+      var chosen = a.pol[choice.key];
+      b = copy(a);
+      if (chosen === choice.value) delete a.pol[choice.key]; else b.pol[choice.key] = choice.value;
+    } else {
+      var o = cleanOf(choice), at = -1;
+      a.list.forEach(function (x, k) { if (at < 0 && sameAs(x, o)) at = k; });
+      if (added && at >= 0) { b = copy(a); a.list.splice(at, 1); }
+      else { b = copy(a); b.list.push(o); }
+    }
+    var ok = function (s, d) { return sim().validateOrders(s, G.eid, engineOrders(d)); };
+    var v = ok(st, b);
+    // the tab has its pick already: compare as if this took its place
+    if (!v.ok && choice.key === undefined) {
+      var tab = sim().tabOf(cleanOf(choice)), same = tab && function (x) { var t = sim().tabOf(x); return t && t.place === tab.place && t.tab === tab.tab && !sameAs(x, cleanOf(choice)); };
+      if (same) { a.list = a.list.filter(function (x) { return !same(x); }); b.list = b.list.filter(function (x) { return !same(x); }); v = ok(st, b); }
+    }
+    // short of Coin: still show what it would do, with just enough added to both sides to pay for it
+    if (!v.ok) {
+      var i = sim().ids.indexOf(G.eid), need = (v.cost || 0) - st.c[i].coin;
+      if (need > 0) { st = sim().restore(sim().snapshot(st)); st.c[i].coin += Math.ceil(need) + 1; v = ok(st, b); }
+    }
+    return v.ok && ok(st, a).ok ? { state: st, a: a, b: b } : null;
+  }
+  function ordersFor(d, others) { var o = {}; sim().ids.forEach(function (id) { o[id] = id === G.eid ? engineOrders(d) : others[id]; }); return o; }
+  function aheadOrders() {
+    var f = fxFresh();
+    if (f.ahead) return f.ahead;
+    var s = sim().resolveYear(G.state, ordersFor(emptyDraft(), computerSet())).state, list = [];
+    while (s.year <= rules().YEAR_END) {
+      var o = {}; sim().ids.forEach(function (id) { o[id] = id === G.eid ? { list: [] } : sim().computerOrders(s, id); });
+      list.push(o); s = sim().resolveYear(s, o).state;
+    }
+    f.ahead = list;
+    return list;
+  }
+  function toEnd(state) { aheadOrders().forEach(function (o) { if (state.year <= rules().YEAR_END) state = sim().resolveYear(state, o).state; }); return state; }
+  function arrows(x) { var A = rules().ARROWS, m = Math.abs(x), n = m < A[0] ? 0 : m < A[1] ? 1 : m < A[2] ? 2 : 3; return x < 0 ? -n : n; }
+  function effect(choice, added, opts) {
+    need();
+    if (isOver() || !choice) return { ok: false };
+    var f = fxFresh(), key = JSON.stringify([choice.key !== undefined ? [choice.key, choice.value] : cleanOf(choice), !!added, G.draft]), r = f.items[key];
+    if (opts && opts.peek && !(r && r.later)) return { ok: false, pending: true };
+    if (!r) {
+      var p = pairFor(choice, added);
+      if (!p) return { ok: false };
+      var endA = sim().resolveYear(p.state, ordersFor(p.a, computerSet())).state, endB = sim().resolveYear(p.state, ordersFor(p.b, computerSet())).state;
+      var x = sim().piles(endA, G.eid), y = sim().piles(endB, G.eid), now = {};
+      Object.keys(x).forEach(function (k) { now[k] = y[k] - x[k]; });
+      r = f.items[key] = { ok: true, now: now, later: null, ends: [endA, endB] };
+    }
+    if (!r.later && !(opts && opts.now)) {
+      var a = sim().piles(toEnd(r.ends[0]), G.eid), b = sim().piles(toEnd(r.ends[1]), G.eid), later = {};
+      Object.keys(a).forEach(function (k) { later[k] = arrows(b[k] - a[k]); });
+      r.later = later; r.ends = null;
+    }
+    return { ok: true, now: copy(r.now), later: r.later ? copy(r.later) : null };
+  }
+  // ==== end of what every choice does ============================================================================
+
   // ==== ONE PICK PER TAB, ONE SHARED POT =========================================================================
   // What one order would take and buy, after everything already chosen: { coin, goods, buy, buyCoin, home } (goods keyed by the engine's ids).
   function stockNow() {
@@ -1560,7 +1637,7 @@ var DolPlay = (function () {
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
-    pins: pins, pinChoices: pinChoices, pin: pin, unpin: unpin, almanac: almanac, soFar: soFar, preview: preview, previewWith: previewWith, plans: plans, goals: goals, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
+    pins: pins, pinChoices: pinChoices, pin: pin, unpin: unpin, almanac: almanac, soFar: soFar, preview: preview, previewWith: previewWith, plans: plans, goals: goals, effect: effect, history: function () { need(); return copy(G.hist || []); }, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
     market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, neighbors: neighbors, mission: mission, road: road, buildsToward: buildsToward
   };
 })();

@@ -161,6 +161,35 @@ var DolBoard = (function () {
     else if (f.toward) row("Opens", "toward", [{ text: f.toward }]);
     return box;
   }
+  // WHAT IT DOES TO YOUR SCORE: two rows of pile pictures. "Score" is exact (this year, in points); "By 1776" is one to three arrows.
+  var PILE_ICONS = { wealth: ["coin", "Wealth"], people: ["people", "People"], service: ["muster", "Service"], influence: ["unity", "Influence"],
+    mission: ["mission", "Mission"], crown: ["britain", "Crown"], defense: ["militia", "Defense"] };
+  function pileIcon(id, px) { var d = PILE_ICONS[id]; return d && typeof DolMarkers !== "undefined" ? DolMarkers.icon(d[0], px) : el("span", "dolicon"); }
+  function scoreRow(label, parts) {
+    var r = el("span", "tl-row tl-sc"); r.appendChild(el("span", "tl-k", label));
+    var v = el("span", "tl-v"); r.appendChild(v);
+    if (!parts) v.appendChild(el("span", "tl-wait", "\u2026"));
+    else if (!parts.length) v.appendChild(el("span", "tl-wait", "no change"));
+    else parts.forEach(function (p) {
+      var c = el("span", "tl-pile" + (p.bad ? " bad" : "")); c.appendChild(pileIcon(p.id, 14)); c.appendChild(el("b", null, p.text));
+      c.title = PILE_ICONS[p.id][1] + " " + p.say; v.appendChild(c);
+    });
+    return r;
+  }
+  // result: DolPlay.effect(). null = still being worked out.
+  function scoreInto(box, result) {
+    box.textContent = "";
+    var ids = Object.keys(PILE_ICONS), min = safe(function () { return DolRules.NOW_MIN; }, 0.05);
+    var now = result && result.now ? ids.filter(function (k) { return Math.abs(result.now[k]) >= min; }).map(function (k) {
+      var x = result.now[k], t = (x > 0 ? "+" : "\u2212") + (Math.abs(x) >= 9.95 ? Math.round(Math.abs(x)) : Math.max(0.1, Math.round(Math.abs(x) * 10) / 10));
+      return { id: k, text: t, bad: x < 0, say: t + " this year" }; }) : null;
+    var later = result && result.later ? ids.filter(function (k) { return result.later[k]; }).map(function (k) {
+      var n = result.later[k];
+      return { id: k, text: new Array(Math.abs(n) + 1).join(n > 0 ? "\u25B2" : "\u25BC"), bad: n < 0, say: (n > 0 ? "up" : "down") + " by 1776" }; }) : null;
+    box.appendChild(scoreRow("Score", now));
+    box.appendChild(scoreRow("By 1776", later));
+  }
+
   // PREVIEW: pointing at a tile shows ghost numbers (panels.js draws them on the goods bar and the board's meter). A finger has no hover,
   // so the first tap previews and shows "Add this order"; a mouse click acts at once.
   var lastPointer = "mouse", armed = null;
@@ -175,6 +204,8 @@ var DolBoard = (function () {
     var top = el("span", "tl-top"); top.appendChild(el("b", null, o.name)); if (o.tag) top.appendChild(el("em", null, o.tag)); b.appendChild(top);
     if (o.sub) b.appendChild(el("span", "tl-sub", o.sub));
     if (o.facts) b.appendChild(lines(o.facts));
+    var choice = o.score !== undefined ? o.score : o.ghost, score = null;
+    if (choice && api.onScore) { score = el("span", "tl-lines tl-score"); b.appendChild(score); api.onScore(score, choice, !!o.added, false); }
     if (o.radio) { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", o.on ? "true" : "false"); }
     else if (!o.nav) b.setAttribute("aria-pressed", o.on ? "true" : "false");
     if (o.off) b.setAttribute("aria-disabled", "true");
@@ -188,7 +219,7 @@ var DolBoard = (function () {
       }
       disarm(); ghostOf(null); o.press();
     });
-    b.addEventListener("pointerenter", function (e) { if (e.pointerType !== "touch") ghostOf(o); });
+    b.addEventListener("pointerenter", function (e) { if (e.pointerType !== "touch") { ghostOf(o); if (score) api.onScore(score, choice, !!o.added, true); } });
     b.addEventListener("pointerleave", function (e) { if (e.pointerType !== "touch") ghostOf(null); });
     b.addEventListener("focus", function () { if (lastPointer === "mouse" && safe(function () { return b.matches(":focus-visible"); }, false)) ghostOf(o); });
     b.addEventListener("blur", function () { if (lastPointer === "mouse") ghostOf(null); });
@@ -273,6 +304,6 @@ var DolBoard = (function () {
     ["news:open", "news:close", "changed:close", "game:start"].forEach(function (n) { DolBus.on(n, function () { setTimeout(refreshPosts, 0); }); });
   }
 
-  var api = { places: BY_KEY, draw: draw, tile: tile, lines: lines, onGhost: null, pileRank: pileRank, rankWords: rankWords, fillsWords: fillsWords, meterAt: meterAt, roadNode: roadNode, lockedCard: lockedCard, oneStep: oneStep, needWords: needWords, refreshPosts: refreshPosts };
+  var api = { places: BY_KEY, draw: draw, tile: tile, lines: lines, onGhost: null, onScore: null, scoreInto: scoreInto, pileIcon: pileIcon, pileRank: pileRank, rankWords: rankWords, fillsWords: fillsWords, meterAt: meterAt, roadNode: roadNode, lockedCard: lockedCard, oneStep: oneStep, needWords: needWords, refreshPosts: refreshPosts };
   return api;
 })();

@@ -56,7 +56,8 @@
     var head = el("div", "mt-head"); head.appendChild(el("h3", null, "This year's goals")); head.appendChild(el("span", "mt-total", "★ " + g.stars + " won")); box.appendChild(head);
     g.list.forEach(function (x) {
       var card = el("div", "mt-goal" + (x.onTrack ? " on" : ""));
-      card.appendChild(el("span", "mt-star", x.onTrack ? "★" : "☆"));
+      card.appendChild(el("span", "mt-star", x.onTrack ? "✓" : "☆"));
+      if (x.pile && typeof DolBoard !== "undefined") card.appendChild(DolBoard.pileIcon(x.pile, 18));
       var words = el("div", "mt-gwords"); words.appendChild(el("b", null, x.text)); words.appendChild(el("small", null, x.onTrack ? "On track with this year's orders." : x.how)); card.appendChild(words);
       if (!x.onTrack && x.desk) card.appendChild(button("Go", "mt-go", function () { goDesk(x.desk); })).setAttribute("aria-label", "Open " + DESK_NAMES[x.desk]);
       box.appendChild(card);

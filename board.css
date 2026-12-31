@@ -137,6 +137,14 @@ body.main-folded { --main-r: 0px; }
 .tl-k { flex: none; width: 43px; font-size: 12px; font-weight: 700; color: #7a5a1c; }
 .tl-v { flex: 1; display: flex; flex-wrap: wrap; gap: 0 3px; min-width: 0; font-size: 12.5px; line-height: 1.22; }
 .tl-chip:not(:last-child)::after { content: ","; }
+.tl-score { margin-top: 2px; padding-top: 2px; border-top: 1px dotted rgba(122,90,28,0.45); }
+.tl-row.tl-sc { align-items: center; min-height: 16px; }
+.tl-row.tl-sc .tl-k { width: 50px; font-size: 11.5px; }
+.tl-row.tl-sc .tl-v { gap: 0 7px; align-items: center; }
+.tl-pile { display: inline-flex; align-items: center; gap: 2px; color: #24420f; } .tl-pile.bad { color: #9c1f0e; }
+.tl-pile .dolicon { width: 14px; height: 14px; } .tl-pile b { font-size: 12px; line-height: 1; }
+.tl-wait { color: #8a7a55; font-style: italic; }
+.sc-goal .dolicon { flex: none; width: 15px; height: 15px; }
 .tl-row.now .tl-chip { color: #24420f; font-weight: 700; }
 .tl-row .tl-chip.bad { color: #9c1f0e; font-weight: 700; }
 .tl-why { display: block; font-size: 12px; line-height: 1.2; font-weight: 700; color: #8c1f12; }
@@ -283,7 +291,7 @@ body[data-state="title"] .scorebar, body[data-state="title"] .mainopen { display
 .sc-goal span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 @media (max-width: 1299px) { .sc-pile { width: 84px; gap: 3px; } .sc-pile .dolicon { width: 15px; height: 15px; } .sc-lab { font-size: 10px; } .sc-rank { font-size: 11px; } .scorebar { gap: 5px; padding: 0 5px; } .scorebar .standbadge .sbmore { display: none; } }
 @media (max-width: 1099px) { .sc-pile { width: 66px; } .sc-lab { display: none; } }
-@media (max-width: 900px) { .sc-goals { flex: 0 0 auto; margin-left: auto; } .sc-goal { flex: none; width: 28px; justify-content: center; padding: 0; } .sc-goal span { display: none; } }
+@media (max-width: 900px) { .sc-goals { flex: 0 0 auto; margin-left: auto; } .sc-goal { flex: none; width: 28px; justify-content: center; padding: 0; } .sc-goal span, .sc-goal .dolicon { display: none; } }
 @media (max-width: 759px) { .sc-pile { width: 48px; } .sc-pile .dolicon { display: none; } .sc-goals, .scorebar .standbadge .sbmore { display: none; } }
 
 /* ---- 6d. This Year: the main panel while no place is open ---------------------------------------------------------- */

@@ -257,6 +257,28 @@
     exp.setAttribute("aria-pressed", wide ? "true" : "false");
     return { body: body, extras: [exp], jump: true };
   }
+  // THE SCORE ROWS on tiles are worked out after the panel is drawn, one at a time, so nothing stalls: first every "Score", then every "By 1776".
+  // Answers are remembered by the game (DolPlay.effect), so a redraw shows them at once. The tile under the pointer goes first.
+  let scoreJobs = [], scoreTimer = 0;
+  function queueScore(box, choice, added, urgent) {
+    if (typeof DolPlay.effect !== "function") return;
+    scoreJobs = scoreJobs.filter(function (j) { return j.box !== box; });
+    let got = null; try { got = DolPlay.effect(choice, added, { peek: true }); } catch (e) { got = null; }
+    if (got && got.ok) { DolBoard.scoreInto(box, got); return; }
+    if (!urgent) DolBoard.scoreInto(box, null);
+    scoreJobs[urgent ? "unshift" : "push"]({ box: box, choice: choice, added: added, urgent: urgent, now: false });
+    if (!scoreTimer) scoreTimer = setTimeout(scoreStep, 30);
+  }
+  function scoreStep() {
+    scoreTimer = 0;
+    scoreJobs = scoreJobs.filter(function (j) { return j.box.isConnected !== false; });     // the panel was redrawn: drop its old tiles
+    const job = scoreJobs.filter(function (j) { return j.urgent; })[0] || scoreJobs.filter(function (j) { return !j.now; })[0] || scoreJobs[0];
+    if (!job) return;
+    let r = null; try { r = DolPlay.effect(job.choice, job.added, { now: !job.urgent && !job.now }); } catch (e) { r = null; }
+    if (!r || !r.ok) { job.box.textContent = ""; scoreJobs.splice(scoreJobs.indexOf(job), 1); }
+    else { DolBoard.scoreInto(job.box, r); job.now = true; if (r.later) scoreJobs.splice(scoreJobs.indexOf(job), 1); }
+    if (scoreJobs.length) scoreTimer = setTimeout(scoreStep, 15);
+  }
   // THE TILE FOR ONE ENTRY (contract section 3): Costs, Now, Toward, the same everywhere (DolBoard.tile + DolActions.facts). The longer numbers
   // sit behind "More". opts: name, sub, radio, ctx, what (show the sentence about it), press, more (false for none).
   function entryTile(e, opts) {
@@ -268,6 +290,7 @@
     const sub = [o.pick || o.sub ? o.sub : "", o.what ? e.what : ""].filter(Boolean).join(" ");
     return DolBoard.tile({ key: "act:" + e.id, name: o.name || e.label, tag: tag, sub: sub, facts: f, on: mine, off: off, radio: o.radio,
       ghost: e.policy ? (mine ? null : { key: e.policy.key, value: e.policy.value }) : e.order, added: undo,
+      score: e.policy ? (e.current && mine ? null : { key: e.policy.key, value: e.policy.value }) : e.order || null,
       press: o.press || function () {
         if (undo) { const i = DolPlay.draft().list.findIndex(function (x) { return sameOrder(e.order, x); }); if (i >= 0) removeDraftOrder(i); notice = ""; rerender(); }
         else if (!(e.policy && mine)) doEntry(e);
@@ -1440,6 +1463,7 @@
       const t = DolBoard.tile({ key: "power:" + (n + 1), name: ["I", "II", "III"][n] + ". " + rg.name, tag: rg.owned ? "\u2713 Yours" : rg.ordered ? "\u2713 In your orders" : "", facts: f,
         on: rg.owned || rg.ordered, off: !rg.owned && !rg.ordered && !e.legal && !choose, nav: rg.owned || choose,
         ghost: rg.ordered || (!rg.owned && e.legal && !rg.route) ? { type: "power", road: "trade" } : null, added: rg.ordered,
+        score: !rg.owned && rg.next ? e.order || null : null,
         press: function () {
           if (rg.owned || choose) { tradeGo({ road: true }); return; }
           if (rg.ordered) { removeDraftOrder(rg.draftIndex); notice = ""; rerender(); return; }
@@ -1490,7 +1514,7 @@
     mainTab = button("This Year \u00bb", "mainopen", function () { showHome(); }); mainTab.id = "mainopen"; mainTab.hidden = true;
     document.body.appendChild(mainTab);
     buildResBar();
-    if (typeof DolBoard !== "undefined") DolBoard.onGhost = ghostShow;
+    if (typeof DolBoard !== "undefined") { DolBoard.onGhost = ghostShow; DolBoard.onScore = queueScore; }
   }
   function openOverview() { if (typeof DolCards !== "undefined" && DolCards.open) DolCards.open({ kind: "overview", id: "overview" }); }
 
@@ -1928,7 +1952,7 @@
       const gh = el("div", "hm-head"); gh.appendChild(el("h4", null, "Goals")); gh.appendChild(el("span", "hm-count", "\u2605 " + g.stars + " won")); box.appendChild(gh);
       g.list.forEach(function (x, i) {
         const b = keyed(button("", "hm-goal" + (x.onTrack ? " on" : ""), function () { if (x.onTrack || !x.desk) { if (typeof DolMat !== "undefined") DolMat.open(); } else showDecisions(x.desk); }), "goal:" + i);
-        b.appendChild(el("i", null, x.onTrack ? "\u2605" : "\u2606")); b.appendChild(el("span", null, x.text));
+        b.appendChild(el("i", null, x.onTrack ? "\u2713" : "\u2606")); if (x.pile) b.appendChild(DolBoard.pileIcon(x.pile, 15)); b.appendChild(el("span", null, x.text));
         b.title = x.onTrack ? "On track with this year's orders." : x.how;
         box.appendChild(b);
       });
@@ -1982,7 +2006,7 @@
       const box = el("div", "sc-goals"); box.setAttribute("data-tut", "score-goals");
       g.list.forEach(function (x) {
         const b = button("", "sc-goal" + (x.onTrack ? " on" : ""), function () { if (typeof DolMat !== "undefined") DolMat.open(); });
-        b.appendChild(el("i", null, x.onTrack ? "\u2605" : "\u2606")); b.appendChild(el("span", null, x.text));
+        b.appendChild(el("i", null, x.onTrack ? "\u2713" : "\u2606")); if (x.pile) b.appendChild(DolBoard.pileIcon(x.pile, 15)); b.appendChild(el("span", null, x.text));
         b.title = x.text + ". " + (x.onTrack ? "On track with this year's orders." : x.how); b.setAttribute("aria-label", b.title);
         box.appendChild(b);
       });

@@ -2493,11 +2493,19 @@ var DolSim = (function () {
     var favor = L.favorAlways * c.fav;                                  // chunk J: Favor counts a little in every ending
     if (E.favor) favor += L.favorPts * c.fav * E.favor;
     if (c.st && c.path === 2) favor = Math.max(favor, L.favorAlways * c.fav + Math.min(R.COMEBACK_CAP, R.LOYALIST_FAVOR_MULT) * L.favorPts * c.fav);
-    var defenseBonus = E.defenseBonus ? L.defenseBonusPts * c.def : 0;
+    // Defense counts a little in EVERY ending; an ending that prizes it (A House Divided) counts it more.
+    var defenseBonus = Math.max(L.defenseAlways, E.defenseBonus ? L.defenseBonusPts : 0) * c.def;
     var W = R.SCORE.weight;
     wealth *= W.wealth; people *= W.people; service *= W.service; influence *= W.influence; mission *= W.mission;
     var total = wealth * E.mult.wealth + people * E.mult.people + service * E.mult.service + influence * E.mult.influence + mission * E.mult.mission + favor + defenseBonus;
     return { wealth: r2(wealth), people: r2(people), service: r2(service), influence: r2(influence), mission: r2(mission), favor: r2(favor), defenseBonus: r2(defenseBonus), total: r2(total) };
+  }
+
+  // THE SEVEN PILES of one colony, in points as they count in the score today (every year is judged as Declaration Day would be).
+  function piles(state, colonyId) {
+    var i = IDX[colonyId], g = legacyOf(state, i, "declaration"), m = R.ENDINGS.declaration.mult;
+    return { wealth: g.wealth * m.wealth, people: g.people * m.people, service: g.service * m.service, influence: g.influence * m.influence,
+      mission: g.mission * m.mission, crown: g.favor, defense: g.defenseBonus, total: g.total };
   }
 
   // Ranking 1 to 13. Ties: fewer towns first, then smaller population, then lower Legacy, then map order (north to south).
@@ -2573,7 +2581,7 @@ var DolSim = (function () {
     rules: R,
     newGame: newGame, resolveYear: resolveYear, computerOrders: computerOrders, planOrders: planOrders, legalOrders: legalOrders,
     buyLimit: buyLimit, goodUses: goodUses, standing: standing, standWord: standWord, neighbors: function (state, colonyId) { return neighbors(upgrade(state), IDX[colonyId]); }, canMake: canMake, rumInfo: function (state, colonyId, use) { return rumInfo(state.c[IDX[colonyId]], use); },
-    priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, roadReport: function (state, colonyId, road) { upgrade(state); return roadReport(state, IDX[colonyId], road); }, buildsToward: buildsToward, powerCount: function (state, colonyId, road) { return powerCount(state.c[IDX[colonyId]], road); }, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
+    priceRumor: priceRumor, priceYear: priceYear, validateOrders: validateOrders, roadReport: function (state, colonyId, road) { upgrade(state); return roadReport(state, IDX[colonyId], road); }, buildsToward: buildsToward, powerCount: function (state, colonyId, road) { return powerCount(state.c[IDX[colonyId]], road); }, dealAnswer: function (state, colonyId, deal) { return dealAnswer(state, IDX[colonyId], IDX[deal.with], deal); }, marketReport: marketReport, goodsReport: goodsReport, ventureAnswer: function (state, colonyId, withId) { return ventureAnswer(state, IDX[colonyId], IDX[withId]); }, favorReport: function (state, colonyId) { return favorReport(state, IDX[colonyId]); }, growthReport: function (state, colonyId) { return growthReport(state, IDX[colonyId]); }, frontierReport: function (state, colonyId) { return frontierReport(state, IDX[colonyId]); }, committeeCount: committeeCount, forecast: forecast, finalVote: finalVote, finalScores: finalScores, piles: piles, snapshot: snapshot, restore: restore, upgrade: upgrade, acts: R.ACTS,
     ids: R.COLONIES.map(function (c) { return c.id; }), investQuote: function (state, colonyId, sectorId, level) { var c = state.c[IDX[colonyId]], k = SECTOR_IDX[sectorId]; return investCost(state, c, k, level); },
     unlocks: unlocks, keys: keysOf, isOpen: function (state, colonyId, id) { upgrade(state); return openId(state, IDX[colonyId], id); }, openAll: openAll, opensBy: opensBy,
     tabShown: function (state, colonyId, place, tab) { upgrade(state); return tabShown(state, IDX[colonyId], place, tab); }, orderLock: function (state, colonyId, o) { upgrade(state); return orderLock(state, IDX[colonyId], o); },

@@ -85,6 +85,7 @@ test_one goods    "Goods: every good has a job, the buying limit, the full store
 test_one tiles    "Tiles: Costs, Now and Opens on every choice, and ghost numbers that come true"
 test_one friends  "Friends and rivals: standing from trade, rivals refuse, old saves"
 test_one powerfx  "Powers do what their cards say (storehouse, accepted powers are owned, payments not discounted)"
+test_one piles    "Seven piles: Defense counts in every ending, every Score is what the engine does, goals picked by points"
 test_one future   "Nothing about the future: no later year or Act is named in 1763, 1766 or 1770"
 wait
 for n in "${!NAMES[@]}"; do

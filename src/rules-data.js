@@ -251,13 +251,15 @@ var DolRules = (function () {
       { name: "Build a fort (needs militia)", kind: "act", act: "fort", gives: "Defense and Frontier Peace every year", desk: "frontier" },
       { name: "Settle west of the Line", kind: "west", at: 1, gives: "Land Coin and new families", desk: "frontier" }] }
   ];
-  // THIS YEAR'S GOALS (chunk K2): three small goals, offered only when the rules say they can all be met this year, worth a star each and no points.
+  // THIS YEAR'S GOALS (chunk K2): three small goals, offered only when the rules say they can all be met this year, worth a star each and no points. (src/plans.js picks them.)
   R.GOALS = {
     count: 3,
-    growthBy: { pol: { tax: "low", tol: "open", land: "cheap" } },    // the orders a "grow" goal is measured against: what easy laws would bring
-    taxBy: { pol: { tax: "high" } },                                    // the orders a "fill the chest" goal is measured against
-    minPeople: 0.001                                                     // a growth goal must beat doing nothing by at least this share of your people
+    // Goals are picked by what gains the most points: each idea is played on a copy, then this many quiet years more.
+    horizon: 4
   };
+  // "BY 1776" on a choice is a forecast, so it shows one to three arrows, not a number: a change in a pile of at least this many points.
+  R.ARROWS = [0.25, 1.5, 4];
+  R.NOW_MIN = 0.05;                // a change in a pile smaller than this is not worth a picture
   R.POLICY_DEFAULT = { tax: 1, land: 1, tol: 1, stance: 1, west: 0, trade: 0, boycott: 0, hold_provisions: 0, hold_cash: 0, hold_timber: 0, hold_furs: 0, hold_rum: 0, hold_imports: 0, focus: 0 };
   // Holding goods has a price (so it is a choice, not free): Food spoils, anything held is a target when the frontier is unquiet,
   // and held goods count in Wealth at the market price less a storage discount.
@@ -671,7 +673,7 @@ var DolRules = (function () {
   // Legacy: five categories and how each ending changes them (design doc 10.1).
   R.LEGACY = { wealthPts: 11.2, peoplePts: 16, wealthRef: 90, absoluteWealth: 0, popExponent: 1.3, wealthExponent: 1.0,
                schoolPts: 1.5, goodwillInfluence: 0.25, schoolInfluence: 0.8, favorPts: 0.1, defensePts: 0.15, defenseBonusPts: 0.25,
-               favorAlways: 0.42 };       // favorAlways: points for each point of Crown Favor in EVERY ending (chunk 5 raised it from 0.04, so the Crown's road can win; favorPts is the extra the King's Peace adds, x2)
+               favorAlways: 0.42, defenseAlways: 0.1 };       // defenseAlways: points per point of Defense in every ending (about 6 points of 200; more made focused plans weaker); favorAlways: points for each point of Crown Favor in EVERY ending (chunk 5 raised it from 0.04, so the Crown's road can win; favorPts is the extra the King's Peace adds, x2)
   // A FAIR SCORE (chunk 11): the piles are weighed so Wealth is not most of it, and Coin beyond a year's income counts `hoard`.
   // coinFloor is the least that counts in full (x the colony's size).
   R.SCORE = { hoard: 0.5, coinFloor: 100, weight: { wealth: 1, people: 1.7, service: 1.0, influence: 0.9, mission: 1.6 } };
