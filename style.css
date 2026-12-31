@@ -479,8 +479,6 @@ body[data-state="title"] .resbar, body[data-state="title"] .restag { display: no
 #decide .mkt-moved { font-size: 11.5px; color: var(--paper2); }
 #decide .mkt-moved.up { color: #ffe08a; } #decide .mkt-moved.down { color: #ffb4a2; }
 #decide .mkt-rumor { font-size: 11.5px; line-height: 1.25; color: #fff1c4; border-top: 1px dashed rgba(201,162,75,0.6); padding-top: 3px; }
-.resitem .rhold { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; padding: 1px 4px; border-radius: 6px; background: #4f8f5a; color: #fff; }
-.resitem .rhold.keep { background: #b98f34; color: #17202b; }
 
 /* Crown Favor card and the Committees tally (chunk J) */
 #decide .favorcard, #decide .cctally { margin: 8px 0 10px; padding: 9px 12px; border: 1px solid var(--gold2); border-left: 4px solid var(--gold); border-radius: 6px; background: linear-gradient(rgba(224,189,101,0.16), rgba(224,189,101,0.05)); }

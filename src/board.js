@@ -16,7 +16,7 @@ var DolBoard = (function () {
   // ---- 1. The eight places (contract section 2) ---------------------------------------------------------------------------
   // pile names are the score piles of sim.js finalScores; two piles = the board fills both.
   var PLACES = [
-    { key: "treasury", question: "What do we keep, sell and spend?", fills: ["wealth"] },
+    { key: "treasury", question: "What do we store, ship and spend?", fills: ["wealth"] },
     { key: "trade", question: "What do we build, and where do we ship?", fills: ["wealth"] },
     { key: "people", question: "How do we grow and keep folks happy?", fills: ["people"] },
     { key: "assembly", question: "Do we obey, ask or defy?", fills: ["service"] },
@@ -153,7 +153,12 @@ var DolBoard = (function () {
     var box = el("span", "tl-lines");
     function row(label, cls, parts) {
       var r = el("span", "tl-row " + cls); r.appendChild(el("span", "tl-k", label));
-      var v = el("span", "tl-v"); parts.forEach(function (p) { v.appendChild(el("span", "tl-chip" + (p.bad || p.lack ? " bad" : ""), p.text)); }); r.appendChild(v); box.appendChild(r);
+      var v = el("span", "tl-v"); parts.forEach(function (p) {
+        var chip = el("span", "tl-chip" + (p.bad || p.lack ? " bad" : "") + (p.good ? " good" : ""), p.good ? null : p.text);
+        // a good is a picture and a number; pointing at it lights the towns that make it, and a red one opens its card
+        if (p.good) { chip.dataset.good = p.good; chip.title = p.text; chip.setAttribute("aria-label", p.text); if (typeof DolArt !== "undefined") chip.appendChild(DolArt.icon(p.good, 18)); chip.appendChild(el("b", null, p.short)); }
+        v.appendChild(chip);
+      }); r.appendChild(v); box.appendChild(r);
     }
     row("Costs", "costs", f.costs);
     row("Now", "now", f.now);

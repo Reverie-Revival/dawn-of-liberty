@@ -661,6 +661,24 @@
   // Measured, never guessed: the bars, tray and pop-ups change size (the tray grows as orders are added, a desk or card opens).
   // The map centres the colony in what is left, so the whole colony and its town badges stay visible.
   function shown(e) { return !!e && !e.hidden && !e.classList.contains("away") && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"; }
+  // ---- Pointing at a good, anywhere (chunk 5): every picture or card of a good carries data-good. A mouse or keyboard lights the towns while it
+  // is there; a finger's tap lights them and the next tap somewhere else puts them out.
+  const GOOD_ALIAS = { food: "provisions", tobacco: "cash" };
+  let glowGood = null, tapType = "mouse";
+  function goodAt(node) { const n = node && node.closest ? node.closest("[data-good]") : null; return n ? GOOD_ALIAS[n.dataset.good] || n.dataset.good : null; }
+  function lightGood(good) {
+    if (state.screen !== "map" || !have("DolPlay")) return;
+    let found = null; if (good) { try { found = DolPlay.goodSources(good); } catch (e) { found = null; } }
+    if (!found && !glowGood) return;
+    glowGood = found ? good : null; map.setGoodGlow(found); document.body.classList.toggle("goodglow", !!found);
+  }
+  function watchGoods() {
+    document.addEventListener("pointerdown", function (e) { tapType = e.pointerType || "mouse"; }, true);
+    document.addEventListener("pointerover", function (e) { if (e.pointerType !== "touch") { const g = goodAt(e.target); if (g !== glowGood) lightGood(g); } });
+    document.addEventListener("focusin", function (e) { if (e.target.matches && e.target.matches(":focus-visible") && goodAt(e.target)) lightGood(goodAt(e.target)); });
+    document.addEventListener("click", function (e) { if (tapType === "touch") lightGood(goodAt(e.target)); }, true);
+    if (have("DolBus")) DolBus.on("year:done", function () { lightGood(null); });
+  }
   function freeBand() {
     const W = window.innerWidth, H = window.innerHeight, g = BAND_GAP_PX;
     const band = { l: 0, t: 0, r: 0, b: 0 };   // insets from each screen edge
@@ -779,6 +797,7 @@
     });
     // Anything that changes orders (a card, the Ledger) tells the bus; the badges and the tray listen.
     ["order:add", "order:remove", "policy:set"].forEach(function (n) { DolBus.on(n, refreshAll); });
+    watchGoods();
     DolBus.on("card:open", function () { const l = document.querySelector(".dolcard"); if (l) l.setAttribute("data-tut", "card"); });
     // One pop-up at a time: a card or the Playbook takes the place of the colony panel on the right (openPanel does the reverse).
     DolBus.on("card:open", function () { if (!ui.panel.hidden) closePanel(); });
@@ -830,6 +849,8 @@
         if (q.get("tab") || q.get("good")) DolPanels.showBoard(board, q.get("tab"), q.get("good"));
         else DolPanels.showScreen(q.get("screen"));
       }
+      // Test option: &hover=provisions lights the towns that make that good, as if the pointer were on it.
+      if (q.get("hover")) setTimeout(function () { lightGood(q.get("hover")); }, 700);
       // Test option: &pin=boycott,power:trade pins goals (for screenshots).
       (q.get("pin") || "").split(",").forEach(function (id) { if (id && DolPlay.pin) DolPlay.pin(id); });
       // Test option: &side=letters|news|history opens that post tab (for screenshots).

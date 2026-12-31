@@ -210,4 +210,66 @@ const CASH = G("cash"), FURS = G("furs");
   const card = A.list({ level: "colony" }).find((e) => e.kind === "london");
   check(card && card.legal && P.addOrder(card.order).ok && P.slotsUsed().normal === 0 && P.done(), "the card can be ordered and uses no slot: " + (card && card.why));
 }
+// CHUNK 5: one store-or-ship number per good replaces Sell, Keep, Hold.
+// 12. Over 13 years, with a new number for every good every year: have + harvest (and buying, swaps) = used + taken + lost + shipped + stored,
+// the store never holds more than the number asked, and Auto, a number and the old laws all come out as they should.
+{
+  const pick = [0, null, 3, 999, 12, null, 1];
+  let off = 0, over = 0, shippedShort = 0;
+  [7, 21].forEach((seed) => {
+    let x = game(seed);
+    for (let y = 0; y < 13; y++) {
+      const keep = {}; R.GOODS.forEach((gd, g) => { keep[gd.id] = pick[(y + g + seed) % pick.length]; });
+      const r = S.resolveYear(x, { virginia: { keep, list: [] } }), rep = r.report.virginia.goods, c = r.state.c[vi];
+      R.GOODS.forEach((gd, g) => {
+        const q = rep[gd.id], have = x.c[vi].g[g], stored = c.g[g];
+        if (Math.abs(have + q.made + q.bought + q.traded - q.used - q.taken - q.lost - q.sold - stored) > 0.1) off++;
+        if (typeof keep[gd.id] === "number" && stored > keep[gd.id] + 0.02) over++;
+        if (typeof keep[gd.id] === "number" && q.sold > 0.02 && stored < keep[gd.id] * (1 - R.SPOIL_FOOD - R.RAID_LOSS) - 0.02) shippedShort++;
+        if (q.earned < 0 || (q.sold > 0.5 && q.earned <= 0)) off++;
+        check(c.kp[gd.id] === keep[gd.id], "the number is remembered for " + gd.id);
+      });
+      x = r.state;
+    }
+    check(S.computerOrders(x, "newyork").keep === undefined && x.c[S.ids.indexOf("newyork")].kp === undefined, "computers keep today's settings");
+  });
+  check(off === 0, "the storehouse adds up every year (" + off + " wrong)");
+  check(over === 0, "never more stored than asked (" + over + ")");
+  check(shippedShort === 0, "nothing ships while the store is below the number asked (" + shippedShort + ")");
+}
+// 13. Old laws carry over: sell = the small usual keep (nothing, for cash and furs), keep = Auto, hold = store all that fits. A number beats the law,
+// an old-style law order clears the number, and bad numbers are refused.
+{
+  const s = game(); s.c[vi].g = [30, 30, 30, 8, 8, 8]; s.c[vi].coin = 500;
+  const after = (o) => year(s, o).state.c[vi];
+  const sell = after({ pol: { hold_cash: "sell", hold_furs: "sell" }, list: [] }), zero = after({ keep: { cash: 0, furs: 0 }, list: [] });
+  check(sell.g[CASH] === zero.g[CASH] && sell.g[CASH] < 0.01 && sell.coin === zero.coin, "sell is store 0");
+  const kept = after({ pol: { hold_timber: "keep" }, list: [] }), auto = after({ keep: { timber: null }, list: [] });
+  check(kept.g[TIM] === auto.g[TIM] && kept.coin === auto.coin, "keep is Auto: " + kept.g[TIM] + " and " + auto.g[TIM]);
+  const held = after({ pol: { hold_timber: "hold" }, list: [] }), all = after({ keep: { timber: 999 }, list: [] });
+  check(held.g[TIM] === all.g[TIM] && held.coin === all.coin, "hold is store all that fits");
+  const num = year(s, { keep: { timber: 2 }, list: [] }).state;
+  check(num.c[vi].g[TIM] <= 2.01 && S.goodsReport(num, vi)[TIM].keeps === 2, "the number is in force the next year too");
+  check(year(num, { pol: { hold_timber: "hold" }, list: [] }).state.c[vi].kp.timber === undefined, "an old-style law replaces the number");
+  check(!S.validateOrders(s, "virginia", { keep: { gold: 1 } }).ok && !S.validateOrders(s, "virginia", { keep: { timber: -1 } }).ok && !S.validateOrders(s, "virginia", { keep: { timber: "all" } }).ok && !S.validateOrders(s, "virginia", { keep: [1] }).ok, "bad numbers are refused");
+  check(R.POLICY_KEYS.indexOf("hold_timber") >= 0, "the old laws still exist");
+}
+// 14. The screen's facts: what the card says is what End the year does, and every town figure adds up to the total.
+{
+  P.start("virginia", 7); P.done();
+  check(P.setKeep("cash", 3).ok && P.setKeep("timber", null).ok && P.draft().keep.cash === 3, "the slider writes a number");
+  const rows = P.storehouse(), cash = rows.find((r) => r.good === "cash"), food = rows.find((r) => r.good === "provisions");
+  check(rows.length === 6 && rows.every((r) => r.have >= 0 && r.makes >= 0 && r.need >= 0 && r.short >= 0 && r.spare >= 0), "six cards with sensible numbers");
+  check(Math.abs(cash.store - Math.min(3, cash.store + cash.ship)) < 0.02 && cash.coin > 0, "the cellar and ship split: " + cash.store + " + " + cash.ship);
+  check(food.usedBy.some((u) => u.place === "people"), "Food says the people use it");
+  R.GOODS.forEach((gd) => {
+    const src = P.goodSources(gd.id), sum = src.towns.reduce((t, x) => t + x.units, 0);
+    check(Math.abs(sum - src.total) < 0.06 * (src.towns.length + 1), "town figures add up for " + gd.id + ": " + sum + " of " + src.total);
+  });
+  P.getMore("provisions").forEach((m) => check(m.units > 0 && m.townName, "a Get more button names a town and a gain"));
+  check(P.getMore("provisions").length > 0, "Food can be built");
+  P.done();
+  check(Math.abs(P.goods().find((g) => g.id === "cash").stock - cash.store) < 0.05, "what stayed is what the card said: " + cash.store);
+  P.setPolicy("hold_cash", "sell"); check(P.draft().keep.cash === undefined, "an old-style law clears the draft's number");
+}
 print(problems ? "Dawn of Liberty goods: " + problems + " problem(s)" : "Dawn of Liberty goods: ok");

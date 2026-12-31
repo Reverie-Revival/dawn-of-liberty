@@ -69,14 +69,14 @@ var DolActions = (function () {
   // The words on the law buttons (the same as the desk's), so a card never says "comply" where the button says "Obey".
   var OPTION_WORDS = { low: "Low", normal: "Normal", high: "High", cheap: "Cheap", strict: "Strict", open: "Open to other faiths", main: "Main faith only",
     comply: "Obey", petition: "Ask politely", defy: "Defy", honour: "Keep to the Proclamation Line", push: "Push west", legal: "Follow the rules",
-    smuggleLittle: "Smuggle a little", smuggleLot: "Smuggle a lot", sell: "Sell", keep: "Keep", hold: "Hold", no: "Stay out", join: "Join" };
+    smuggleLittle: "Smuggle a little", smuggleLot: "Smuggle a lot", sell: "Ship all", keep: "Store what you need", hold: "Store all", no: "Stay out", join: "Join" };
 
   // SELL OR HOLD (chunk I): one law per good, with the same three choices. Written once and filled in for each good.
   var HOLD_GOODS = [["provisions", "Food", "Food"], ["cash", "{cash}", "{cash}"], ["timber", "Timber", "Timber"], ["furs", "Furs", "Furs"], ["rum", "Rum", "Rum"], ["imports", "Imported Goods", "Imported Goods"]];
   HOLD_GOODS.forEach(function (h) {
     var n = h[1], food = h[0] === "provisions";
     LAWS["hold_" + h[0]] = {
-      title: "Sell or hold " + n,
+      title: "Store or ship " + n,
       sell: { what: "Sell all your " + n + " at the autumn market, keeping only a small amount.", pros: ["Coin right away.", "Nothing to spoil or to steal."], cons: ["Nothing left to swap with other colonies.", "You may have to buy it back dearer when a building needs it."] },
       keep: { what: "Keep a reserve of " + n + ": a few years of what your buildings use, and the next building's need.", pros: ["Buildings and swaps never run short.", "No buying back at a worse price."], cons: ["The kept " + n + " earns no Coin this year.", food ? "Some of the kept Food spoils each year." : "Raiders take some when Frontier Peace is low."] },
       hold: { what: "Hold all your " + n + " until the storehouse is full, then sell the rest.", pros: ["Wait for a better price.", "A big stock to swap with other colonies."], cons: ["No Coin from it while you hold.", food ? "Held Food spoils a little every year." : "Raiders take some when Frontier Peace is low.", "Held goods count a little less in your Wealth."] }
@@ -730,7 +730,7 @@ var DolActions = (function () {
   var PLAIN = { provisions: "food", cash: "cash", timber: "timber", furs: "furs", rum: "rum", imports: "imports" };
   // ---- 3. Costs -----------------------------------------------------------------------------------------------------------------
   function costsOf(e) {
-    var out = [], push = function (text, lack) { out.push({ text: text, lack: !!lack }); };
+    var out = [], push = function (text, lack, good, short) { out.push(good ? { text: text, lack: !!lack, good: good, short: short } : { text: text, lack: !!lack }); };
     if (e.policy) return [{ text: "Free: it is a law", lack: false }];
     var o = e.order || {}, c = e.cost || {}, m = DolPlay.meters(), chk = DolPlay.check(), mine = inDraft(e);
     // What this pick takes from the pot besides its Coin, and what has to be bought (or made at home in a boycott) because the storehouse lacks it.
@@ -742,14 +742,14 @@ var DolActions = (function () {
     var goodRows = Object.keys(goods).map(function (k) {
       var g = pv && pv.ok ? pv.goods[k] : null, stock = g ? g.now - g.ordered + (mine ? goods[k] : 0) : 0;
       var lack = !!g && stock < goods[k] - 0.05; if (lack) short = true;
-      return { text: num(goods[k]) + " " + name(k), lack: lack };
+      return { text: num(goods[k]) + " " + name(k), lack: lack, good: k, short: num(goods[k]) };
     });
     var coin = c.coin || 0;
     if (coin > 0) push(coinWord(coin) + " Coin", total > have + 0.001 && !short);
     out = out.concat(goodRows);
     var takes = mine ? safe(function () { return DolPlay.pickGoods(o); }, {}) : pk ? pk.goods : {};
-    Object.keys(takes).forEach(function (id) { var from = takes[id] - (pk && pk.buy[id] || 0); if (from > 0.01) push(num(from) + " " + name(PLAIN[id])); });
-    if (pk) Object.keys(pk.buy).forEach(function (id) { push((pk.home && id === "imports" ? "homemade " : "buy ") + num(pk.buy[id]) + " " + name(PLAIN[id])); });
+    Object.keys(takes).forEach(function (id) { var from = takes[id] - (pk && pk.buy[id] || 0); if (from > 0.01) push(num(from) + " " + name(PLAIN[id]), false, id, num(from)); });
+    if (pk) Object.keys(pk.buy).forEach(function (id) { var how = pk.home && id === "imports" ? "homemade " : "buy "; push(how + num(pk.buy[id]) + " " + name(PLAIN[id]), true, id, how + num(pk.buy[id])); });
     if (pk && pk.buyCoin > 0) push("+" + coinWord(pk.buyCoin) + " Coin to buy it", total > have + 0.001);
     if (short && o.type !== "deal" && total > coin + 0.5) push(coinWord(total) + " Coin with buying", total > have + 0.001);
     if (c.goodwill) push(num(c.goodwill) + " Goodwill", m.goodwill < c.goodwill);

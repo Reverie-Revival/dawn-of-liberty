@@ -26,7 +26,7 @@
                options: { honour: "Keep to the Proclamation Line", push: "Push west" } },
     trade:   { name: "Trade rules", hint: "Smuggling usually loses goods to customs and makes Britain suspicious.",
                options: { legal: "Follow the rules", smuggleLittle: "Smuggle a little", smuggleLot: "Smuggle a lot" } },
-    hold_provisions: { name: "Food: sell or hold", hint: "", options: { sell: "Sell", keep: "Keep", hold: "Hold" } },
+    hold_provisions: { name: "Food: store or ship", hint: "", options: { sell: "Ship all", keep: "Auto", hold: "Store all" } },
     boycott: { name: "Boycott of British goods", hint: "Only counts in years when a boycott is called.",
                options: { no: "Stay out", join: "Join" } },
   };
@@ -712,8 +712,6 @@
   // Engine good id -> the icon / resource-bar id.
   const GOOD_ICON = { provisions: "food", cash: "tobacco", timber: "timber", furs: "furs", rum: "rum", imports: "imports" };
   const ENGINE_ID = { food: "provisions", tobacco: "cash" };
-  const HOLD_WORDS = { sell: "Sell", keep: "Keep", hold: "Hold" };
-  const HOLD_TIPS = { sell: "Sell it all at the autumn market, keeping only a little.", keep: "Keep a reserve for your buildings and for swaps; sell the rest.", hold: "Hold it all until the storehouse is full." };
   function goodIcon(id, px) { return iconEl(GOOD_ICON[id], px); }
   // ---- 3b. The Treasury board: Storehouse, Taxes, Money, The books ----------------------------------------------------------------
   const TREASURY_TABS = [{ id: "store", name: "Storehouse" }, { id: "taxes", name: "Taxes" }, { id: "money", name: "Money" }, { id: "powers", name: "Powers" }, { id: "books", name: "The books" }];
@@ -744,96 +742,152 @@
   function shownTabs(key, list) { const out = list.filter(function (t) { try { return DolPlay.tabShown(key, t.id); } catch (x) { return true; } }); return out.length ? out : list; }
   function boardTabOf(key, all) { const list = shownTabs(key, all); return list.some(function (t) { return t.id === boardTab[key]; }) ? boardTab[key] : list[0].id; }
   function pickTab(key, id) { boardTab[key] = id; goodOpen = null; notice = ""; scrollReset = true; renderPanel(); }
-  function holdChosen(good, legal, draft) {
-    const key = "hold_" + good;
-    return draft.pol && draft.pol[key] != null ? draft.pol[key] : legal.policies[key] ? legal.policies[key].current : "sell";
-  }
-  function holdSwitch(good, name, chosen) {
-    const key = "hold_" + good, sw = el("div", "gd-sw"); sw.setAttribute("role", "radiogroup"); sw.setAttribute("aria-label", name + ": sell, keep or hold");
-    ["sell", "keep", "hold"].forEach(function (opt) {
-      const b = keyed(button(HOLD_WORDS[opt], opt === chosen ? "on" : "", function () {
-        const r = DolPlay.setPolicy(key, opt); notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
-        if (!r || r.ok !== false) say("policy:set", { key: key, value: opt });
-        rerender();
-      }), "pol:" + key + ":" + opt);
-      b.title = HOLD_TIPS[opt]; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", opt === chosen ? "true" : "false"); sw.appendChild(b);
-    });
-    return sw;
-  }
-  // The storehouse's facts: the stock and hold laws (goodsStrip) with what the year needs (goodUses; see play.js).
-  function storeRows() {
-    let rep = [], uses = {};
-    try { rep = DolPlay.goodsStrip(); uses = DolPlay.goodUses(); } catch (e) { rep = rep || []; }
-    return rep.map(function (g) {
-      const u = uses[g.good] || { have: g.stock, made: 0, needed: 0, spare: g.stock, by: [] };
-      return { good: g.good, name: g.name, cap: g.cap, keeps: g.keeps, usual: g.usual, spoils: g.spoils, raidRisk: g.raidRisk,
-        have: u.have, made: u.made, needed: u.needed, spare: u.spare, by: u.by || [], later: (u.by || []).reduce(function (a, b) { return a + (b.optional ? b.units : 0); }, 0),
-        short: (g.good !== "imports" || boycotting()) && u.needed - (u.by || []).reduce(function (a, b) { return a + (b.optional ? b.units : 0); }, 0) > u.have + u.made + 0.05 };
-    });
-  }
-  // Imported Goods you lack are simply bought for you, unless you have joined a boycott.
+  // ---- The storehouse (chunk 5): six picture cards (Have, Need, Next year, Short), then the chosen good's cellar and ship, who uses it and how to get more.
+  // Imported Goods you lack are simply bought for you, unless you have joined a boycott. Food you lack is bought too.
   function boycotting() { let t = null; try { t = DolPlay.boycottTally(); } catch (e) { t = null; } return !!(t && t.mine); }
-  function needWords(g) {
-    if (g.have < 0.05 && g.made < 0.05 && g.needed < 0.05) return "None comes in yet";
-    return num(g.have) + (g.made >= 0.05 ? " + " + num(g.made) + " made" : " in store") + ", " + (g.needed - g.later >= 0.05 ? num(g.needed - g.later) + " needed" + (g.good === "imports" && !g.short && g.needed - g.later > g.have + g.made + 0.05 ? " (the rest is bought for you)" : "") : g.later >= 0.05 ? num(g.later) + " more to build" : "none needed");
+  function storeRows() { try { return DolPlay.storehouse(); } catch (e) { return []; } }
+  function whole(v) { return String(Math.round(v * 10) / 10); }
+  function short1(v) { return v >= 9.95 ? String(Math.round(v)) : whole(v); }      // on the small cards there is room for three figures
+  // What to call the fourth number: a real shortage (red), one the market covers for you (amber), or what is left over (green).
+  function gapOf(g) {
+    if (g.short > 0) return g.good === "provisions" || (g.good === "imports" && !boycotting()) ? { word: "Buy", n: g.short, cls: "buy", say: whole(g.short) + " will be bought for you" } : { word: "Short", n: g.short, cls: "short", say: "short " + whole(g.short) };
+    return { word: "Spare", n: g.spare, cls: "spare", say: whole(g.spare) + " to spare" };
   }
-  // What is in store (solid) plus what is coming (pale), with a mark where the need is.
-  function needBar(g) {
-    const bar = el("span", "gd-bar"), scale = Math.max(g.have + g.made, g.needed, 1);
-    const have = el("i", "have"); have.style.width = (100 * g.have / scale) + "%"; bar.appendChild(have);
-    const made = el("i", "made"); made.style.width = (100 * g.made / scale) + "%"; bar.appendChild(made);
-    if (g.needed >= 0.05) { const u = el("u"); u.style.left = Math.min(99, 100 * g.needed / scale) + "%"; bar.appendChild(u); }
-    return bar;
+  function goodCard(g, on) {
+    const gap = gapOf(g);
+    const b = keyed(button("", "gd-card " + gap.cls + (on ? " on" : ""), function () { goodOpen = g.good; renderPanel(); }), "good:" + g.good);
+    b.dataset.good = g.good; b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.setAttribute("aria-label", g.name + ": have " + whole(g.have) + ", need " + whole(g.need) + ", next year " + whole(g.makes) + " more, " + gap.say + ".");
+    const top = el("span", "gd-top"); top.appendChild(goodIcon(g.good, 34)); top.appendChild(el("b", null, g.name)); b.appendChild(top);
+    const nums = el("span", "gd-nums");
+    [["Have", short1(g.have), "have"], ["Need", short1(g.need), "need"], ["Next yr", "+" + short1(g.makes), "next"], [gap.word, short1(gap.n), "gap " + gap.cls]].forEach(function (n) {
+      const c = el("span", n[2]); c.appendChild(el("small", null, n[0])); c.appendChild(el("b", null, n[1])); nums.appendChild(c);
+    });
+    b.appendChild(nums);
+    return b;
+  }
+  // THE CELLAR AND THE SHIP: one slider. Left of the handle stays in the store, right of it sails and earns Coin.
+  function cellar(g) {
+    const box = el("div", "gd-cellar"), total = Math.round((g.store + g.ship) * 10) / 10, max = Math.max(0, Math.ceil(total - 0.05));
+    let price = 0; try { price = DolPlay.market().filter(function (m) { return m.good === g.good; })[0].price; } catch (e) { price = 0; }
+    const each = g.ship > 0.05 ? g.coin / g.ship : price;
+    const ends = el("div", "gd-ends");
+    const side = function (cls, word) { const d = el("div", "gd-end " + cls); d.appendChild(el("small", null, word)); const row = el("span"); const crates = el("span", "gd-crates"); const n = el("b"); row.appendChild(n); row.appendChild(crates); d.appendChild(row); ends.appendChild(d); return { n: n, crates: crates, box: d }; };
+    const left = side("store", "In the store" + (g.store > 0.05 && g.spoils ? " (spoils a little)" : g.store > 0.05 && g.raidRisk ? " (raiders about)" : "")), right = side("ship", "On the ship" + (g.taken > 0.05 ? " (Britain takes " + whole(g.taken) + ")" : ""));
+    const coin = el("span", "gd-coin"); right.box.appendChild(coin);
+    const show = function (v) {
+      const store = Math.min(v, total), ship = Math.max(0, total - store);
+      left.n.textContent = whole(store); right.n.textContent = whole(ship);
+      [[left.crates, store], [right.crates, ship]].forEach(function (p) { p[0].textContent = ""; const n = Math.min(12, Math.ceil(p[1] - 0.05)); for (let k = 0; k < n; k++) p[0].appendChild(el("i")); if (p[1] > 12.05) p[0].appendChild(el("em", null, "+")); });
+      coin.textContent = ""; coin.appendChild(iconEl("coin", 16)); coin.appendChild(el("b", null, "+" + whole(Math.abs(ship - g.ship) < 0.05 ? g.coin : ship * each)));
+    };
+    const start = Math.min(max, Math.round(g.store));
+    show(g.store);
+    box.appendChild(ends);
+    const set = function (v) {
+      const r = DolPlay.setKeep(g.good, v); notice = r && r.ok === false ? (r.errors || []).join(" ") : "";
+      if (!r || r.ok !== false) say("policy:set", { key: "hold_" + g.good, value: v === null ? "keep" : v === 0 ? "sell" : "hold" });
+      rerender();
+    };
+    const row = el("div", "gd-slide");
+    const step = function (label, d, words) { const b = keyed(button(label, "gd-step", function () { set(Math.max(0, Math.min(max, start + d))); }), "crate:" + g.good + ":" + (d > 0 ? "up" : "down")); b.setAttribute("aria-label", words); b.disabled = d > 0 ? start >= max : start <= 0; return b; };
+    row.appendChild(step("\u2212", -1, "Store one less, ship one more " + g.name));
+    const range = el("input", "gd-range"); range.type = "range"; range.min = 0; range.max = Math.max(1, max); range.step = 1; range.value = start; range.disabled = max < 1;
+    range.setAttribute("aria-label", "Crates of " + g.name + " to store"); range.dataset.key = "crate:" + g.good;
+    range.addEventListener("input", function () { show(+range.value); });
+    range.addEventListener("change", function () { set(+range.value >= max ? 999 : +range.value); });
+    row.appendChild(range);
+    row.appendChild(step("+", 1, "Store one more " + g.name));
+    box.appendChild(row);
+    const quick = el("div", "gd-quick");
+    const q = function (label, v, on, tip) { const b = keyed(button(label, on ? "on" : "", function () { set(v); }), "keep:" + g.good + ":" + label.split(" ")[0]); b.title = tip; b.setAttribute("aria-pressed", on ? "true" : "false"); quick.appendChild(b); };
+    q("Ship all", 0, !g.isAuto && g.stored < 0.05, "Send every crate to market for Coin.");
+    q("Auto: store " + whole(Math.min(g.auto, total)), null, g.isAuto, "Store just what next year needs, ship the rest.");
+    q("Store all", 999, !g.isAuto && g.stored >= g.cap - 0.05, "Keep every crate that fits.");
+    box.appendChild(quick);
+    if (g.lost > 0.5) box.appendChild(el("p", "gd-warn", whole(g.lost) + " will be lost: no room, spoiling or raiders."));
+    return box;
+  }
+  // GET MORE: build something that makes it, swap for it, or let the market sell you what you lack.
+  function getMore(g) {
+    const box = el("div", "gd-more"), draft = DolPlay.draft();
+    box.appendChild(el("small", "gd-lab", "Get more"));
+    let builds = []; try { builds = DolPlay.getMore(g.good); } catch (e) { builds = []; }
+    builds.forEach(function (x) {
+      const done = draft.list.some(function (o) { return o.type === "invest" && o.sector === x.sector && o.town === x.town; });
+      const b = keyed(button("", "gd-get" + (done ? " on" : ""), function () {
+        if (done || !x.legal) { townChoice[x.sector] = x.town; tradeAt.kind = x.sector; showBoard("trade", "build"); return; }
+        doEntry({ order: { type: "invest", sector: x.sector, town: x.town }, legal: true });
+      }), "more:" + g.good + ":" + x.sector);
+      b.appendChild(iconEl(x.sector, 20));
+      b.appendChild(el("span", null, (done ? "\u2713 " : "+ ") + x.noun + " in " + x.townName));
+      const up = el("span", "gd-up"); up.appendChild(goodIcon(g.good, 16)); up.appendChild(el("b", null, "+" + whole(x.units))); b.appendChild(up);
+      b.title = done ? "Ordered. Open it in Trade and Works." : x.legal ? "Add this order (" + price(x.cost) + " Coin)" : x.why;
+      if (!x.legal && !done) b.classList.add("off");
+      box.appendChild(b);
+    });
+    const swaps = deskEntries("trade").colony.filter(function (e) { return e.kind === "deal" && e.order.get.good === g.good && e.legal !== false; }).slice(0, 2);
+    swaps.forEach(function (e) {
+      const o = e.order, done = inDraft(e, draft, DolPlay.legal());
+      const b = keyed(button("", "gd-get" + (done ? " on" : ""), function () { if (done) { showBoard("trade", "swaps"); return; } doEntry(e); }), "more:" + g.good + ":" + o.with);
+      b.appendChild(el("span", null, (done ? "\u2713 " : "Swap with ") + colonyName(o.with)));
+      const give = el("span", "gd-up give"); give.appendChild(goodIcon(o.give.good, 16)); give.appendChild(el("b", null, "\u2212" + whole(o.give.amount))); b.appendChild(give);
+      const get = el("span", "gd-up"); get.appendChild(goodIcon(o.get.good, 16)); get.appendChild(el("b", null, "+" + whole(o.get.amount))); b.appendChild(get);
+      b.title = "Give " + whole(o.give.amount) + " " + goodWord(o.give.good) + ", get " + whole(o.get.amount) + " " + goodWord(o.get.good);
+      box.appendChild(b);
+    });
+    const gap = gapOf(g);
+    if (gap.cls === "buy") {
+      let price1 = 0; try { price1 = DolPlay.market().filter(function (m) { return m.good === g.good; })[0].price; } catch (e) { price1 = 0; }
+      const c = el("span", "gd-get auto"); c.appendChild(el("span", null, "Market sells you " + whole(g.short)));
+      const cost = el("span", "gd-up"); cost.appendChild(iconEl("coin", 16)); cost.appendChild(el("b", null, "\u2212" + whole(g.short * price1 * DolSim.rules.BUY_MARKUP))); c.appendChild(cost); box.appendChild(c);
+    }
+    if (box.children.length === 1) box.appendChild(el("span", "gd-none", "Nothing to build or swap for it this year."));
+    return box;
+  }
+  function usedRow(g) {
+    const row = el("div", "gd-used"); row.appendChild(el("small", "gd-lab", "Used by"));
+    const by = {}, order = [];
+    g.usedBy.forEach(function (u) { if (!by[u.place]) { by[u.place] = { units: 0, what: [] }; order.push(u.place); } by[u.place].units += u.units; if (by[u.place].what.indexOf(u.what) < 0) by[u.place].what.push(u.what); });
+    order.forEach(function (p) {
+      const d = DESK_BY_KEY[p], c = el("span", "gd-chip pot-edge-" + p); c.appendChild(iconEl(d ? d.icon : "people", 18)); c.appendChild(el("b", null, whole(by[p].units)));
+      c.title = (d ? d.name : p) + ": " + whole(by[p].units) + " (" + by[p].what.join(", ") + ")"; c.setAttribute("aria-label", c.title); row.appendChild(c);
+    });
+    if (!order.length) row.appendChild(el("span", "gd-none", "Nothing this year"));
+    return row;
   }
   function storeTab(body, legal) {
-    const draft = DolPlay.draft(), rows = storeRows(), one = rows.filter(function (g) { return g.good === goodOpen; })[0];
-    if (one) { goodPage(body, one, legal, draft); return; }
-    const list = el("div", "gd-list"); list.setAttribute("data-tut", "storehouse");
-    rows.forEach(function (g) {
-      const row = el("div", "gd-row" + (g.short ? " short" : "")); row.dataset.good = g.good;
-      const open = keyed(button("", "gd-open", function () { goodOpen = g.good; scrollReset = true; renderPanel(); const back = ui.panel.querySelector(".gd-back"); if (back) back.focus({ preventScroll: true }); }), "good:" + g.good);
-      open.appendChild(goodIcon(g.good, 32));
-      const nm = el("span", "gd-name"); nm.appendChild(el("b", null, g.name)); nm.appendChild(el("small", null, GOOD_JOB[g.good])); open.appendChild(nm);
-      const need = el("span", "gd-need"); need.appendChild(needBar(g)); need.appendChild(el("small", null, needWords(g))); open.appendChild(need);
-      open.setAttribute("aria-label", g.name + ", " + GOOD_JOB[g.good] + ". " + needWords(g) + (g.short ? ". Short!" : "") + ". Open its page.");
-      open.title = "More about " + g.name;
-      row.appendChild(open);
-      row.appendChild(holdSwitch(g.good, g.name, holdChosen(g.good, legal, draft)));
-      list.appendChild(row);
-    });
-    body.appendChild(list);
-    body.appendChild(el("p", "bd-foot", "Tap a good for more. Red means you will run short this year."));
+    const draft = DolPlay.draft(), rows = storeRows(); if (!rows.length) return;
+    const chosen = rows.filter(function (g) { return g.good === goodOpen; })[0] || rows.filter(function (g) { return gapOf(g).cls === "short"; })[0] || rows[0];
+    const wrap = el("div", "gd-store"); wrap.setAttribute("data-tut", "storehouse");
+    const grid = el("div", "gd-grid"); rows.forEach(function (g) { grid.appendChild(goodCard(g, g.good === chosen.good)); }); wrap.appendChild(grid);
+    const g = chosen, page = el("div", "gd-page"); page.dataset.page = g.good;
+    page.setAttribute("aria-label", g.name + ": " + GOOD_JOB[g.good]);
+    page.appendChild(cellar(g));
+    page.appendChild(getMore(g));
+    page.appendChild(usedRow(g));
+    if (g.good === "cash" || g.good === "imports") actionsFor("colony", {}).filter(function (x) { return x.order && x.order.type === "london" && !lockedNow(x); }).forEach(function (x) { page.appendChild(entryTile(x, { what: true })); });
+    page.appendChild(goodFacts(g));
+    wrap.appendChild(page);
+    body.appendChild(wrap);
   }
-  // One good's page: everything the old storehouse card and goods strip said about it.
-  function goodPage(body, g, legal, draft) {
-    const box = el("div", "gd-page"); box.setAttribute("data-tut", "storehouse");
-    box.appendChild(keyed(button("\u2039 All six goods", "gd-back", function () { goodOpen = null; scrollReset = true; renderPanel(); }), "good:" + g.good));
-    const head = el("div", "gd-phead" + (g.short ? " short" : "")); head.appendChild(goodIcon(g.good, 40));
-    const nm = el("span", "gd-name"); nm.appendChild(el("b", null, g.name)); nm.appendChild(el("small", null, GOOD_JOB[g.good])); head.appendChild(nm);
-    const chosen = holdChosen(g.good, legal, draft);
-    head.appendChild(holdSwitch(g.good, g.name, chosen));
-    box.appendChild(head);
-    if (g.good === "cash" || g.good === "imports") actionsFor("colony", {}).filter(function (x) { return x.order && x.order.type === "london" && !lockedNow(x); }).forEach(function (x) { box.appendChild(entryTile(x, { what: true })); });
+  // The longer story of one good, folded away until asked for.
+  let factsOpen = false;
+  function goodFacts(g) {
+    const fold = el("details", "gd-about"); fold.open = factsOpen; fold.addEventListener("toggle", function () { factsOpen = fold.open; });
+    fold.appendChild(el("summary", null, "More about " + g.name + ": " + GOOD_JOB[g.good].toLowerCase()));
     const facts = el("dl", "gd-facts");
-    const fact = function (k, v, cls) { facts.appendChild(el("dt", null, k)); facts.appendChild(el("dd", cls, v)); };
-    fact("Its job", GOOD_JOB[g.good]);
+    const fact = function (k, v) { facts.appendChild(el("dt", null, k)); facts.appendChild(el("dd", null, v)); };
     fact("Made by", madeBy(g.good));
     fact("Needed by", usedBy(g.good));
-    fact("In store", num(g.have) + " of " + g.cap + " room");
-    fact("Made next year", num(g.made));
-    fact("Needed this year", g.needed >= 0.05 ? g.by.map(function (b) { return num(b.units) + " " + (b.what || ""); }).join("; ") : "Nothing this year", g.short ? "bad" : null);
-    fact(chosen === "sell" ? "Sell keeps back" : chosen === "keep" ? "Keep holds back about" : "Hold keeps up to", num(chosen === "sell" ? g.usual : chosen === "keep" ? g.keeps : g.cap));
+    fact("Room", "up to " + g.cap);
     let mk = null; try { mk = DolPlay.market().filter(function (x) { return x.good === g.good; })[0]; } catch (e) { mk = null; }
     if (mk) fact("Price now", num(mk.price) + " Coin, " + mk.level + ": " + mk.hint + (mk.rumor ? ". News: " + (mk.rumor > 0 ? "dearer" : "cheaper") + " next year, about " + num(mk.rumorPrice) : "") + (mk.crowded ? ". " + mk.sellers + " colonies sold it" : ""));
-    box.appendChild(facts);
-    const e = typeof DolCards !== "undefined" && DolCards.economy ? DolCards.economy() : null, id = GOOD_ICON[g.good];
-    const row = e ? e.goods.filter(function (x) { return x.id === id; })[0] : null;
-    if (row && row.purpose) box.appendChild(el("p", "gd-purpose", row.purpose));
-    if (row && row.flow) box.appendChild(el("p", "gd-flow", row.flow.charAt(0).toUpperCase() + row.flow.slice(1) + "."));
-    box.appendChild(el("p", "gd-flow", HOLD_TIPS[chosen] + (chosen !== "sell" && g.spoils ? " Held Food spoils a little every year." : chosen !== "sell" && g.raidRisk ? " Raiders take some while Frontier Peace is low." : "")));
-    const laws = actionsFor("colony", {}).filter(function (x) { return x.policy && x.policy.key === "hold_" + g.good; });
-    const f = typeof DolCards !== "undefined" && DolCards.foldout && laws.length ? DolCards.foldout(laws, {}, { noTut: true }) : null; if (f) box.appendChild(f);
-    body.appendChild(box);
+    fold.appendChild(facts);
+    const e = typeof DolCards !== "undefined" && DolCards.economy ? DolCards.economy() : null, row = e ? e.goods.filter(function (x) { return x.id === GOOD_ICON[g.good]; })[0] : null;
+    if (row && row.purpose) fold.appendChild(el("p", "gd-purpose", row.purpose));
+    if (row && row.flow) fold.appendChild(el("p", "gd-flow", row.flow.charAt(0).toUpperCase() + row.flow.slice(1) + "."));
+    return fold;
   }
 
   // Randolph's pick on a board: one line and its button, shown on the tab it belongs to.
@@ -1390,7 +1444,8 @@
     mk.forEach(function (m) {
       const key = GOOD_ICON[m.good] === "tobacco" ? "cash" : GOOD_ICON[m.good];
       const t = keyed(button("", "mk " + m.level, function () { showBoard("treasury", "store", m.good); }), "mk:" + m.good);
-      const top = el("span", "mk-top"); top.appendChild(goodIcon(m.good, 22)); top.appendChild(el("b", null, m.name)); top.appendChild(el("span", "mk-hint " + (m.hint === "sell now" ? "sell" : /^(keep|hold)/.test(m.hint) ? "hold" : ""), cap(m.hint))); t.appendChild(top);
+      t.dataset.good = m.good;
+      const top = el("span", "mk-top"); top.appendChild(goodIcon(m.good, 22)); top.appendChild(el("b", null, m.name)); top.appendChild(el("span", "mk-hint " + (m.hint === "sell now" ? "sell" : /^(store|keep)/.test(m.hint) ? "hold" : ""), cap(m.hint))); t.appendChild(top);
       t.appendChild(el("span", "mk-price", num(m.price) + " Coin, " + m.level));
       const news = m.rumor ? "News: " + (m.rumor > 0 ? "dearer" : "cheaper") + " next year, about " + num(m.rumorPrice)
         : m.next != null ? "Next year: " + num(m.next) : m.moved ? "Went " + (m.moved > 0 ? "up" : "down") + " this year" : "Steady this year";
@@ -1403,7 +1458,7 @@
     });
     body.appendChild(grid);
     const crowd = mk.filter(function (m) { return m.crowded; })[0];
-    body.appendChild(el("p", "bd-foot", (crowd ? crowd.note + " " : "") + "Tap a good to choose sell, keep or hold."));
+    body.appendChild(el("p", "bd-foot", (crowd ? crowd.note + " " : "") + "Tap a good to store it or ship it."));
   }
 
   // How much a swap does beyond the goods: a partner who cannot make what you give (double Goodwill), or a friend.
@@ -1422,9 +1477,9 @@
     deals.slice(page * PER, page * PER + PER).forEach(function (e) {
       const o = e.order, who = colonyName(o.with);
       const give = el("span", "sw-strip");
-      give.appendChild(goodIcon(o.give.good, 20)); give.appendChild(el("span", null, "Give " + num(o.give.amount) + " " + goodWord(o.give.good)));
+      give.dataset.good = o.give.good; give.appendChild(goodIcon(o.give.good, 20)); give.appendChild(el("span", null, "Give " + num(o.give.amount) + " " + goodWord(o.give.good)));
       const get = el("span", "sw-strip get");
-      get.appendChild(goodIcon(o.get.good, 20)); get.appendChild(el("span", null, "Get " + num(o.get.amount) + " " + goodWord(o.get.good)));
+      get.dataset.good = o.get.good; get.appendChild(goodIcon(o.get.good, 20)); get.appendChild(el("span", null, "Get " + num(o.get.amount) + " " + goodWord(o.get.good)));
       let n = null; try { n = DolPlay.neighbors().filter(function (x) { return x.id === o.with; })[0] || null; } catch (x) { n = null; }
       const note = !n ? "" : (n.word === "friend" ? "Your friend: they ask less. " : n.word === "rival" ? "Your rival. " : "") + (n.lacks.indexOf(o.give.good) >= 0 ? "They cannot make " + goodWord(o.give.good) + ": Goodwill counts double." : "");
       const t = entryTile(e, { name: who, sub: note.trim() });
@@ -1525,6 +1580,12 @@
   // The numbers come from DolCards.economy(), which asks DolPlay.preview(); until that exists the bar shows Coin and People only.
   let bar = null, scorebar = null, mainTab = null, folded = false, barTag = null, pinned = null, hovered = null, lastEco = null;
   function buildResBar() {
+    // A red cost (a good you lack) opens that good's card instead of pressing the tile it sits on.
+    document.addEventListener("click", function (e) {
+      const chip = e.target.closest ? e.target.closest(".tl-chip.bad[data-good]") : null;
+      if (!chip) return;
+      e.preventDefault(); e.stopPropagation(); showBoard("treasury", "store", chip.dataset.good);
+    }, true);
     bar = el("nav", "resbar"); bar.id = "resbar"; bar.hidden = true; bar.setAttribute("data-tut", "resources"); bar.setAttribute("aria-label", "Your Coin and goods");
     barTag = el("div", "restag"); barTag.hidden = true; barTag.setAttribute("role", "tooltip");
     (document.getElementById("topbar") || document.body).appendChild(bar); document.body.appendChild(barTag);
@@ -1532,9 +1593,9 @@
     document.addEventListener("pointerdown", function (e) { if (pinned && !(e.target.closest && e.target.closest(".resitem"))) { pinned = null; showTag(); } });
   }
   function eco() { return typeof DolCards !== "undefined" && DolCards.economy ? DolCards.economy() : null; }
-  function arrowEl(v) {
+  function arrowEl(v, when) {
     if (v == null || Math.abs(v) < 0.04) return null;
-    const a = el("span", "rarr " + (v > 0 ? "up" : "down"), v > 0 ? "\u25B2" : "\u25BC"); a.title = "Last year: " + (v > 0 ? "up " : "down ") + fm(Math.abs(v)); return a;
+    const a = el("span", "rarr " + (v > 0 ? "up" : "down"), v > 0 ? "\u25B2" : "\u25BC"); a.title = (when || "Last year: ") + (v > 0 ? "up " : "down ") + fm(Math.abs(v)); return a;
   }
   function fm(v) { return typeof DolCards !== "undefined" && DolCards.fmt ? DolCards.fmt(v) : num(v); }
   function sg(v) { return typeof DolCards !== "undefined" && DolCards.sgn ? DolCards.sgn(v) : num(v); }
@@ -1646,9 +1707,8 @@
     if (!e) { barTag.hidden = true; return; }
     bar.textContent = "";
     const items = [{ id: "coin", name: "Coin", icon: "coin", value: fm(e.coin.left), last: e.coin.last, low: e.coin.left < 0 }];
-    const holdNow = {}; try { const L = DolPlay.legal(), d = DolPlay.draft(); Object.keys(L.policies).forEach(function (k) { if (k.indexOf("hold_") === 0) holdNow[k.slice(5)] = d.pol && d.pol[k] != null ? d.pol[k] : L.policies[k].current; }); } catch (x) { /* no game yet */ }
-    const ENGINE_OF = { food: "provisions", tobacco: "cash" };
-    e.goods.forEach(function (g) { if (g.shown != null && !g.never) { const hm = holdNow[ENGINE_OF[g.id] || g.id]; items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), last: g.last, low: g.shown < 0, hold: hm && hm !== "sell" ? hm : "" }); } });
+    // a good's arrow looks ahead: more or less in store after this year than now
+    e.goods.forEach(function (g) { if (g.shown != null && !g.never) items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), next: g.end != null ? g.end - g.shown : null, low: g.shown < 0 }); });
     // THE ONE SHARED POT: what is left of what you had, with a coloured block for each part that spent some.
     let pot = null; try { pot = DolPlay.pot(); } catch (x) { pot = null; }
     lastPot = pot;
@@ -1658,14 +1718,14 @@
       const b = el("button", "resitem" + (it.low ? " low" : "") + (pinned === it.id ? " pinned" : "")); b.type = "button"; b.dataset.res = it.id;
       b.setAttribute("aria-label", it.name + " " + it.value + ". Open it.");
       b.appendChild(iconEl(it.icon, 20)); b.appendChild(el("span", "rlab", it.name)); b.appendChild(el("b", null, it.value));
-      const a = arrowEl(it.last); if (a) b.appendChild(a);
+      if (it.id !== "coin" && it.id !== "people") b.dataset.good = potKey(it.id);
+      const a = it.next !== undefined ? arrowEl(it.next, "Next year: ") : arrowEl(it.last); if (a) b.appendChild(a);
       if (it.pot) {
         const blocks = el("span", "potbar"), by = {};
         it.pot.by.forEach(function (x) { by[x.place] = (by[x.place] || 0) + x.amount; });
         Object.keys(by).forEach(function (k) { const seg = el("i", "pot-" + k); seg.style.width = Math.max(8, Math.min(100, 100 * by[k] / Math.max(it.pot.had, 0.01))) + "%"; blocks.appendChild(seg); });
         b.appendChild(blocks);
       }
-      if (it.hold) { const hb = el("span", "rhold " + it.hold, it.hold === "hold" ? "HOLD" : "KEEP"); hb.title = it.hold === "hold" ? "You are holding this good: it is not sold." : "You are keeping a reserve of this good."; b.appendChild(hb); }
       b.addEventListener("mouseenter", function () { hovered = it.id; showTag(); });
       b.addEventListener("mouseleave", function () { if (hovered === it.id) hovered = null; showTag(); });
       b.addEventListener("focus", function () { hovered = it.id; showTag(); });
@@ -2055,8 +2115,9 @@
   // Open a board on a certain tab (and, in the storehouse, a certain good's page).
   function showBoard(key, tab, good) {
     if (tab) boardTab[key] = tab;
-    goodOpen = good || null; scrollReset = true;
+    scrollReset = true;
     showDecisions(key);
+    if (good) { goodOpen = good; renderPanel(); }      // after showDecisions, which forgets the chosen good when it changes boards
   }
   function showDecisions(which) {
     closeCard();

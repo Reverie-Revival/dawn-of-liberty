@@ -204,6 +204,7 @@ var DolMarkers = (function () {
   // icon(kind, px) -> an <img> element showing the icon. Pictures are made once per kind and size, then reused.
   function icon(kind, px) {
     px = px || 24;
+    if (typeof DolArt !== "undefined" && DolArt.has(kind)) return DolArt.icon(kind, px);      // goods and Coin are full pictures (art.js)
     var key = kind + ":" + px;
     if (!iconCache[key]) { var cv = document.createElement("canvas"); paint(cv, kind, px); iconCache[key] = cv.toDataURL("image/png"); }
     var img = document.createElement("img");

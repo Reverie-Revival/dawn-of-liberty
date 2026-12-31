@@ -133,7 +133,7 @@ var DolPlay = (function () {
   var autosave = true;   // false while a test URL trick plays with the game, so it never overwrites the real save
   var G = null;   // { player (map id), eid (engine id), state, draft, towns: {townId: people}, base: {townId: people 1763}, final }
 
-  function emptyDraft() { return { pol: {}, list: [], path: null }; }
+  function emptyDraft() { return { pol: {}, list: [], path: null, keep: {} }; }
   function need() { if (!G) throw new Error("DolPlay: no game yet, call start() first"); }
   function round0(x) { return Math.round(x); }
   function colonyPeople(state, engineId) { return round0(state.c[sim().ids.indexOf(engineId)].pop * PEOPLE_PER_UNIT); }
@@ -144,6 +144,7 @@ var DolPlay = (function () {
     // Town and person tags are for the screens and the join only; the engine rejects fields it does not know.
     var o = { list: d.list.map(function (x) { var c = copy(x); TAG_FIELDS.forEach(function (k) { delete c[k]; }); return c; }) };
     if (Object.keys(d.pol).length) o.pol = copy(d.pol);
+    if (d.keep && Object.keys(d.keep).length) o.keep = copy(d.keep);      // crates to store per good (chunk 5)
     if (d.path) o.path = d.path;
     return o;
   }
@@ -343,6 +344,14 @@ var DolPlay = (function () {
   function setPolicy(key, value) {
     need();
     var next = copy(G.draft); next.pol[key] = value;
+    if (key.indexOf("hold_") === 0 && next.keep) delete next.keep[key.slice(5)];
+    return tryDraft(next);
+  }
+  // Store or ship (chunk 5): value = crates to store, or null for Auto. goodId is the engine's ("provisions", "cash" ...).
+  function setKeep(goodId, value) {
+    need();
+    var next = copy(G.draft); if (!next.keep) next.keep = {};
+    next.keep[goodId] = value === null ? null : Math.max(0, Math.round(value));
     return tryDraft(next);
   }
   // Is this tag allowed on this order? Returns a problem sentence, or "" when fine.
@@ -1061,7 +1070,7 @@ var DolPlay = (function () {
         var gd = R2.GOODS[g], name = goodName(GOOD_KEYS[gd.id]);
         // short of a good but still able to build = the order buys the rest, so it is not a missing need
         var short = Math.max(0, n - c.g[g]);
-        needs.push(need_(name + " " + one(n) + " (in store " + one(c.g[g]) + (short && e.legal ? "; you will buy the rest" : "") + ")", !short || e.legal, "Swap for it, or keep it in the storehouse."));
+        needs.push(need_(name + " " + one(n) + " (in store " + one(c.g[g]) + (short && e.legal ? "; you will buy the rest" : "") + ")", !short || e.legal, "Swap for it, or store it in the storehouse."));
       });
       if (!e.legal) needs.push(need_(plainGoods(e.why), false, ""));
       return { id: id, name: "Build: " + sec.name, needs: needs, ready: e.legal, desk: "trade", tab: "build" };
@@ -1078,7 +1087,7 @@ var DolPlay = (function () {
       var y = nextBoycott(); if (!y) return { id: id, name: "The boycotts are over", needs: [], ready: true, desk: "assembly" };
       var IMP2 = R2.GOODS.map(function (x) { return x.id; }).indexOf("imports"), want = c.pop * R2.IMPORT_NEED, have = c.g[IMP2];
       var br = G.state.br.bj || [], last = br.filter(function (x) { return x; }).length, friends = neighbors().filter(function (n) { return n.word === "friend"; }).length;
-      var list = [need_(goodName(GOOD_KEYS.imports) + " in store " + one(have) + " of " + one(want), have >= want, "Set your crop to Keep in the Treasury, send it to London next year, or swap for it. A full store softens the boycott."),
+      var list = [need_(goodName(GOOD_KEYS.imports) + " in store " + one(have) + " of " + one(want), have >= want, "Store some of your crop in the Treasury, send it to London next year, or swap for it. A full store softens the boycott."),
         need_("Friends who may follow you: " + friends, friends >= 2, "Swap with other colonies, especially goods they cannot make.")];
       if (last) list.push(need_("Colonies that joined last time: " + last + " (" + R2.BOYCOTT_NEEDED + " make it work)", last >= R2.BOYCOTT_NEEDED, "Each join makes others likelier next time."));
       return { id: id, name: "Be ready for a boycott", needs: list, ready: have >= want, desk: "assembly" };
@@ -1317,16 +1326,19 @@ var DolPlay = (function () {
       if (bought.length) { c.pw = copy(saved || {}); bought.forEach(function (o) { c.pw[o.road] = (c.pw[o.road] || 0) + 1; }); }
       out = sim().marketReport(G.state, sim().ids.indexOf(G.eid));
     } finally { c.pw = saved; }
-    return out.map(function (m) { m.name = goodName(GOOD_KEYS[m.good]); m.note = plainGoods(m.note); return m; });
+    return out.map(function (m) { m.hint = m.hint.replace(/^keep some/, "store some").replace(/^hold/, "store"); m.name = goodName(GOOD_KEYS[m.good]); m.note = plainGoods(m.note); return m; });
   }
   function goodsStrip() {
     need();
-    var i = sim().ids.indexOf(G.eid), c = G.state.c[i], PK = rules().POLICY_KEYS, saved = c.pol.slice(), out;
+    var i = sim().ids.indexOf(G.eid), c = G.state.c[i], PK = rules().POLICY_KEYS, saved = c.pol.slice(), savedKp = c.kp, out;
     try {
+      var kp = copy(c.kp || {}); Object.keys(G.draft.pol || {}).forEach(function (key) { if (key.indexOf("hold_") === 0) delete kp[key.slice(5)]; });
+      Object.keys(G.draft.keep || {}).forEach(function (gid) { kp[gid] = G.draft.keep[gid]; });
+      c.kp = kp;
       Object.keys(G.draft.pol || {}).forEach(function (key) { var pi = PK.indexOf(key); if (pi >= 0) c.pol[pi] = rules().POLICY_NAMES[key].indexOf(G.draft.pol[key]); });
       out = sim().goodsReport(G.state, i);
       out.forEach(function (x) { x.name = goodName(GOOD_KEYS[x.good]); });
-    } finally { c.pol = saved; }
+    } finally { c.pol = saved; if (savedKp === undefined) delete c.kp; else c.kp = savedKp; }
     return out;
   }
   // Chunk 4: the buying limit and this year's needs, counting the orders in the draft (goods keyed by the plain keys).
@@ -1352,6 +1364,69 @@ var DolPlay = (function () {
     return out;
   }
   // ==== end of chunk 2 ===========================================================================================
+
+  // ==== CHUNK 5 (goods you can see) ================================================================================
+  // THE STOREHOUSE: per good { good, name, have, makes (the coming harvest), need, short, spare, usedBy: [{ what, place, units }],
+  // store (crates that will stay), ship (crates that will sail), coin (what the ship earns), auto, isAuto, cap, stored (the number in force) }.
+  // store and ship come from playing this year on a copy, so they are what "End the year" will do.
+  function storehouse() {
+    need();
+    var strip = goodsStrip(), uses = goodUses(), spent = pot(), dry = null;
+    if (!isOver()) dry = cached(previewKey(G.draft, ["store"]), function () { var r = runOn(G.state, G.draft); return { goods: r.report[G.eid].goods, g: r.state.c[sim().ids.indexOf(G.eid)].g }; });
+    return strip.map(function (x, g) {
+      var u = uses[x.good], rep = dry ? dry.goods[x.good] : null, usedBy = [], needed = 0;
+      // what the people and the buildings use up, then what each part's picks take from the store
+      u.by.forEach(function (b) {
+        if (b.optional) return;
+        var place = /people (eat|use)/.test(b.what) ? "people" : / burn$/.test(b.what) || b.what === "new buildings" ? "trade" : b.what === "sent to London" ? "trade" : "";
+        if (place) usedBy.push({ what: b.what, place: place, units: b.units });
+      });
+      (spent[x.good] ? spent[x.good].by : []).forEach(function (b) {
+        if (b.order.type === "invest" || b.order.type === "london") return;      // counted above
+        usedBy.push({ what: "picks", place: b.place, units: b.amount });
+      });
+      usedBy.forEach(function (b) { needed += b.units; });
+      needed = Math.round(needed * 100) / 100;
+      var have = u.have, makes = u.made, short = Math.round((needed - have - makes) * 100) / 100;
+      return { good: x.good, name: x.name, have: have, makes: makes, need: needed, usedBy: usedBy, short: short > 0.05 ? short : 0, spare: short > 0 ? 0 : -short,
+        store: dry ? dry.g[g] : have, ship: rep ? rep.sold : 0, coin: rep ? rep.earned : 0, lost: rep ? rep.lost : 0, taken: rep ? rep.taken : 0, stored: x.keeps, auto: x.auto, isAuto: x.isAuto, cap: x.cap, spoils: x.spoils, raidRisk: x.raidRisk };
+    });
+  }
+  // WHERE A GOOD COMES FROM, town by town: { good, total (a year), towns: [{ id, units }] }. A building's goods go to the towns you have built one in
+  // (for the buildings you started with, to the towns that could have one); the land's share is spread by how many people live in each town.
+  function goodSources(goodId) {
+    need();
+    var made = sim().goodMakers(G.state, G.eid, goodId), towns = townsOfColony(G.eid), weight = {}, total = made.land;
+    var pop = function (t) { return Object.prototype.hasOwnProperty.call(G.towns, t.id) ? G.towns[t.id] : t.pop; };
+    function spread(list, amount) { var sum = list.reduce(function (a, t) { return a + pop(t); }, 0) || 1; list.forEach(function (t) { weight[t.id] = (weight[t.id] || 0) + amount * pop(t) / sum; }); }
+    if (made.land > 0) spread(towns, made.land);
+    made.sectors.forEach(function (sec) {
+      var at = towns.filter(function (t) { return (G.built[t.id] || {})[sec.id] > 0; });
+      if (!at.length) at = towns.filter(function (t) { return fitsSector(t, sec.id); });
+      spread(at.length ? at : towns, sec.units); total += sec.units;
+    });
+    var port = towns.filter(function (t) { return fitsSector(t, "shipyards"); }).sort(function (a, b) { return pop(b) - pop(a); })[0];
+    return { good: goodId, name: goodName(GOOD_KEYS[goodId]), port: port ? port.id : null, total: Math.round(total * 10) / 10, towns: towns.filter(function (t) { return weight[t.id] >= 0.05; }).map(function (t) { return { id: t.id, units: Math.round(weight[t.id] * 10) / 10 }; }) };
+  }
+
+  // GET MORE: the buildings that make a good, each with the town to put it in and what one more level would add a year. The biggest town that can take it.
+  function getMore(goodId) {
+    need();
+    var R = rules(), g = R.GOODS.map(function (x) { return x.id; }).indexOf(goodId), i = sim().ids.indexOf(G.eid), c = G.state.c[i], out = [];
+    if (g < 0 || isOver()) return out;
+    var towns = townsOfColony(G.eid).slice().sort(function (a, b) { return (G.towns[b.id] || b.pop) - (G.towns[a.id] || a.pop); });
+    R.SECTORS.forEach(function (sec, k) {
+      if (!(sec.out[g] > 0) || c.s[k] >= sim().sectorMax(k)) return;
+      var before = sim().goodMakers(G.state, G.eid, goodId), after, units = 0;
+      c.s[k]++; try { after = sim().goodMakers(G.state, G.eid, goodId); } finally { c.s[k]--; }
+      after.sectors.forEach(function (x) { if (x.id === sec.id) units = x.units; });
+      before.sectors.forEach(function (x) { if (x.id === sec.id) units -= x.units; });
+      var best = null;
+      towns.forEach(function (t) { if (best && best.legal) return; townActions(t.id).forEach(function (e) { if (e.sector === sec.id && e.order.type === "invest" && (!best || (e.legal && !best.legal))) best = e; }); });
+      if (best && units > 0.05) out.push({ sector: sec.id, town: best.town, townName: best.townName, noun: R.SECTOR_NOUN[sec.id].replace(/^an? /, "").replace(/^./, function (x) { return x.toUpperCase(); }), units: Math.round(units * 10) / 10, cost: best.cost, legal: best.legal, why: best.why });
+    });
+    return out.sort(function (a, b) { return (b.legal - a.legal) || (b.units - a.units); }).slice(0, 2);
+  }
 
   // ==== CHUNK 3 (the tiles and the ghost numbers): new functions only ==============================================
   function runOn(state, d) {
@@ -1389,7 +1464,7 @@ var DolPlay = (function () {
   function effects(extra) {
     need();
     if (isOver() || !extra) return { ok: false };
-    var a = { pol: copy(G.draft.pol), list: [], path: G.draft.path }, b;
+    var a = { pol: copy(G.draft.pol), list: [], path: G.draft.path, keep: copy(G.draft.keep || {}) }, b;
     if (extra.key !== undefined) { delete a.pol[extra.key]; b = copy(a); b.pol[extra.key] = extra.value; }
     else { b = copy(a); b.list.push(cleanOf(extra)); }
     return cached(previewKey(b, ["effects", a]), function () {
@@ -1532,7 +1607,7 @@ var DolPlay = (function () {
   function payable(order) {
     var rich = sim().restore(sim().snapshot(G.state)), c = rich.c[sim().ids.indexOf(G.eid)];
     c.coin += 100000; c.g = c.g.map(function (x) { return x + 1000; });
-    return sim().validateOrders(rich, G.eid, { pol: G.draft.pol, list: [cleanOf(order)] }).ok;
+    return sim().validateOrders(rich, G.eid, { pol: G.draft.pol, keep: G.draft.keep || {}, list: [cleanOf(order)] }).ok;
   }
   // THE TABS: for each part { id, name, tabs: [{ id, name, kind, state }], done, total, started, settled }. state: "picked", "could" (you can pay for
   // something), "broke" (nothing you can pay for), "set" (a setting, always answered), "look", "none" (nothing to choose this year).
@@ -1638,6 +1713,6 @@ var DolPlay = (function () {
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,
     done: done, vote: vote, finalResult: finalResult, setAutosave: setAutosave, colonyName: colonyName, mapId: mapId, describe: describe,
     pins: pins, pinChoices: pinChoices, pin: pin, unpin: unpin, almanac: almanac, soFar: soFar, preview: preview, previewWith: previewWith, plans: plans, goals: goals, effect: effect, history: function () { need(); return copy(G.hist || []); }, focus: focus, lastLedger: lastLedger, earnings: earnings, sectorYield: sectorYield, canHave: canHave, yearsLeft: function () { need(); return Math.max(0, rules().YEAR_END - G.state.year + 1); }, townMood: townMood, goods: goods, canAdd: canAdd, goodName: goodName,
-    market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, neighbors: neighbors, mission: mission, road: road, buildsToward: buildsToward
+    market: market, goodUses: goodUses, buyLimit: buyLimit, goodsStrip: goodsStrip, setKeep: setKeep, storehouse: storehouse, goodSources: goodSources, getMore: getMore, dealAnswer: dealAnswer, tierList: tierList, townActions: townActions, townBuildings: townBuildings, council: council, invitable: invitable, lastResult: lastResult, standings: standings, scoreboard: scoreboard, neighbors: neighbors, mission: mission, road: road, buildsToward: buildsToward
   };
 })();

@@ -943,6 +943,42 @@
       const z = signSize(t), cx = anchor().x, y = insets.t + 22;
       return { l: cx - z.w / 2 - 12, r: cx + z.w / 2 + 12, t: y, b: y + z.h };
     }
+    // POINTING AT A GOOD (chunk 5): the map dims, the towns that make it stay bright with how much each adds a year, and gold roads run to the port.
+    // Drawn over the finished picture, so it never repaints the map.
+    function drawGoodGlow() {
+      const gg = view.goodGlow;
+      if (!gg || view.titleMode) return;
+      const spot = function (id) { const w = townWorld[id]; return w ? toScreen(w.x, w.y) : null; };
+      const lit = gg.towns.map(function (t) { return { p: spot(t.id), units: t.units, id: t.id }; }).filter(function (t) { return t.p; });
+      const port = gg.port ? spot(gg.port) : null, R = 24;
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "rgba(8,14,28,0.5)"; ctx.fillRect(0, 0, width, height);
+      if (lit.length) {                 // the lit towns show through the shade
+        ctx.save(); ctx.beginPath();
+        lit.forEach(function (t) { ctx.moveTo(t.p[0] + R, t.p[1]); ctx.arc(t.p[0], t.p[1], R, 0, 6.2832); });
+        ctx.clip(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(baseCanvas, 0, 0); ctx.restore();
+      }
+      if (port) {                       // the way to market
+        ctx.strokeStyle = "#f2c755"; ctx.lineWidth = 3; ctx.setLineDash([7, 5]); ctx.lineCap = "round";
+        lit.forEach(function (t) { const dx = port[0] - t.p[0], dy = port[1] - t.p[1], d = Math.hypot(dx, dy); if (d < R * 2) return; ctx.beginPath(); ctx.moveTo(t.p[0] + dx * R / d, t.p[1] + dy * R / d); ctx.lineTo(port[0] - dx * R / d, port[1] - dy * R / d); ctx.stroke(); });
+        ctx.setLineDash([]);
+      }
+      const pill = function (x, y, words) {
+        ctx.font = "bold 15px " + FONT; const w = ctx.measureText(words).width + 36, h = 26;
+        ctx.beginPath(); const l = x - w / 2, t = y - h / 2, r = h / 2;
+        ctx.moveTo(l + r, t); ctx.arcTo(l + w, t, l + w, t + h, r); ctx.arcTo(l + w, t + h, l, t + h, r); ctx.arcTo(l, t + h, l, t, r); ctx.arcTo(l, t, l + w, t, r); ctx.closePath();
+        ctx.fillStyle = "#131d31"; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = "#e0bd65"; ctx.stroke();
+        if (typeof DolArt !== "undefined") DolArt.draw(ctx, gg.good, l + 5, t + 3, 20);
+        ctx.fillStyle = "#f7ead0"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(words, l + 29, y + 1);
+      };
+      lit.forEach(function (t) {
+        ctx.beginPath(); ctx.arc(t.p[0], t.p[1], R, 0, 6.2832); ctx.lineWidth = 3; ctx.strokeStyle = "#ffd766"; ctx.stroke();
+        pill(t.p[0], t.p[1] - R - 12, "+" + t.units);
+      });
+      pill((insets.l + width - insets.r) / 2, insets.t + 22, gg.total > 0.05 ? gg.name + ": +" + gg.total + " a year" : "No town makes " + gg.name);
+      ctx.restore();
+    }
     function drawHoverOverlay() {
       const h = view.hover;
       if (!h || (h.type !== "building" && h.type !== "lot")) return;
@@ -1151,6 +1187,7 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(baseCanvas, 0, 0);
       drawHoverOverlay();
+      drawGoodGlow();
       document.body.dataset.state = view.titleMode ? "title" : "map";
       // Tell anything floating over the map (town badges) that the camera moved: only when it really did, so no constant loop.
       const camKey = [cam.x, cam.y, cam.z, width, height, insets.l, insets.r, insets.t, insets.b].join("|");
@@ -1204,6 +1241,7 @@
         step();
       },
       lotsOnScreen: lotsOnScreen,
+      setGoodGlow: function (sources) { view.goodGlow = sources || null; requestDraw(); },   // the towns that make one good (chunk 5)
       limits: function () { const a = proj.inv(limits.x0, limits.y0), b = proj.inv(limits.x1, limits.y1); return { lon0: a[0], lon1: b[0], lat0: b[1], lat1: a[1] }; }, // the box the camera must stay inside
       colonyTarget: colonyTarget, townTarget: townTarget,
       flyTo: flyTo,
