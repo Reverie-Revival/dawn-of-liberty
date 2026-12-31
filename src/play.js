@@ -238,7 +238,7 @@ var DolPlay = (function () {
     stCache = null;
     pc = null; compOrders = null;
     G = { player: mapColonyId, eid: e, state: sim().newGame(seed, { humans: [e] }), draft: emptyDraft(), towns: {}, base: {}, final: null,
-      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null }, pins: [] };
+      built: {}, council: [], last: null, lastRep: null, goals: null, stars: { total: 0, last: null }, pins: [], settled: {}, lastPicks: [] };
     G.council = startingCouncil();
     seedTowns();
     return true;
@@ -251,7 +251,7 @@ var DolPlay = (function () {
     need();
     // "final" is the vote result (null until the vote), so a finished game cannot be voted again after a reload.
     store().store(SAVE_KEY, { v: 1, player: G.player, snap: sim().snapshot(G.state), draft: G.draft, towns: G.towns, base: G.base, final: G.final,
-      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars, pins: G.pins });
+      built: G.built, council: G.council, last: G.last, rep: G.lastRep, goals: G.goals, stars: G.stars, pins: G.pins, settled: G.settled, lastPicks: G.lastPicks });
     return true;
   }
   // Save after a change, unless autosave is off (URL test options turn it off).
@@ -265,15 +265,16 @@ var DolPlay = (function () {
     try { state = sim().upgrade(sim().restore(s.snap)); eng(s.player); } catch (err) { return false; }
     stCache = null; pc = null; compOrders = null;
     G = { player: s.player, eid: eng(s.player), state: state, draft: s.draft || emptyDraft(), towns: s.towns || {}, base: s.base || {}, final: s.final || null,
+      settled: s.settled && typeof s.settled === "object" ? s.settled : {}, lastPicks: Array.isArray(s.lastPicks) ? s.lastPicks : [],
       pins: Array.isArray(s.pins) ? s.pins.filter(function (x) { return typeof x === "string"; }) : [], built: s.built && typeof s.built === "object" ? s.built : {}, council: [], last: s.last || null, lastRep: s.rep || null, goals: s.goals && s.goals.list ? s.goals : null, stars: s.stars && typeof s.stars.total === "number" ? s.stars : { total: 0, last: null } };
     G.council = Array.isArray(s.council) ? s.council.filter(function (x) { return typeof x === "string"; }) : startingCouncil();
     repairTowns();
     fitDraft();
     return true;
   }
-  // A save from before order slots may hold more one-off orders than there is room for: keep the ones that fit, in the order chosen.
+  // A save from before one pick per tab may hold two picks of one tab: keep the orders that fit, in the order chosen.
   function fitDraft() {
-    if (isOver() || sim().validateOrders(G.state, G.eid, engineOrders(G.draft)).errors.join(" ").indexOf("order slots left") < 0) return;
+    if (isOver() || sim().validateOrders(G.state, G.eid, engineOrders(G.draft)).errors.join(" ").search(/one pick a year|free Extra hand/) < 0) return;
     var keep = copy(G.draft); keep.list = [];
     G.draft.list.forEach(function (o) { var t = copy(keep); t.list.push(o); if (sim().validateOrders(G.state, G.eid, engineOrders(t)).ok) keep = t; });
     G.draft = keep;
@@ -293,15 +294,15 @@ var DolPlay = (function () {
   }
   function draft() { need(); return copy(G.draft); }
   function check() { need(); return sim().validateOrders(G.state, G.eid, engineOrders(G.draft)); }
-  // Reads the colony straight from the state: the engine's legalOrders builds every order list, far too much work
-  // for a number the panel asks for on every click. normal = one-off orders chosen; slots = how many the year has room for (counting any being
-  // opened in this draft); locked = the slots still shut, each with its price and the Mission deed it needs.
+  // EXTRA HANDS (the old order slots): one more pick each, in any tab. used = hands the draft takes up (picks over one in a tab, and Council jobs);
+  // slots = hands there are this year, counting any being opened in this draft; locked = the hands still to open, with price and Mission deed.
   function slotsUsed() {
     need();
-    var normal = 0, mission = 0, opening = 0;
-    G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; else if (o.type !== "invest" && o.type !== "power" && o.type !== "london") normal++; if (o.type === "mission") mission++; });
-    var info = sim().slotInfo(G.state, G.eid);
-    return { normal: normal, slots: info.open + opening, mission: mission, opening: opening, max: info.max,
+    var mission = 0, opening = 0;
+    G.draft.list.forEach(function (o) { if (o.type === "slot") opening++; if (o.type === "mission") mission++; });
+    var info = sim().slotInfo(G.state, G.eid), used = sim().validateOrders(G.state, G.eid, engineOrders(G.draft)).picks;
+    used = used ? used.over : 0;
+    return { normal: used, used: used, slots: info.open + opening, mission: mission, opening: opening, max: info.max,
       locked: info.locked.slice(opening).map(function (x) { return { slot: x.slot, cost: x.cost, met: x.met, deed: x.deed, progress: x.progress }; }) };
   }
   // Try a changed draft: keep it only if the engine accepts it.
@@ -418,7 +419,7 @@ var DolPlay = (function () {
       r.order = gone; r.removed = dropped;
       if (dropped.length) {
         var R = rules(), label = function (o) { var k = o.type === "invest" ? sectorIndex(o.sector) : -1; return k >= 0 ? R.SECTORS[k].name : o.type === "power" ? "the " + powerName(o.road).toLowerCase() : o.type; };
-        r.note = "Also removed: " + dropped.map(label).join(", ") + " (it needed " + (gone.type === "slot" ? "the extra order slot" : gone.type === "invest" ? "the " + label(gone).toLowerCase() : "that order") + ")";
+        r.note = "Also removed: " + dropped.map(label).join(", ") + " (it needed " + (gone.type === "slot" ? "the Extra hand" : gone.type === "invest" ? "the " + label(gone).toLowerCase() : "that order") + ")";
       }
     }
     return r;
@@ -747,10 +748,10 @@ var DolPlay = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // RESOLVING A YEAR
   // ---------------------------------------------------------------------------------------------------------
-  // What changed about Powers this year (order slots are the Mission road): a deed was done, so a rung may now be bought.
+  // What changed about Powers this year (Extra hands are the Mission road): a deed was done, so a rung may now be bought.
   function powerNews(before, slotsWere) {
     var now = readyRungs(), out = [], slots = sim().slotInfo(G.state, G.eid).open;
-    if (slots > slotsWere) out.push("You opened a new order slot: " + slots + " one-off orders a year from now on.");
+    if (slots > slotsWere) out.push("You have a new Extra hand: one more pick a year, in any tab, from now on.");
     Object.keys(now).forEach(function (k) {
       var rg = now[k];
       if (!before[k]) out.push("Deed done! You may now buy " + rg.name + " for " + Math.round(rg.cost) + " Coin.");
@@ -785,6 +786,7 @@ var DolPlay = (function () {
     if (yearGoals.length) { G.stars.total += goalsMet.filter(function (g) { return g.done; }).length; G.stars.last = { year: played, list: goalsMet }; }
     G.goals = null;
     G.state = r.state;
+    G.lastPicks = copy(G.draft.list); G.settled = {};
     G.draft = emptyDraft();
     // Buildings: count a tagged order only if the engine really raised that sector (an order can be skipped if the
     // money ran short when the year resolved).
@@ -1020,7 +1022,7 @@ var DolPlay = (function () {
     if (kind === "power") {
       var r = road(key); if (!r) return null;
       var rg = r.rungs.filter(function (x) { return !x.owned; })[0];
-      var home = rules().ROADS.filter(function (x) { return x.id === key; })[0].desk, desk = key === "mission" ? "mission" : home, tab = key === "mission" ? "slots" : key === "trade" ? "ships" : "powers";
+      var home = rules().ROADS.filter(function (x) { return x.id === key; })[0].desk, desk = key === "mission" ? "mission" : home, tab = key === "mission" ? "slots" : "powers";
       if (!rg) return { id: id, name: r.name + ": every power is yours", needs: [], ready: true, desk: desk, tab: tab };
       return { id: id, name: rg.name, needs: [need_(rg.progress || rg.deed, rg.met, rg.deed + "."), need_("Coin " + one(rg.cost) + " (you have " + one(c.coin) + ")", c.coin >= rg.cost, "Earn more, or spend less this year.")],
         ready: rg.met && c.coin >= rg.cost, desk: desk, tab: tab };
@@ -1183,7 +1185,9 @@ var DolPlay = (function () {
     if (v.ok) return { ok: true, why: "" };
     var msg = (v.errors || []).join(" ");
     var c = G.state.c[sim().ids.indexOf(G.eid)];
-    if (msg.indexOf("order slots left") >= 0) return { ok: false, why: "No order slots left this year." };
+    var tabFull = /one pick a year in each tab: (.+?) has its pick/.exec(msg);
+    if (tabFull) return { ok: false, why: "Not now: " + tabFull[1] + " already has its pick this year." };
+    if (msg.indexOf("free Extra hand") >= 0) return { ok: false, why: "Not now: a Council member needs a free Extra hand." };
     if (msg.indexOf("afford") >= 0) return { ok: false, why: "Not now: with your other orders this would cost " + Math.round(v.cost) + " Coin in all, and you have " + Math.round(c.coin) + "." };
     if (msg.indexOf("twice") >= 0 || msg.indexOf("only once") >= 0 || msg.indexOf("only one") >= 0 || msg.indexOf("two deals") >= 0) return { ok: false, why: "Not now: you already have this order this year." };
     if (msg.indexOf("Goodwill") >= 0) return { ok: false, why: "Not now: you need more Goodwill." };
@@ -1221,7 +1225,7 @@ var DolPlay = (function () {
     if (isOver()) { add("All thirteen years are played. Call vote(\"yes\"|\"no\"|\"abstain\")."); return out.join("\n"); }
     add("Coin " + m.coin + ", Goodwill " + m.goodwill + ", people " + m.people + ", Contentment " + Math.round(m.contentment) + ", Defense " + Math.round(m.defense)
       + ", Crown Suspicion " + Math.round(m.suspicion) + ", Crown Favor " + Math.round(m.favor) + ", Patriot " + Math.round(m.patriot));
-    add("Orders: " + m.orders.normal + " of " + m.orders.slots + " order slots used (buildings need none). Status: " + L.status + ".");
+    add("Picks: one in each tab, from one shared pot. Extra hands used: " + m.orders.used + " of " + m.orders.slots + ". Status: " + L.status + ".");
     add("");
     add("POLICIES (now / choices):");
     Object.keys(L.policies).forEach(function (k) {
@@ -1350,8 +1354,164 @@ var DolPlay = (function () {
   }
   // ==== end of chunk 3 ===========================================================================================
 
+  // ==== ONE PICK PER TAB, ONE SHARED POT =========================================================================
+  // What one order would take and buy, after everything already chosen: { coin, goods, buy, buyCoin, home } (goods keyed by the engine's ids).
+  function stockNow() {
+    var v = check(), c = G.state.c[sim().ids.indexOf(G.eid)];
+    return rules().GOODS.map(function (gd, g) { return Math.max(0, (v.spent || []).reduce(function (n, x) { return n - x.goods[g]; }, c.g[g])); });
+  }
+  function pickCost(order) {
+    need();
+    var joined = (G.draft.pol.boycott !== undefined ? G.draft.pol.boycott === "join" : undefined);
+    return sim().pickCost(G.state, G.eid, cleanOf(order), stockNow(), joined);
+  }
+  function pickGoods(order) { need(); return sim().pickCost(G.state, G.eid, cleanOf(order), [0, 0, 0, 0, 0, 0], false).goods; }
+  // Would adding this take up an Extra hand (its tab already has its pick)?
+  function needsHand(order) {
+    need();
+    var next = copy(G.draft); next.list.push(cleanOf(order));
+    var v = sim().validateOrders(G.state, G.eid, engineOrders(next)), now = check();
+    return !!(v.picks && now.picks && v.picks.over > now.picks.over);
+  }
+  // THE POT: { coin: { had, left, by: [{ place, order, amount }] }, provisions: ..., and so on for each good }. left is what is still unspent.
+  function pot(d) {
+    need();
+    var v = sim().validateOrders(G.state, G.eid, engineOrders(d || G.draft)), c = G.state.c[sim().ids.indexOf(G.eid)], list = (d || G.draft).list, out = {};
+    function row(had) { return { had: had, left: had, by: [] }; }
+    out.coin = row(c.coin);
+    rules().GOODS.forEach(function (gd, g) { out[gd.id] = row(c.g[g]); });
+    (v.spent || []).forEach(function (x, n) {
+      var o = list[n]; if (!o) return;
+      var t = sim().tabFor(G.state, G.eid, cleanOf(o)) || sim().tabOf(cleanOf(o)), place = t ? t.place : "assembly";
+      function add(key, amount) { if (Math.abs(amount) < 1e-9) return; var r = out[key]; r.left = Math.round((r.left - amount) * 100) / 100; if (amount > 0) r.by.push({ place: place, order: copy(o), amount: Math.round(amount * 100) / 100 }); }
+      add("coin", x.coin);
+      rules().GOODS.forEach(function (gd, g) { add(gd.id, x.goods[g]); });
+    });
+    return out;
+  }
+  // EVERY CHOICE THAT IS A PICK, as plain orders, by part and tab (for the tab marks and the "you could no longer pay for" line).
+  function choices() {
+    need(); if (isOver()) return [];
+    var L = legal(), out = [], inDraft = {};
+    function add(order, legalNow) { var t = sim().tabFor(G.state, G.eid, order); if (t) out.push({ order: order, place: t.place, tab: t.tab, legal: legalNow !== false }); }
+    L.invest.forEach(function (e) { if (!/nowhere|no ground|cannot grow|top level/i.test(e.why || "")) add({ type: "invest", sector: e.sector }, e.legal); });
+    if (L.recruit) add({ type: "recruit" }, L.recruit.legal);
+    L.aid.concat(L.sympathy).forEach(function (a) { add({ type: "aid", to: a.to, amount: a.amount }, a.legal); });
+    add({ type: "muster" }, L.muster.legal); add({ type: "petition" }, L.petition.legal);
+    if (L.mission.stepsNeeded && L.mission.steps < rules().MISSION_STEPS) add({ type: "mission" }, L.mission.legal);
+    L.acts.forEach(function (a) { if (!a.veto && !a.inPlace) add({ type: "act", act: a.act }, a.legal); });
+    var seen = 0;
+    L.deals.forEach(function (d) { if (seen < 6 && d.legal && d.answer && d.answer.accept !== false) { seen++; add({ type: "deal", with: d.with, give: d.give, get: d.get }, true); } });
+    L.ventures.forEach(function (x) { add({ type: "venture", with: x.with }, x.legal); });
+    if (L.london && L.london.legal) add({ type: "london", amount: L.london.amount }, true);
+    L.powers.forEach(function (pw) { if (!pw.route) add({ type: "power", road: pw.road }, pw.legal); else if (!inDraft[pw.road]) { inDraft[pw.road] = 1; add({ type: "power", road: pw.road, route: pw.route }, pw.legal); } });
+    if (L.slot) add({ type: "slot" }, L.slot.legal);
+    return out;
+  }
+  // Would this be allowed with a full chest and storehouse? Tells "you cannot pay for it" from "it is still locked".
+  function payable(order) {
+    var rich = sim().restore(sim().snapshot(G.state)), c = rich.c[sim().ids.indexOf(G.eid)];
+    c.coin += 100000; c.g = c.g.map(function (x) { return x + 1000; });
+    return sim().validateOrders(rich, G.eid, { pol: G.draft.pol, list: [cleanOf(order)] }).ok;
+  }
+  // THE TABS: for each part { id, name, tabs: [{ id, name, kind, state }], done, total, started, settled }. state: "picked", "could" (you can pay for
+  // something), "broke" (nothing you can pay for), "set" (a setting, always answered), "look", "none" (nothing to choose this year).
+  function tabState() {
+    need();
+    var R = rules(), picked = {}, byTab = {};
+    G.draft.list.forEach(function (o) { var t = sim().tabFor(G.state, G.eid, cleanOf(o)); if (t) picked[t.place + "/" + t.tab] = (picked[t.place + "/" + t.tab] || 0) + 1; });
+    choices().forEach(function (x) { (byTab[x.place + "/" + x.tab] = byTab[x.place + "/" + x.tab] || []).push(x); });
+    return R.PLACES.map(function (pl) {
+      var done = 0, total = 0, started = false, open = false;
+      var tabs = pl.tabs.map(function (t) {
+        var key = pl.id + "/" + t.id, state = "none";
+        if (t.kind === "look") state = "look";
+        else if (picked[key]) { state = "picked"; started = true; }
+        else if (t.kind === "setting") state = "set";
+        else {
+          var list = byTab[key] || [];
+          if (list.some(function (x) { return x.legal && canAdd(x.order).ok; })) { state = "could"; open = true; }
+          else if (list.some(function (x) { return payable(x.order); })) state = "broke";      // short of Coin or goods; a locked thing is not "broke"
+        }
+        if (t.kind !== "look" && state !== "none") { total++; if (state === "picked" || state === "set") done++; }
+        return { id: t.id, name: t.name, kind: t.kind, state: state };
+      });
+      return { id: pl.id, name: pl.name, tabs: tabs, done: done, total: total, started: started, open: open, settled: !!G.settled[pl.id] };
+    });
+  }
+  // What choosing this would take the place of: the picks already in its tab, when taking them out would make room. null = nothing to swap.
+  function swapFor(order) {
+    need();
+    if (isOver() || canAdd(order).ok) return null;
+    var t = sim().tabFor(G.state, G.eid, cleanOf(order)); if (!t) return null;
+    var next = copy(G.draft), out = [];
+    next.list = next.list.filter(function (o) { var u = sim().tabFor(G.state, G.eid, cleanOf(o)); if (u && u.place === t.place && u.tab === t.tab) { out.push(copy(o)); return false; } return true; });
+    if (!out.length || out.some(function (o) { return sameAs(cleanOf(o), cleanOf(order)); })) return null;     // already picked: nothing to swap
+    var clean = {}; ORDER_FIELDS.concat(TAG_FIELDS).forEach(function (k) { if (order[k] !== undefined) clean[k] = copy(order[k]); });
+    next.list.push(clean);
+    return judgeDraft(next).ok ? out : null;
+  }
+  // CHOOSING: like addOrder, but when the tab already has its pick (and no Extra hand is free) the new one takes its place.
+  function pickOrder(order) {
+    var r = addOrder(order);
+    if (r.ok) return r;
+    var t = sim().tabFor(G.state, G.eid, cleanOf(order)); if (!t) return r;
+    var saved = copy(G.draft), swapped = [];
+    for (var n = G.draft.list.length - 1; n >= 0; n--) {
+      var u = sim().tabFor(G.state, G.eid, cleanOf(G.draft.list[n]));
+      if (!u || u.place !== t.place || u.tab !== t.tab) continue;
+      var gone = removeOrder(n); if (!gone.ok) break;
+      swapped.push(gone.order); (gone.removed || []).forEach(function (o) { swapped.push(o); });
+      var again = addOrder(order);
+      if (again.ok) { again.swapped = swapped; return again; }
+      break;
+    }
+    G.draft = saved; persist();
+    return r;
+  }
+  // WHAT THIS PICK WOULD CROWD OUT: the choices you could pay for now, in tabs still empty, that you could not pay for after it.
+  function crowdsOut(order) {
+    need();
+    if (!canAdd(order).ok) return [];
+    var t = sim().tabFor(G.state, G.eid, cleanOf(order)), next = copy(G.draft), picked = {};
+    next.list.push(cleanOf(order));
+    G.draft.list.forEach(function (o) { var u = sim().tabFor(G.state, G.eid, cleanOf(o)); if (u) picked[u.place + "/" + u.tab] = 1; });
+    var out = [], found = {};
+    choices().forEach(function (x) {
+      var key = x.place + "/" + x.tab;
+      if (picked[key] || found[key] || (t && t.place === x.place && t.tab === x.tab) || !x.legal) return;
+      if (!canAdd(x.order).ok) return;
+      var trial = copy(next); trial.list.push(cleanOf(x.order));
+      var v = sim().validateOrders(G.state, G.eid, engineOrders(trial));
+      if (!v.ok && v.errors.join(" ").search(/afford|buy|boycott|Timber|enough/i) >= 0) { found[key] = 1; out.push(x); }
+    });
+    return out;
+  }
+  // SETTLING A PART is only on this screen: it is never sent to the engine, and it starts again each year.
+  function settle(place, on) { need(); if (on === false) delete G.settled[place]; else G.settled[place] = true; persist(); }
+  function isSettled(place) { need(); return !!G.settled[place]; }
+  function carryOnRest() { need(); rules().PLACES.forEach(function (p) { G.settled[p.id] = true; }); persist(); }
+  // SAME AGAIN: last year's picks of one part (or one tab) that are still possible and whose tab is empty.
+  function lastPicksFor(place, tabId) {
+    need();
+    var have = {};
+    G.draft.list.forEach(function (o) { var u = sim().tabFor(G.state, G.eid, cleanOf(o)); if (u) have[u.place + "/" + u.tab] = 1; });
+    return (G.lastPicks || []).filter(function (o) {
+      if (o.type === "slot" || o.type === "power") return false;
+      var t = sim().tabFor(G.state, G.eid, cleanOf(o));
+      return t && t.place === place && (!tabId || t.tab === tabId) && !have[t.place + "/" + t.tab] && canAdd(o).ok;
+    }).map(copy);
+  }
+  function sameAgain(place, tabId) {
+    var added = [];
+    lastPicksFor(place, tabId).forEach(function (o) { if (addOrder(o).ok) added.push(o); });
+    return { ok: added.length > 0, added: added };
+  }
+
   return {
     ghost: ghost, effects: effects,
+    pickCost: pickCost, pot: pot, choices: choices, tabState: tabState, swapFor: swapFor, pickGoods: pickGoods, needsHand: needsHand, pickOrder: pickOrder, crowdsOut: crowdsOut,
+    settle: settle, isSettled: isSettled, carryOnRest: carryOnRest, lastPicksFor: lastPicksFor, sameAgain: sameAgain,
     configure: configure, start: start, hasSave: hasSave, load: load, save: save, clearSave: clearSave, player: player, year: year, isOver: isOver,
     legal: legal, draft: draft, setPolicy: setPolicy, addOrder: addOrder, removeOrder: removeOrder, setPath: setPath, clearDraft: clearDraft,
     check: check, comingSoon: comingSoon, slotsUsed: slotsUsed, meters: meters, forecast: forecast, britain: britain, boycottTally: boycottTally, townPeople: townPeople, allTownPeople: allTownPeople, townMilestone: townMilestone, milestones: milestones, milestoneOf: milestoneOf,

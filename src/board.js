@@ -77,11 +77,16 @@ var DolBoard = (function () {
     return box;
   }
 
-  // tabs: [{ id, name }]; arrows move between them (the usual keyboard way for tabs).
+  var STATE_WORDS = { picked: "picked for this year", set: "set (you may change it)", could: "you could pick something here", broke: "nothing here you can pay for", look: "just to look at" };
+  // tabs: [{ id, name, state? }]; arrows move between them (the usual keyboard way for tabs).
   function tabsNode(tabs, current, onTab) {
     var row = el("div", "bd-tabs"); row.setAttribute("role", "tablist");
     tabs.forEach(function (t, i) {
       var b = button(t.name, "bd-tab" + (t.id === current ? " on" : ""), function () { onTab(t.id); });
+      if (t.state && t.state !== "none") {
+        var mk = el("i", "bd-mk st-" + t.state, t.state === "picked" || t.state === "set" ? "\u2713" : t.state === "broke" ? "!" : ""); b.appendChild(mk);
+        b.title = t.name + ": " + STATE_WORDS[t.state]; b.setAttribute("aria-label", b.title);
+      }
       b.dataset.key = "tab:" + t.id; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", t.id === current ? "true" : "false");
       b.tabIndex = t.id === current ? 0 : -1;
       b.addEventListener("keydown", function (e) {
@@ -138,6 +143,7 @@ var DolBoard = (function () {
     var body = spec.body; body.classList.add("dbody", "bd-body"); host.appendChild(body);
     if (spec.notice) { var n = el("p", "dnotice", spec.notice); n.setAttribute("role", "status"); host.appendChild(n); }
     if (spec.road) host.appendChild(spec.road);
+    if (spec.foot) host.appendChild(spec.foot);
     return body;
   }
 

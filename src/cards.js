@@ -217,7 +217,7 @@ var DolCards = (function () {
     if (p.crown) { card.actions.push({ note: "He serves the King, so he can't join your Council. He is a person to know about." }); return card; }
     const council = has(D, "council") ? safe(function () { return D.council(); }, []) : [];
     const invitable = has(D, "invitable") ? safe(function () { return D.invitable(); }, []) : [];
-    if (council.indexOf(p.id) >= 0) { card.compact = true; card.actions.push({ note: "On your Council. Give one job a year; it uses an order slot." }); }
+    if (council.indexOf(p.id) >= 0) { card.compact = true; card.actions.push({ note: "On your Council. Give one job a year; it uses an Extra hand." }); }
     else if (invitable.indexOf(p.id) >= 0) {
       const rec = safe(function () { return D.legal().recruit; }, null), cost = rec && typeof rec.cost === "number" ? Math.round(rec.cost) : null;
       card.actions.push({ label: "Invite to your Council" + (cost != null ? ", " + cost + " Coin" : ""), legal: !rec || rec.legal !== false, why: rec && rec.why, order: { type: "recruit", person: p.id },
@@ -967,7 +967,7 @@ var DolCards = (function () {
     for (let i = 0; i < m.needed; i++) steps.appendChild(el("span", "dc-step" + (i < m.done ? " done" : ""), i < m.done ? "\u2713" : String(i + 1)));
     steps.appendChild(el("em", null, m.done + " of " + m.needed + " steps")); add(steps);
     if (m.progress) add(el("p", "dc-rankline", "To finish it: " + m.progress + "."));
-    if (R) add(el("p", "dc-where", "Worth " + one1(R.MISSION_POINTS * R.SCORE.weight.mission) + " points at the end, if all " + m.needed + " steps are done and the line above is met. Each step is worth " + one1(R.MISSION_STEP_POINTS * R.SCORE.weight.mission) + " points" + " even if not. A step costs Coin and one order slot, one step a year."));
+    if (R) add(el("p", "dc-where", "Worth " + one1(R.MISSION_POINTS * R.SCORE.weight.mission) + " points at the end, if all " + m.needed + " steps are done and the line above is met. Each step is worth " + one1(R.MISSION_STEP_POINTS * R.SCORE.weight.mission) + " points" + " even if not. A step costs Coin and Timber, one step a year."));
     if (typeof DolPowers !== "undefined") {      // the two roads built so far, each with its three rungs
       ["mission", "trade"].forEach(function (id) { const l = DolPowers.ladder(id, function () { redraw(); }); if (l) add(l); });
     }
@@ -1128,7 +1128,7 @@ var DolCards = (function () {
       let r;
       if (a.policy && has(D, "setPolicy")) { r = safe(function () { return D.setPolicy(a.policy.key, a.policy.value); }, { ok: false, errors: ["The game isn't ready yet."] }); if (r && r.ok !== false) { say("policy:set", { key: a.policy.key, value: a.policy.value }); render(spec, a.after || "Law set."); return; } }
       else if (has(D, "addOrder")) {
-        r = safe(function () { return D.addOrder(a.order); }, { ok: false, errors: ["The game isn't ready yet."] });
+        r = safe(function () { return D.pickOrder ? D.pickOrder(a.order) : D.addOrder(a.order); }, { ok: false, errors: ["The game isn't ready yet."] });
         if (r && r.ok) { say("order:add", { order: r.order || a.order }); render(spec, a.after || "Added to your orders."); return; }
       }
       render(spec, "That didn't work: " + ((r && r.errors && r.errors[0]) || "try again") + ".");

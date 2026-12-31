@@ -443,3 +443,32 @@ body[data-state="title"] .help { left: 14px; right: auto; bottom: 10px; font-siz
 /* The five other boards (chunks 8 to 10). */
 .friendsbox p { margin: 6px 0; }
 #decide .bd-body .tr-col .policy, #decide .bd-body .tr-col .growthcard, #decide .bd-body .tr-col .favorcard { margin: 0; }
+
+/* ONE PICK PER TAB (chunk 2): tab marks, part colours (grey not looked at, gold started, green settled), the foot of a board, and the shared pot. */
+#decide .bd-tab { position: relative; }
+.bd-mk { position: absolute; top: -6px; right: -3px; width: 15px; height: 15px; border-radius: 50%; font-style: normal; font-size: 10.5px; font-weight: 700; line-height: 15px; text-align: center; box-shadow: 0 0 0 1px rgba(0,0,0,0.55); pointer-events: none; }
+.bd-mk.st-picked, .bd-mk.st-set { background: #4f7d3a; color: #fff; }
+.bd-mk.st-could { background: #2a3444; border: 2.5px solid #f0cc6a; width: 10px; height: 10px; }
+.bd-mk.st-broke { background: #c8402c; color: #fff; }
+.bd-mk.st-look { background: #2a3444 radial-gradient(circle, #e8dcb8 0 2.5px, transparent 3px); border-radius: 50% / 40%; }
+.bd-part { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 12px 7px; }
+.bd-part .bd-count { margin-right: auto; font-size: 13px; color: var(--paper2); }
+.bd-part.settled .bd-count { color: #9bd98a; font-weight: 700; }
+#decide .bd-part button { min-height: 34px; padding: 3px 12px; font-size: 14px; }
+#decide .bd-part .bd-settle { border-color: var(--gold); font-weight: 700; }
+#decide .bd-part.settled .bd-settle { border-color: #7fbf6a; color: #bff0b4; font-weight: 400; }
+#decide .bd-crowd { position: absolute; left: 10px; right: 10px; bottom: 48px; z-index: 5; pointer-events: none; margin: 0; padding: 4px 9px; border-radius: 7px; border: 1px solid #e0a35f; background: rgba(96,56,16,0.96); color: #ffe6c2; font-size: 12.5px; line-height: 1.25; }
+.tray .tbtn.tdesk.started { border-color: #f0cc6a; box-shadow: inset 0 -4px 0 #f0cc6a; }
+.tray .tbtn.tdesk.settled { border-color: #7fbf6a; box-shadow: inset 0 -4px 0 #6fae5a; }
+.tdesk .tcount { display: block; font-size: 10.5px; opacity: 0.85; }
+.tray .trest { flex: none; width: 92px; min-height: 52px; padding: 2px 6px; font-size: 12.5px; line-height: 1.15; white-space: normal; }
+#decide .hm-part.started { border-color: #f0cc6a; } #decide .hm-part.settled { border-color: #7fbf6a; background: rgba(79,125,58,0.28); }
+.hm-part.settled .hm-mark { color: #9bd98a; }
+.potbar { position: absolute; left: 6px; right: 6px; bottom: 1px; height: 3px; display: flex; gap: 1px; pointer-events: none; }
+#topbar .resitem, .resitem { position: relative; }
+.potbar i { display: block; height: 100%; min-width: 3px; border-radius: 2px; }
+.pot-treasury { background: #f0cc6a; } .pot-trade { background: #d98a46; } .pot-people { background: #8fce6e; } .pot-assembly { background: #c59be8; }
+.pot-letters { background: #6fc3e8; } .pot-militia { background: #e8685a; } .pot-frontier { background: #4fc7a8; } .pot-mission { background: #f49ac0; }
+@media (max-width: 1100px) { .tray .trest { width: 68px; font-size: 11px; } .tdesk .tcount { font-size: 9.5px; } }
+@media (max-height: 520px) { .tray .trest { min-height: 40px; } .tdesk .tcount { display: none; } }
+@media (max-width: 640px) { .tray .trest { display: none; } }

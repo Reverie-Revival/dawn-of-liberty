@@ -95,7 +95,7 @@ var DolRules = (function () {
     recruit: { units: 1.5, inf: 0.7 },              // inviting a leader: extra Influence
     host:    { units: 2.5, inf: 1.5 }               // hosting a Congress: extra Influence
   };
-  // TOBACCO BUYS FROM LONDON (chunk 5): the `london` order. Once a year, no order slot, outside the buying limit. A keep-back of the cash crop holds
+  // TOBACCO BUYS FROM LONDON (chunk 5): the `london` order. Once a year, the Ships tab's pick, outside the buying limit. A keep-back of the cash crop holds
   // about one shipment: `years` of the people's Imported Goods and `spare` more (times the colony's size).
   R.LONDON = { years: 1.5, spare: 2, stockYears: 3 };   // stockYears: what a computer lays in before a boycott it expects to join
   // ENVOYS' GIFTS (chunk 5): envoys carry 1 to 2 Imported Goods (by the colony's size) if the storehouse has them after buildings, and work better.
@@ -291,24 +291,18 @@ var DolRules = (function () {
   // ---------------------------------------------------------------------------------------------------------
   // 5. ORDERS
   // ---------------------------------------------------------------------------------------------------------
-  // There is NO limit on a player's orders: Coin, goods and what is possible are the only limits (chunk A). These numbers are now
-  // only the COMPUTER planner's cap, so the twelve computer colonies keep the character the robot runs balanced (a computer that
-  // spent every Coin on twenty orders would play very differently). Humans never see this cap.
-  R.ORDERS_BASE = 4;               // orders a computer plans a year
-  R.ORDERS_MAX = 6;                // ...and never more than this
-  R.ORDERS_GROWTH_BONUS = 1.25;    // +1 order when the colony's population is this many times what it started with
-  R.ORDERS_INFLUENCE_BONUS = 10;   // +1 order at this much Influence
-  R.ORDERS_MIN = 2;                // never fewer than this (Charter Suspended and Shadow Assembly cost orders)
+  // THE LIMITS on a year's orders are the pot (Coin and goods) and one pick per tab (R.PLACES, R.PICK), the same for people and computers.
   R.ORDERS_HARD_LIMIT = 40;        // a safety net against absurd lists (a bug or a hostile save), far above anything a player does
   R.MISSION_SLOT = 1;              // a Mission step is one a year (a once-a-year limit that stays)
-  // ORDER SLOTS are the three rungs of the Secret Mission road (docs/decisions/2026-12-28-powers-design.md): do the deed, then pay the price.
-  // steps = Mission steps done; goal = all steps done and the Mission's goal met right now. Population no longer matters: it was only a calendar.
-  // coin is times the colony's size, like every order. A slot already open in a save stays open.
-  R.SLOTS = { start: 2, computerSpare: 3,   // a computer opens a slot only when its spare Coin is this many times the price (buying early starves its building)
-    steps: [{ name: "Third order slot", steps: 2, coin: 30 }, { name: "Fourth order slot", steps: 4, coin: 30 }, { name: "Fifth order slot", goal: true, coin: 55 }] };
+  // EXTRA HANDS (docs/decisions/2026-12-30-cohesion-and-feel-plan.md, 2.1). A colony makes ONE pick a year in each tab (see R.PLACES), paid from the one pot.
+  // Each Extra hand gives one more pick anywhere; a Council member's job uses one too. They are the three rungs of the Secret Mission road (what were the
+  // order slots, with the same deeds and prices): do the deed, then pay. coin is times the colony's size. steps = Mission steps done; goal = all steps done
+  // and the Mission's goal met. c.sl counts the hands opened; a slot open in an old save stays as a hand.
+  R.SLOTS = { start: 0, computerSpare: 3,   // a computer opens a hand only when its spare Coin is this many times the price (buying early starves its building)
+    steps: [{ name: "First extra hand", steps: 2, coin: 30 }, { name: "Second extra hand", steps: 4, coin: 30 }, { name: "Third extra hand", goal: true, coin: 55 }] };
   // POWERS (docs/decisions/2026-12-28-powers-design.md): permanent abilities earned along roads. Do the deed, then pay the price (Coin, times the
-  // colony's size). Rungs are taken in order, there is no limit, and a Power uses no order slot. Coin spent on one does not count as Wealth.
-  // The Secret Mission road is the order slots (R.SLOTS above). The other six roads are added here later.
+  // colony's size). Rungs are taken in order, there is no limit, and a Power is its part's Powers-tab pick. Coin spent on one does not count as Wealth.
+  // The Secret Mission road is the Extra hands (R.SLOTS above). The other six roads are added here later.
   //   deed parts: kind "swaps" (swaps made so far, a joint venture counting as two: a tiny colony has little to swap), "level" (a building at that level or more), "routeYears" (years your Named route has shipped).
   //   load: shiploads each route carries from that rung on (1 if not said). routes: how many routes that rung gives; mult: what one shipload on the 1st, 2nd... route sells at, once you hold that rung.
   R.ROADS = [
@@ -379,6 +373,41 @@ var DolRules = (function () {
   R.ROUTES = { provisions: { to: "the West Indies" }, cash: { to: "Britain", britain: true }, timber: { to: "the West Indies" },
     furs: { to: "Britain", britain: true }, rum: { to: "the coast" }, imports: { to: "the coast" } };
 
+  // ---------------------------------------------------------------------------------------------------------
+  // ONE PICK PER TAB. The eight parts in bar order and their tabs. kind: "pick" = one choice a year, paid for; "setting" = a rule that stays until changed
+  // (free); "look" = information only (always last). The part "letters" is shown as Diplomacy.
+  // ---------------------------------------------------------------------------------------------------------
+  function tab(id, name, kind) { return { id: id, name: name, kind: kind }; }
+  R.PLACES = [
+    { id: "treasury", name: "Treasury", tabs: [tab("store", "Storehouse", "setting"), tab("taxes", "Taxes", "setting"), tab("money", "Money", "pick"), tab("powers", "Powers", "pick"), tab("books", "The books", "look")] },
+    { id: "trade", name: "Trade and Works", tabs: [tab("build", "Build", "pick"), tab("market", "Market", "setting"), tab("swaps", "Swaps", "pick"), tab("ships", "Ships", "pick"), tab("powers", "Powers", "pick")] },
+    { id: "people", name: "The People", tabs: [tab("laws", "Laws", "setting"), tab("acts", "Acts", "pick"), tab("build", "Build", "pick"), tab("powers", "Powers", "pick"), tab("growth", "Growth", "look")] },
+    { id: "assembly", name: "The Assembly", tabs: [tab("answer", "Answer", "setting"), tab("acts", "Acts", "pick"), tab("council", "Council", "pick"), tab("powers", "Powers", "pick"), tab("crown", "Crown", "look")] },
+    { id: "letters", name: "Diplomacy", tabs: [tab("send", "Send", "pick"), tab("britain", "Britain", "pick"), tab("ventures", "Ventures", "pick"), tab("powers", "Powers", "pick"), tab("friends", "Friends", "look")] },
+    { id: "militia", name: "Militia", tabs: [tab("defense", "Defense", "pick"), tab("build", "Build", "pick"), tab("powers", "Powers", "pick")] },
+    { id: "frontier", name: "Frontier", tabs: [tab("west", "The Line", "setting"), tab("acts", "Acts", "pick"), tab("trust", "Trust", "pick"), tab("powers", "Powers", "pick")] },
+    { id: "mission", name: "Secret Mission", tabs: [tab("mission", "The mission", "pick"), tab("slots", "Extra hands", "pick")] }
+  ];
+  // Which tab each order is the pick of, and the goods it takes from the pot, in units BEFORE the colony's size (rounded to the nearest half, at least
+  // a half). Keys: an act's id, or the order's type. Buildings go by sector and Powers by road (below). Not listed = never a pick (the four trouble
+  // responses; a Council job uses an Extra hand). once = a one-time buy in a settings tab, no pick. Any act answering a trouble that is on is free too.
+  function pick(place, t, goods, once) { return { place: place, tab: t, goods: goods || {}, once: !!once }; }
+  R.PICK = {
+    paper: pick("treasury", "money", { imports: 0.5 }), loan: pick("treasury", "money", { imports: 0.5 }),
+    deal: pick("trade", "swaps"), london: pick("trade", "ships"), granary: pick("trade", "market", {}, true),
+    relief: pick("people", "acts", { provisions: 2 }), inoculate: pick("people", "acts", { imports: 0.5 }), printer: pick("people", "acts", { imports: 1 }), market: pick("people", "acts", { rum: 0.5 }),
+    host: pick("assembly", "acts", { rum: 0.5 }), resolves: pick("assembly", "acts", { rum: 0.5 }), committee: pick("assembly", "acts", { rum: 0.5 }), recruit: pick("assembly", "council", { rum: 0.5 }),
+    aid: pick("letters", "send", { provisions: 1 }), petition: pick("letters", "britain", { imports: 1 }), grant: pick("letters", "britain"), venture: pick("letters", "ventures"),
+    muster: pick("militia", "defense", { provisions: 2 }),
+    rangers: pick("frontier", "acts", { provisions: 2 }), survey: pick("frontier", "acts", { imports: 0.5 }), fort: pick("frontier", "acts"),      // the fort's Timber is on the act itself
+    envoys: pick("frontier", "trust", { imports: 0.5 }), treaty: pick("frontier", "trust", { imports: 0.5 }),
+    mission: pick("mission", "mission", { timber: 1.5 }), slot: pick("mission", "slots")
+  };
+  R.PICK_BUILD = { schools: "people", militia: "militia" };      // the Build tab a building belongs to (all others: trade)
+  R.PICK_POWER = { treasury: "treasury", trade: "trade", people: "people", crown: "assembly", liberty: "assembly", allies: "letters", militia: "militia", frontier: "frontier" };
+  R.PICKS_PER_TAB = 1;
+  R.HOMEMADE = 2;                  // in a boycott you join, Imported Goods cannot be bought: homemade ones cost this many times the buying price
+
   R.AID_AMOUNTS = [5, 10, 15, 20]; // Coin sizes allowed for aid
   R.AID_MAX_PER_YEAR = 2;
   // FRIENDS AND RIVALS (chunk 6): each colony's standing with each other colony, -max to +max, both sides the same. Trading, ventures and aid raise it;
@@ -400,7 +429,7 @@ var DolRules = (function () {
   R.LEADER_MAX = 4;
   R.LEADER_INFLUENCE = 0.8;        // Influence earned per leader
   R.LEADER_PATRIOT = 1.2;          // Patriot sentiment per leader each year
-  // COUNCIL JOBS (chunk P). Each Council member can do one job a year. A job is a one-off order, so it uses an order slot.
+  // COUNCIL JOBS (chunk P). Each Council member can do one job a year. A job uses one Extra hand (until Council members get their own cards).
   // kind "petition", "muster", "aid" and "act" run that order's usual rules with the member's small bonus, and count as that order for the
   // year (no second petition, muster or set of resolves). kind "gift" is a small one-time effect. Only Virginia has people so far, and only the
   // screens know who is on the Council (play.js checks it). Computers do not use jobs.
@@ -593,8 +622,6 @@ var DolRules = (function () {
   // 9. CHARTER SUSPENDED AND THE COMEBACK PATHS
   // ---------------------------------------------------------------------------------------------------------
   R.SUSPENDED_TAX = 0.2;          // share of income Britain takes from a suspended colony
-  R.SUSPENDED_ORDERS_LOST = 1;     // the forced Royal Order
-  R.SHADOW_ORDERS_LOST = 1;        // Shadow Assembly: fewer orders
   R.COMEBACK_PLAIN = 0.6;          // Service and Influence gains while suspended, no path chosen
   R.COMEBACK_SHADOW_RAW = 1.5;     // what Shadow Assembly tries to give...
   R.COMEBACK_CAP = 0.8;            // ...but never more than 80% of a healthy colony's gain (safeguard)
@@ -615,55 +642,55 @@ var DolRules = (function () {
   // missions: two draft secret Missions (the seed picks one). check = what must be true at the end:
   //   ["sector", id, level] | ["leaders", n] | ["service", points] | ["popGrowth", ratio] | ["defense", n] | ["boycott", years]
   R.COLONIES = [
-    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 1.031, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
+    { id: "newhampshire", name: "New Hampshire", pop: 55, coin: 22, goodwill: 3, yardstick: 1.047, crownWatch: 0, land: [4, 0, 5, 2, 0, 0],
       sectors: [1, 0, 1, 2, 1, 0, 0, 0, 1], pat: 32, con: 58, sus: 8, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Supply the masts and spars of the fleet", check: ["sector", "lumber", 3] },
                  { text: "Found a school the whole colony can use", check: ["sector", "schools", 2] }] },
-    { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.450, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
+    { id: "massachusetts", name: "Massachusetts", pop: 215, coin: 44, goodwill: 3, yardstick: 1.874, crownWatch: 3.5, land: [3, 0, 3, 0, 4, 1],
       sectors: [1, 0, 2, 1, 2, 2, 2, 1, 1], pat: 42, con: 54, sus: 14, faith: "Congregational", faithTight: 2, personality: "Radical",
       missions: [{ text: "Be the voice of the town meetings: gather three leaders", check: ["leaders", 3] },
                  { text: "Lead the Congress with the most Service", check: ["service", 9] }] },
-    { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 1.263, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
+    { id: "rhodeisland", name: "Rhode Island", pop: 50, coin: 21, goodwill: 3, yardstick: 1.102, crownWatch: 1.5, land: [3, 0, 1, 0, 5, 1],
       sectors: [1, 0, 2, 0, 2, 2, 2, 0, 0], pat: 42, con: 56, sus: 14, faith: "Baptist and many faiths", faithTight: 0, personality: "Radical",
       missions: [{ text: "Make Newport the busiest port", check: ["sector", "trading", 4] },
                  { text: "Distill the best rum on the coast", check: ["sector", "mills", 3] }] },
-    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 1.011, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
+    { id: "connecticut", name: "Connecticut", pop: 142, coin: 36, goodwill: 3, yardstick: 1.016, crownWatch: 0, land: [8, 0, 3, 0, 2, 0],
       sectors: [3, 0, 1, 1, 1, 1, 1, 1, 1], pat: 34, con: 60, sus: 6, faith: "Congregational", faithTight: 2, personality: "Moderate",
       missions: [{ text: "Fill the valley with farms", check: ["sector", "farms", 4] },
                  { text: "Raise the colony's people by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 1.327, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
+    { id: "newyork", name: "New York", pop: 110, coin: 32, goodwill: 3, yardstick: 1.312, crownWatch: 0.5, land: [5, 0, 2, 2, 0, 2],
       sectors: [2, 0, 0, 1, 1, 0, 3, 1, 0], pat: 24, con: 56, sus: 6, faith: "Dutch Reformed and Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make New York the hub of the colonies", check: ["sector", "trading", 4] },
                  { text: "Grow the colony by a third", check: ["popGrowth", 1.35] }] },
-    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 0.977, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
+    { id: "newjersey", name: "New Jersey", pop: 95, coin: 29, goodwill: 3, yardstick: 1.056, crownWatch: 0, land: [8, 0, 3, 1, 0, 1],
       sectors: [3, 0, 0, 1, 0, 0, 1, 1, 1], pat: 26, con: 60, sus: 4, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Bridge the two big cities: grow trade and farms", check: ["sector", "trading", 3] },
                  { text: "Keep the militia ready", check: ["defense", 55] }] },
-    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 1.080, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
+    { id: "pennsylvania", name: "Pennsylvania", pop: 200, coin: 42, goodwill: 3, yardstick: 1.035, crownWatch: 0, land: [6, 0, 2, 1, 0, 2],
       sectors: [3, 0, 0, 1, 1, 0, 2, 2, 0], pat: 20, con: 62, sus: 4, faith: "Quaker and many faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Print the news for all colonies", check: ["sector", "schools", 3] },
                  { text: "Welcome the most newcomers", check: ["popGrowth", 1.35] }] },
-    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.853, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
+    { id: "delaware", name: "Delaware", pop: 35, coin: 18, goodwill: 3, yardstick: 0.802, crownWatch: 0, land: [9, 0, 2, 0, 1, 1],
       sectors: [2, 0, 0, 0, 0, 1, 1, 0, 1], pat: 22, con: 60, sus: 3, faith: "Mixed faiths", faithTight: 0, personality: "Cautious",
       missions: [{ text: "Be the steady friend of every colony", check: ["service", 18] },
                  { text: "Build a school and a press", check: ["sector", "schools", 2] }] },
-    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.144, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
+    { id: "maryland", name: "Maryland", pop: 162, coin: 38, goodwill: 3, yardstick: 1.158, crownWatch: 0, land: [4, 4, 1, 0, 0, 1],
       sectors: [1, 2, 0, 1, 1, 0, 1, 0, 1], pat: 28, con: 58, sus: 6, faith: "Anglican and Catholic", faithTight: 1, personality: "Moderate",
       missions: [{ text: "Keep the tobacco fields growing", check: ["sector", "plantations", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.046, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
+    { id: "virginia", name: "Virginia", pop: 370, coin: 58, goodwill: 3, yardstick: 1.189, crownWatch: 0.8, land: [3, 5, 2, 0, 0, 0],
       sectors: [1, 3, 0, 1, 1, 0, 1, 1, 1], pat: 40, con: 56, sus: 14, faith: "Anglican", faithTight: 2, personality: "Radical",
       missions: [{ text: "Invite three leaders to your Council", check: ["leaders", 3] },
                  { text: "Give the most Service to the common cause", check: ["service", 8] }] },
-    { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 0.989, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
+    { id: "northcarolina", name: "North Carolina", pop: 115, coin: 32, goodwill: 3, yardstick: 0.981, crownWatch: 0, land: [3, 2, 5, 1, 0, 0],
       sectors: [2, 1, 0, 2, 0, 0, 0, 0, 1], pat: 32, con: 56, sus: 8, faith: "Mixed faiths", faithTight: 0, personality: "Moderate",
       missions: [{ text: "Ship pitch, tar and turpentine", check: ["sector", "lumber", 4] },
                  { text: "Settle the backcountry", check: ["popGrowth", 1.35] }] },
-    { id: "southcarolina", name: "South Carolina", pop: 95, coin: 29, goodwill: 3, yardstick: 1.470, crownWatch: 0, land: [2, 4, 3, 1, 0, 0],
+    { id: "southcarolina", name: "South Carolina", pop: 95, coin: 29, goodwill: 3, yardstick: 1.347, crownWatch: 0, land: [2, 4, 3, 1, 0, 0],
       sectors: [1, 2, 0, 1, 0, 0, 1, 1, 0], pat: 30, con: 58, sus: 6, faith: "Anglican", faithTight: 1, personality: "Merchant",
       missions: [{ text: "Make Charles Town a rich port", check: ["sector", "trading", 3] },
                  { text: "Gather three leaders", check: ["leaders", 3] }] },
-    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 1.155, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
+    { id: "georgia", name: "Georgia", pop: 10, coin: 12, goodwill: 3, yardstick: 0.981, crownWatch: 0, land: [3, 2, 3, 2, 0, 0],
       sectors: [1, 1, 0, 1, 0, 0, 0, 0, 1], pat: 12, con: 56, sus: 2, faith: "Anglican", faithTight: 1, personality: "Loyal-leaning",
       missions: [{ text: "Grow the youngest colony", check: ["popGrowth", 1.5] },
                  { text: "Build up the militia on the frontier", check: ["defense", 50] }] }
@@ -677,7 +704,7 @@ var DolRules = (function () {
   // invest: how much it likes each sector (same order as R.SECTORS).
   // voteBias: added to its Patriot sentiment on the final vote.
   // hold: Sell or hold (0 sell everything, 1 keep a reserve of what buildings burn, 2 also hold cash crops and furs while cheap).
-  // extraBuilds: how many buildings it may order in a year beyond its usual order slots (chunk I: computers spend their Coin more boldly).
+  // extraBuilds: no longer read (one pick per tab limits building); kept so test robots' preference tables need no change.
   R.PERSONALITIES = {
     "Radical": { stance: ["defy", "defy"], boycott: "always", smuggle: 0, tax: "normal", land: "normal", tol: "main", west: "honour",
       aid: 1.0, aidAmount: 10, muster: 1.0, petition: 0.2, leader: 1.0, hold: 1, extraBuilds: 1, mission: 1, deals: 0.6, sympathy: 1.0, reserve: 6, path: "shadow", ventures: 0, committee: 1.0,
@@ -760,7 +787,9 @@ var DolRules = (function () {
     //   needsAct / needsTrust: what must already be true; timber: units of Timber (per labour unit) the fort uses up; nt: Native trust gained now.
     { id: "survey", name: "Survey the western lands", kind: "standing", desk: "frontier", coin: 6, now: { inf: 0.2, gw: 0.3 } },
     { id: "treaty", name: "Make a treaty with the Native nations", kind: "standing", desk: "frontier", coin: 10, needsAct: "survey", needsTrust: 20, now: { nt: 20, fp: 6, gw: 0.5, un: 0.3 }, yearly: { coin: -0.35 } },
-    { id: "fort", name: "Build a frontier fort", kind: "standing", desk: "frontier", coin: 12, needs: { sector: "militia", level: 2 }, timber: 5, yearly: { coin: -0.5, def: 1.2 } }
+    { id: "fort", name: "Build a frontier fort", kind: "standing", desk: "frontier", coin: 12, needs: { sector: "militia", level: 2 }, timber: 5, yearly: { coin: -0.5, def: 1.2 } },
+    // One pick per tab: a small thing the Assembly can do in any year, so its Acts tab is never empty (it opens "defy" later). Added at the end so saves keep their places.
+    { id: "host", name: "Host the Assembly", kind: "once", desk: "assembly", coin: 3, now: { pat: 1, inf: 0.2, gw: 0.2 } }
   ];
   // Chunk K: GROWTH. A colony's people grow by the sum of these parts each year (shown in the People desk as "Growth").
   R.GROWTH_STORE = 0.006;                     // FULL STOREHOUSE (chunk 4): a year of eating still in store after the autumn: this much extra growth that year

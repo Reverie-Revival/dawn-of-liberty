@@ -1,4 +1,4 @@
-// Council jobs (chunk P): each member can do one job a year; jobs use order slots and count as the order they run.
+// Council jobs (chunk P): each member can do one job a year; a job uses an Extra hand and counts as the order it runs.
 //   jsc tools/tests/jobs.js -- "$PWD"
 const ROOT = arguments[0] || ".";
 ["rules-data", "sim", "data", "people", "play", "actions"].forEach((f) => load(ROOT + "/src/" + f + ".js"));
@@ -16,15 +16,18 @@ R.JOBS.forEach((j) => {
   check(DolActions.jobName(j.id) !== j.id, "job " + j.id + " has no words");
 });
 
-// The engine: one job a year each, shared once-a-year limits, order slots, and only your own colony's jobs.
+// The engine: one job a year each, shared once-a-year limits, Extra hands, and only your own colony's jobs.
 const g = S.newGame(7, { humans: ["virginia"] });
+const me = S.ids.indexOf("virginia");
+check(!S.validateOrders(g, "virginia", { list: [{ type: "job", job: "drill" }] }).ok, "with no Extra hand there is nobody free for a job");
+g.c[me].sl = 2;
 const v = (list, id) => S.validateOrders(g, id || "virginia", { list: list });
 const job = (j) => ({ type: "job", job: j });
 check(v([job("drill"), job("draft-petition")]).ok, "two members, two jobs");
 check(!v([job("drill"), job("scout")]).ok, "one member, one job a year");
 check(!v([job("drill"), { type: "muster" }]).ok, "a drill is this year's muster");
 check(!v([job("draft-petition"), { type: "petition" }]).ok, "a drafted petition is this year's petition");
-check(!v([job("drill"), job("draft-petition"), job("write")]).ok, "jobs use order slots");
+check(!v([job("drill"), job("draft-petition"), job("write")]).ok, "each job uses an Extra hand");
 check(!v([job("drill")], "massachusetts").ok && !v([job("nonsense")]).ok, "jobs of others are refused");
 check(!v([job("rally")]).ok, "no rally without a boycott");
 check(!v([job("mason-resolves")]).ok, "resolves need their year");
@@ -32,7 +35,6 @@ check(v([job("drill")]).cost * 2 - v([{ type: "muster" }]).cost < 0.05, "a drill
 
 // Each job does what it says, against the same year without it.
 function year(state, list) { const o = {}; S.ids.forEach((id) => { o[id] = id === "virginia" ? { list: list } : S.computerOrders(state, id); }); return S.resolveYear(state, o).state; }
-const me = S.ids.indexOf("virginia");
 const after = (list) => year(g, list).c[me];
 const none = after([]);
 check(after([job("scout")]).fp > none.fp, "scout raises Frontier Peace");
@@ -45,6 +47,7 @@ check(after([job("raise-aid")]).svc > after([{ type: "aid", to: "common", amount
 
 // The join: only Council members have jobs, the card lists them, and an old save keeps working.
 P.start("virginia", 5);
+{ P.save(); const rec = JSON.parse(BOX[Object.keys(BOX)[0]]), st = S.restore(rec.snap); st.c[me].sl = 1; rec.snap = S.snapshot(st); BOX[Object.keys(BOX)[0]] = JSON.stringify(rec); P.load(); }
 check(!P.addOrder(job("write")).ok, "Lee is not on the Council yet");
 const list = DolActions.list({ level: "person", person: "george-washington" });
 check(list.length === 2 && list.every((e) => e.kind === "job" && e.gets.length && e.worse.length && e.goodFor.length), "Washington's card offers two jobs");

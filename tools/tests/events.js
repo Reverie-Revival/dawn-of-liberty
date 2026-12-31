@@ -24,6 +24,9 @@ function playYear(s, mine) {
       s.c.forEach((c) => { check(c.ev.every((v) => v >= 0 && v <= 3), "an event stage left 0..3"); check(c.fp >= 0 && c.fp <= 100 && c.pl >= 100, "Frontier Peace or Prices out of range"); });
     }
   }
+  // A colony that never musters on the exposed frontier still draws raids (computers now have the picks to muster early, so they often hold them off).
+  { let s = S.newGame(1, { humans: ["georgia"] }); const r = S.resolveYear(s, { georgia: { list: [] } });
+    R.EVENTS.forEach((e) => { if (r.events.georgia.some((t) => t.indexOf("NEWS: " + e.name + " begins") === 0)) seen[e.id]++; }); }
   R.EVENTS.forEach((e) => check(seen[e.id] > 0, e.name + " never started in 8 games"));
 }
 

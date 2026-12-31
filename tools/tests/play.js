@@ -94,10 +94,10 @@ MAP_IDS.forEach((m) => { check(P.start(m, 5) === true && P.player() === m, "star
   const L = P.legal();
   let added = 0;
   L.invest.concat([L.muster, L.petition, L.recruit]).forEach((o) => { if (o.legal && P.addOrder(o).ok) added++; });
-  check(L.slots === 2, "a new colony has two order slots");
+  check(L.slots === 0, "a new colony has no Extra hands");
   check(added >= 1, "no legal order could be drafted at all");
   check(P.check().ok, "a draft built only from legal orders should check ok");
-  check(P.slotsUsed().normal === P.draft().list.filter((o) => o.type !== "invest").length && P.draft().list.length === added, "slotsUsed disagrees with the draft");
+  check(P.slotsUsed().used === 0 && P.draft().list.length === added, "slotsUsed disagrees with the draft");
   check(savedRecord().snap === snap, "game state changed while drafting");
 }
 
@@ -869,12 +869,12 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   // north: no plantations offered
   P.start("massachusetts", 5);
   check(P.townActions("boston").every((x) => x.sector !== "plantations"), "plantations are only offered in the South");
-  // one-off orders use slots; buildings do not
+  // one pick in each tab; a second needs an Extra hand
   P.start("virginia", 5);
   const u0 = P.slotsUsed();
-  check(u0.slots === 2 && u0.normal === 0 && u0.locked.length === 3, "slotsUsed shape wrong: " + JSON.stringify(u0));
+  check(u0.slots === 0 && u0.used === 0 && u0.locked.length === 3, "slotsUsed shape wrong: " + JSON.stringify(u0));
   P.addOrder({ type: "petition" }); P.addOrder({ type: "invest", sector: "farms", town: "norfolk" }); P.addOrder({ type: "invest", sector: "farms", town: "richmond" });
-  check(P.slotsUsed().normal === 1 && P.meters().orders.slots === 2, "buildings should use no slot");
+  check(P.draft().list.length === 2 && P.slotsUsed().used === 0, "a second building should be refused: one pick in the Build tab");
 }
 
 // 21. Town needs are re-checked for the whole draft; removing a prerequisite takes its dependents with it.
@@ -885,7 +885,7 @@ P.configure({ store: STORE, people: FAKE_PEOPLE });
   check(np.ok === false && /none of your towns|cash crops do not grow/.test(np.errors[0]) && P.draft().list.length === 0, "an untagged plantation in the North should be refused with a reason");
   // Sawmill needs a mill (lumber level 3 needs mills level 1): raise lumber until it stops, add a mill, raise lumber again.
   P.start("virginia", 5);
-  { const rec = savedRecord(), st = S.restore(rec.snap); st.c[S.ids.indexOf("virginia")].coin = 900; rec.snap = S.snapshot(st); BOX[KEY] = JSON.stringify(rec); P.load(); }   // plenty of Coin
+  { const rec = savedRecord(), st = S.restore(rec.snap); st.c[S.ids.indexOf("virginia")].coin = 900; st.c[S.ids.indexOf("virginia")].sl = 6; rec.snap = S.snapshot(st); BOX[KEY] = JSON.stringify(rec); P.load(); }   // plenty of Coin
   let guard = 0; while (guard++ < 6 && P.addOrder({ type: "invest", sector: "lumber" }).ok);
   const nLumber = P.draft().list.length;
   const mill = P.addOrder({ type: "invest", sector: "mills" }), saw = P.addOrder({ type: "invest", sector: "lumber" });

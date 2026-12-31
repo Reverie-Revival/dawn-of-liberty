@@ -790,8 +790,8 @@
     // Test options (years, changed, ending, vote, decide with years) play the game for real, which would autosave over the
     // player's own save. So they switch autosave off first: URL tricks never touch the real save. This comes BEFORE the
     // advisor starts, because the advisor's own progress is a save too: a test link must not reset or overwrite it.
-    if (["years", "changed", "ending", "vote", "order", "built"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
-    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "post", "opening", "screen", "built"].some(function (k) { return q.get(k) !== null; });
+    if (["years", "changed", "ending", "vote", "order", "built", "pick", "settled"].some(function (k) { return q.get(k) !== null; }) || (q.get("decide") !== null && q.get("years") !== null)) DolPlay.setAutosave(false);
+    const testLink = ["colony", "years", "changed", "ending", "vote", "order", "opencard", "news", "post", "opening", "screen", "built", "pick", "settled"].some(function (k) { return q.get(k) !== null; });
     testMode = testLink;
     if (have("DolAdvisor")) { if (testLink) DolAdvisor.setSaving(false); DolAdvisor.init(); }   // before game:start, so it hears it
     buildCards(); buildJumpList();
@@ -813,6 +813,10 @@
       for (let i = 0; i < years && !DolPlay.isOver(); i++) { const r = DolPlay.done(); if (!r.ok) break; lastResultForTests = r; }
       if (years) { syncFromGame(); bus("year:start", { year: DolPlay.year() }); }   // the advisor jumps to that year's steps
       else refreshAll();
+      // Test option: &pick=muster,petition,act:host puts those picks in the draft after the years; &settled=all (or militia,trade) settles parts.
+      (q.get("pick") || "").split(",").forEach(function (o) { if (!o || !DolPlay.pickOrder) return; const x = o.split(":"); DolPlay.pickOrder(x[0] === "act" ? { type: "act", act: x[1] } : x[0] === "invest" ? { type: "invest", sector: x[1] } : { type: x[0] }); });
+      if (q.get("settled") && DolPlay.settle) { if (q.get("settled") === "all") DolPlay.carryOnRest(); else q.get("settled").split(",").forEach(function (id) { DolPlay.settle(id); }); }
+      if (q.get("pick") || q.get("settled")) DolPanels.refreshTray();
       if (q.get("opencard")) { const cp = q.get("opencard").split(":"); if (have("DolCards")) DolCards.open({ kind: cp[0], id: cp[0] === "news" ? parseInt(cp[1], 10) : cp[1], town: cp[2] }); }
       if (q.get("screen") === "mat") { if (have("DolMat")) { const pl = q.get("plan"); setTimeout(function () { DolMat.open(pl); }, 300); } }
       else if (q.get("screen")) {

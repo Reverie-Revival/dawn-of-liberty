@@ -52,7 +52,7 @@ function randomOrders(state, id, rnd) {
   const pool = [].concat(L.invest, [L.recruit], L.aid, L.sympathy, [L.muster, L.petition], L.deals, L.ventures || [], L.slot ? [L.slot] : [], powers).filter((x) => x.legal);
   const list = [], used = {};
   let coin = L.coin, tries = 0;
-  while (list.length < R.ORDERS_MAX && pool.length && tries++ < 30) {
+  while (list.length < 6 && pool.length && tries++ < 30) {
     const o = pool[Math.floor(rnd() * pool.length)];
     const key = o.type + (o.sector || o.with || o.to || o.road || "");
     if (used[key] || o.cost > coin) continue;
@@ -202,22 +202,23 @@ function quick() {
     const v = S.validateOrders(st, "newyork", bads[name]);
     check(!v.ok, "bad order was accepted: " + name);
   });
-  // 3b. Chunk A: no order limit, the same sector twice at rising prices, tier requirements
+  // 3b. Many picks of one tab (with Extra hands for them), the same sector twice at rising prices, tier requirements
   const rich = JSON.parse(JSON.stringify(st)), ny = IDS.indexOf("newyork");
-  rich.c[ny].coin = 500;
+  rich.c[ny].coin = 500; rich.c[ny].sl = 12;
   rich.c[ny].g = [50, 0, 99, 0, 30, 30];      // chunk 4: a full storehouse, so this asks about an order limit and not about the buying limit
   const lvl0 = rich.c[ny].s.slice();
   const many = ["farms", "lumber", "fisheries", "mills", "trading", "schools", "militia", "farms", "lumber"].map((s) => ({ type: "invest", sector: s }));
   const vm = S.validateOrders(rich, "newyork", { list: many.concat([{ type: "muster" }, { type: "petition" }]) });
-  check(vm.ok, "no order limit: a long affordable list was refused (" + vm.errors.join("; ") + ")");
+  check(vm.ok, "with enough Extra hands, a long affordable list was refused (" + vm.errors.join("; ") + ")");
   const flat = JSON.parse(JSON.stringify(rich)); flat.c[ny].s[0] = 0; flat.c[ny].g = st.c[ny].g.slice();       // farms from level 0: levels 1 and 2 are both tier 1
   const once = S.validateOrders(flat, "newyork", { list: [{ type: "invest", sector: "farms" }] }).cost;
+  flat.c[IDS.indexOf("newyork")].sl = 1;     // a second building in one year takes an Extra hand
   const tw = S.validateOrders(flat, "newyork", { list: [{ type: "invest", sector: "farms" }, { type: "invest", sector: "farms" }] });
   const twice = tw.cost;
   check(tw.ok, "the same sector twice in one year was refused (" + tw.errors.join("; ") + ")");
   check(twice > 2 * once - 1e-6 && twice > once, "the same sector twice should cost more than two of the first (" + once + " vs " + twice + ")");
   const LI = S.legalOrders(rich, "newyork");
-  check(LI.slots === 2 && LI.missionSlot === 1, "legalOrders.slots should start at two");
+  check(S.legalOrders(st, "newyork").slots === 0 && LI.missionSlot === 1, "a colony starts with no Extra hands");
   LI.invest.forEach((e) => { if (e.level < S.sectorMax(IDS.length ? R.SECTORS.findIndex((x) => x.id === e.sector) : 0)) check(e.tier && e.tier.of >= 2 && e.tier.name && Array.isArray(e.needs) && Array.isArray(e.nextNeeds), "invest entry lacks tier info: " + e.sector); });
   // tier requirement: a colony with no lumber camp cannot start a boatyard; a draft with the camp first can
   const poor = JSON.parse(JSON.stringify(rich)); poor.c[ny].s[3] = 0; poor.c[ny].s[4] = 0;
@@ -290,7 +291,6 @@ function quick() {
   const after = S.resolveYear(sus, { massachusetts: { path: "shadow", list: [] } }).state;
   check(after.c[1].path === 1 && after.c[1].pu === 1, "comeback path was not recorded");
   check(!S.validateOrders(after, "massachusetts", { path: "loyalist", list: [] }).ok, "a comeback path was allowed twice");
-  check(S.slotsFor(after.c[1]) < S.slotsFor(Object.assign({}, after.c[1], { st: 0, path: 0 })), "a Shadow Assembly should have fewer Orders");
 
   // THE YEARLY REPORT (Phase 0). resolveYear also returns { report }: per colony, the Coin lines the year computed and the goods
   // made and used. It is only ever written to, so it must not change the game. This guards three promises over full games:
@@ -354,7 +354,7 @@ function quick() {
     // 12b. Accepted orders build: Coin exactly equal to the validated cost, goods all bought, nine orders.
     {
       const s = stateAt(1768, 6), id = "massachusetts", ci = IDS.indexOf(id), c = s.c[ci];
-      c.coin = 5000; c.g = c.g.map(() => 0);
+      c.coin = 5000; c.g = c.g.map(() => 0); c.sl = 12;
       const gentle = R.BUY_LIMIT; R.BUY_LIMIT = { base: 500, perTrading: 0 };      // chunk 4: this asks about prices, so the buying limit is out of the way (tools/tests/goods.js tests it)
       const list = [];
       for (let rep = 0; rep < 2; rep++) R.SECTORS.forEach((sec) => {
@@ -572,7 +572,7 @@ const PLAN_NAMES = ["do-nothing", "builder", "four-cheap", "builder+four", "buil
 const SINGLES = ["boycott only", "invite only", "mission only", "muster only", "west only", "smuggle only", "deals only", "hold only", "aid only", "venture only"];
 // The seven human-like PLANS (chunk J, the plan section of docs/decisions/2026-12-28-next-phase-plan.md), judged in the second table:
 // each against twelve computers in six seats, by points, average rank, share in the top half and share of games won.
-const SEVEN = ["do-nothing", "builder", "merchant", "courtier", "patriot", "statesman", "grower", "frontiersman", "everything"];
+const SEVEN = ["do-nothing", "builder", "merchant", "courtier", "patriot", "statesman", "grower", "frontiersman", "everything", "tabs, build first", "tabs, no plan"];
 // "everything" (Fun Tester, chunks I to K) is the do-it-all stack, not a named plan: it is measured so it can never hide again.
 // Spend spare Coin on buildings, best payback first: Coin and goods per level against the cost, as a person would reckon it.
 // order (optional) limits the sectors and prefers the earlier ones.
@@ -664,8 +664,28 @@ function planOrdersFor(fullPlan, state, id) {
     tryJob(plan.split("job:")[1]);
     if (plan.indexOf("builder+") === 0) buildBest(state, id, list, pol, reserve);
   }
+  // EVERY TAB (the plan's balance bars): something in each of the part tabs, in bar order, as far as the pot goes. "first" pays for the buildings before
+  // anything else; "any" has no priorities and takes the first thing it can pay for in each tab, saving nothing.
+  const everyTab = (buildingsFirst) => {
+    const keep = buildingsFirst ? reserve : 0;
+    const first = (orders) => { for (const o of orders) { const v = S.validateOrders(state, id, { pol: pol, list: list.concat([o]) }); if (v.ok && v.cost <= Math.max(0, c.coin - keep)) { list.push(o); return; } } };
+    const inv = (sectors) => sectors.map((x) => ({ type: "invest", sector: x }));
+    const acts = (ids) => ids.filter((a) => L.acts.some((q) => q.act === a && !q.inPlace && !q.veto)).map((a) => ({ type: "act", act: a }));
+    const pw1 = (road) => L.powers.filter((x) => x.road === road && x.legal && !x.route).map((x) => ({ type: "power", road: road }));
+    if (buildingsFirst) { first([{ type: "mission" }]); buildBest(state, id, list, pol, reserve); }
+    [!buildingsFirst || c.coin < 30 ? acts(["paper", "loan"]) : [], pw1("treasury"),
+     inv(["farms", "plantations", "fisheries", "lumber", "shipyards", "mills", "trading"]), L.deals.filter((d) => d.legal).map((d) => ({ type: "deal", with: d.with, give: d.give, get: d.get })), L.london.legal ? [{ type: "london", amount: L.london.amount }] : [], pw1("trade"),
+     acts(["relief", "market", "printer", "inoculate"]), inv(["schools"]), pw1("people"),
+     acts(["resolves", "committee", "host"]), L.recruit.legal ? [{ type: "recruit" }] : [], pw1("crown").concat(pw1("liberty")),
+     [{ type: "aid", to: "common", amount: 5 }], [{ type: "petition" }].concat(acts(["grant"])), L.ventures.filter((v) => v.legal && v.answer.accept === true).map((v) => ({ type: "venture", with: v.with })), pw1("allies"),
+     [{ type: "muster" }], inv(["militia"]), pw1("militia"),
+     acts(["survey", "rangers", "fort"]), acts(["treaty", "envoys"]), pw1("frontier"),
+     [{ type: "mission" }], [{ type: "slot" }]].forEach(first);
+  };
   switch (plan) {
     case "do-nothing": break;
+    case "tabs, build first": goods(false); everyTab(true); break;
+    case "tabs, no plan": everyTab(false); break;
     // the do-it-all player who also works the Council: the three starting members' best jobs take the slots first
     case "everything+jobs": pol.land = "strict"; pol.west = "push"; pol.tol = "open"; 
       ["draft-petition", "drill"].forEach(tryJob); stack(false); break;
@@ -796,6 +816,14 @@ function sevenPlans(seedCount) {
     print((plan + "                 ").slice(0, 17) + " " + (pts / n).toFixed(1) + "    " + (rk / n).toFixed(1) + "       " + (100 * top / n).toFixed(0) + "%        " + (100 * win / n).toFixed(0) + "%      | " + Object.keys(part).map((k) => (part[k] / n).toFixed(1)).join("  ") + "  | computers " + (comp / n).toFixed(1));
     if (process_flags.seats) print("      rank by seat: " + seats.map((x) => x.slice(0, 5) + " " + bySeat[x].toFixed(1)).join(", "));
   });
+  // Computers in every seat: how often each colony wins and where it averages.
+  { const won = {}, at = {}, games = 52;
+    for (let sd = 1; sd <= games; sd++) {
+      let state = S.newGame(sd, { humans: [] });
+      for (let y = 0; y < 13; y++) state = S.resolveYear(state, {}).state;
+      S.finalScores(S.finalVote(state, null).state).scores.forEach((r) => { at[r.id] = (at[r.id] || 0) + r.rank / games; if (r.rank === 1) won[r.id] = (won[r.id] || 0) + 100 / games; });
+    }
+    print("ALL COMPUTERS (" + games + " games) wins% / avg rank: " + IDS.map((id) => id.slice(0, 6) + " " + Math.round(won[id] || 0) + "/" + at[id].toFixed(1)).join(", ")); }
   const flags = [];
   SEVEN.forEach((p) => { if (out[p] && p !== "do-nothing" && out[p].win > 35) flags.push(p + " wins " + out[p].win.toFixed(0) + "% of its games (target: " + (p === "everything" ? "about 50" : "35") + "% or less)"); });
   if (out.everything) { const best = Math.max.apply(null, ["merchant", "courtier", "patriot", "statesman", "grower", "frontiersman"].map((p) => out[p] ? out[p].pts : 0)); if (out.everything.pts > best + 5) flags.push("everything beats the best named plan by " + (out.everything.pts - best).toFixed(1) + " points (target: 5 or less)"); }

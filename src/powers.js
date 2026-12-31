@@ -67,7 +67,7 @@
         var buy = button(rg.legal ? "Buy for " + coin(rg.cost) + " Coin" : rg.met ? "Buy: " + rg.why : "Buy (do the deed first)", "pw-buy", function () {
           var o = id === "mission" ? { type: "slot" } : { type: "power", road: id };
           if (good) o.route = good;
-          var res = safe(function () { return DolPlay.addOrder(o); }, { ok: false });
+          var res = safe(function () { return DolPlay.pickOrder(o); }, { ok: false });
           if (res.ok && typeof DolBus !== "undefined") DolBus.emit("order:add", { order: res.order || o });
           if (onChange) onChange(res);
         });

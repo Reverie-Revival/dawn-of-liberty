@@ -99,11 +99,11 @@ var DolActions = (function () {
     aidCommon:   { what: "Send Coin to the common cause of all the colonies.", pros: ["Earns about {svc10} Service for every 10 Coin, plus Unity, a little Influence and Goodwill."], cons: ["The Coin is gone for good: it lowers your Wealth and earns no Coin back.", "It may cost more points in Wealth than it earns: give it for the cause."] },
     aidSympathy: { what: "Send Coin to a colony whose charter Britain took away.", pros: ["Helps a colony in trouble.", "Earns more Service than common aid (about 1 for every 10 Coin) and Goodwill."], cons: ["The Coin leaves your Treasury.", "It uses one of your orders."] },
     muster:      { what: "Call out the militia to drill.", pros: ["Defense rises.", "Earns Service."], cons: ["Crown Favor falls: the Crown dislikes armed colonists.", "Costs Coin.", "Crown Suspicion rises a little."] },
-    petition:    { what: "Send a respectful petition to the Crown.", pros: ["Crown Suspicion falls.", "Free: no Coin."], cons: ["It uses one of your orders.", "Britain may still not listen."] },
+    petition:    { what: "Send a respectful petition to the Crown.", pros: ["Crown Suspicion falls.", "Free: no Coin."], cons: ["Britain may still not listen."] },
     mission:     { what: "Take a step toward your secret Mission.", pros: ["Each step is worth half a Mission point, and finishing all four steps while your goal is met is worth 8 more."], cons: ["Costs Coin.", "The steps alone do not meet your goal: the goal line shows that part."] },
     invite:      { what: "Invite this person to your Council.", pros: ["A new leader raises your Influence.", "They can advise you."], cons: ["Costs Coin and 1 Goodwill.", "Only one leader can join each year."] },
     leader:      { what: "Gather a new leader for the colony.", pros: ["A new leader raises your Influence."], cons: ["Costs Coin and 1 Goodwill.", "Only one leader can join each year."] },
-    deal:        { what: "Swap goods with another colony.", pros: ["Turns a surplus into something you need.", "Both colonies gain Goodwill."], cons: ["The other colony must agree.", "It uses one of your orders."] }
+    deal:        { what: "Swap goods with another colony.", pros: ["Turns a surplus into something you need.", "Both colonies gain Goodwill."], cons: ["The other colony must agree."] }
   };
 
   // THE EXTRA ACTS (chunk D) and the responses to trouble (chunk C). {gain} and {yearly} are filled from the rules table.
@@ -125,6 +125,7 @@ var DolActions = (function () {
     market:    { what: "Open the town greens for fair market days each season.", pros: ["Contentment rises every year.", "People grow a little faster.", "Stall fees bring in a little Coin."], cons: ["The upkeep of the ground and the watch costs Coin every year, which the fees only just cover."], touches: { mood: 1, people: 1, coin: -1 } },
     survey:    { what: "Send surveyors to map the land beyond the Line.", pros: ["Land you sell west of the Line fetches more Coin.", "Opens the way to a treaty.", "A little Influence and Goodwill."], cons: ["Costs Coin.", "It does nothing for you until you settle west or make a treaty."], touches: { coin: -1, people: 1, unity: 1 } },
     treaty:    { what: "Agree a treaty with the Native nations on trade and boundaries.", pros: ["Native trust rises now and every year.", "Frontier Peace rises, so raids are less likely.", "The furs trade grows with trust, so Furs come in each year.", "A little Goodwill and Unity."], cons: ["Needs a survey and trust {trustneed} first (send envoys).", "Costs about {yearly} Coin every year to keep.", "Settling west of the Line wears the trust down again."], touches: { frontier: 1, unity: 1, coin: -1 } },
+    host:      { what: "Open your hall and host the Assembly to talk the year over.", pros: ["Patriot feeling grows a little.", "A little Influence and Goodwill."], cons: ["Costs a little Coin and Rum."], touches: { unity: 1, coin: -1 } },
     fort:      { what: "Raise a frontier fort of logs with a garrison.", pros: ["Defense and Frontier Peace rise every year.", "Settling west costs half the Defense.", "Eases frontier raids."], cons: ["Uses {timber} Timber from the storehouse.", "Needs Militia at level 2.", "Costs about {yearly} Coin every year."], touches: { frontier: 1, goods: -1, coin: -1 } },
     ration:    { what: "Share out the Food in small portions.", pros: ["Costs no Coin.", "The poor harvest eases by one stage.", "Your people eat 10% less this year."], cons: ["People are unhappy: Contentment falls."], touches: { goods: 1, mood: -1 } }
   };
@@ -163,7 +164,7 @@ var DolActions = (function () {
     invite: ["statesman"], leader: ["statesman"], deal: ["merchant", "statesman"],
     paper: ["merchant"], loan: ["merchant", "grower"], relief: ["grower"], inoculate: ["grower"], quarantine: ["grower"], resolves: ["patriot"], printer: ["patriot", "statesman"],
     rangers: ["frontiersman"], envoys: ["frontiersman", "statesman"], pullback: ["courtier"], buygrain: ["grower"], granary: ["grower"], ration: ["grower"], market: ["grower", "merchant"], survey: ["frontiersman"], treaty: ["frontiersman", "statesman"], fort: ["frontiersman"],
-    grant: ["courtier"], committee: ["patriot", "statesman"], venture: ["statesman"]
+    host: ["statesman"], grant: ["courtier"], committee: ["patriot", "statesman"], venture: ["statesman"]
   };
   HOLD_GOODS.forEach(function (h) {
     TOUCHES["hold_" + h[0] + ":sell"] = { coin: 1, goods: -1 }; TOUCHES["hold_" + h[0] + ":keep"] = { goods: 1, coin: -1 }; TOUCHES["hold_" + h[0] + ":hold"] = { goods: 1, coin: -1, frontier: -1 };
@@ -185,6 +186,7 @@ var DolActions = (function () {
     { key: "goodwill", label: "Goodwill" }, { key: "frontier", label: "Frontier Peace" }];
   var CHANGE_SHOWN = 0.05;      // a change smaller than this is not worth a line in "next year if you do this"
   function rules() { return DolSim.rules; }
+  function safe(fn, d) { try { var v = fn(); return v === undefined || v === null ? d : v; } catch (e) { return d; } }
   function copy(x) { return JSON.parse(JSON.stringify(x)); }
   function goodNameOf(key) { return DolPlay.goodName(key); }
   function fill(text) { return text.replace(/\{cash\}/g, goodNameOf("cash")).replace(/\{svc10\}/g, function () { return num(10 * rules().AID_SERVICE / labourNow()); }); }
@@ -208,7 +210,8 @@ var DolActions = (function () {
   function withLegal(entry) {
     if (entry.policy) { entry.legal = true; entry.why = ""; return entry; }
     var c = DolPlay.canAdd(entry.order);
-    entry.legal = c.ok; entry.why = c.why;
+    entry.legal = c.ok; entry.why = c.why; delete entry.swaps;
+    if (!c.ok) { var out = safe(function () { return DolPlay.swapFor(entry.order); }, null); if (out) { entry.legal = true; entry.why = ""; entry.swaps = out; } }
     return entry;
   }
 
@@ -383,7 +386,7 @@ var DolActions = (function () {
   var JOB_TEXT = {
     "draft-petition": ["Draft the petition", "Petition the King, written by a lawyer he knows.", "Crown Suspicion falls 6 (a plain petition: 4).", "Counts as this year's petition.", { britain: 1 }, "courtier"],
     "drill": ["Drill the militia", "Muster under an old colonel.", "Defense rises as in a muster, at half the Coin.", "Counts as this year's muster: Crown Favor falls.", { frontier: 1, coin: -1, britain: -1 }, "patriot frontiersman"],
-    "scout": ["Scout the frontier", "Ride the back country and report what is there.", "Frontier Peace +6, no Coin.", "Nothing else gets done with that slot.", { frontier: 1 }, "frontiersman"],
+    "scout": ["Scout the frontier", "Ride the back country and report what is there.", "Frontier Peace +6, no Coin.", "A small gain.", { frontier: 1 }, "frontiersman"],
     "mason-resolves": ["Write the resolves", "Pass resolves against the Acts, in careful words.", "As Pass resolves, with half the Crown Suspicion.", "Counts as this year's resolves.", { unity: 1, coin: -1, britain: -1 }, "patriot"],
     "speak": ["Speak for resolves", "Pass resolves with a speech nobody forgets.", "As Pass resolves, with half as much again Patriot feeling.", "Counts as this year's resolves.", { unity: 1, coin: -1, britain: -1 }, "patriot"],
     "rally": ["Rally the boycott", "Stir the crowds to keep the boycott.", "Patriot feeling +2 and Service +0.5.", "Only in a boycott year you have joined.", { unity: 1 }, "patriot"],
@@ -392,8 +395,8 @@ var DolActions = (function () {
     "pamphlet": ["Write a pamphlet", "Put the colony's case into print.", "Patriot feeling +2 and a little Influence.", "Crown Suspicion +1.", { britain: -1 }, "patriot statesman"],
     "cargo": ["Carry a cargo", "A quick voyage to the West Indies and back.", "About +{gain} Coin.", "Crown Suspicion +1.", { coin: 1, britain: -1 }, "merchant"],
     "haul": ["Haul to market", "Wagons carry the farms' goods to town.", "About +{gain} Coin and Contentment +1.", "A small gain.", { coin: 1, mood: 1 }, "merchant grower"],
-    "flour": ["Buy in flour", "Trade for flour while it is plentiful.", "About +{food} Food.", "Nothing else gets done with that slot.", { goods: 1 }, "grower"],
-    "news": ["Share the news", "A warm room and honest news at the tavern.", "Contentment +2.5.", "Nothing else gets done with that slot.", { mood: 1 }, "grower"],
+    "flour": ["Buy in flour", "Trade for flour while it is plentiful.", "About +{food} Food.", "A small gain.", { goods: 1 }, "grower"],
+    "news": ["Share the news", "A warm room and honest news at the tavern.", "Contentment +2.5.", "A small gain.", { mood: 1 }, "grower"],
     "handbill": ["Print a handbill", "Set the news in type and pin it up.", "Patriot feeling +1.5 and a little Influence.", "A small gain.", {}, "patriot"],
     "chain-land": ["Measure the land", "Mark out fields in the back country.", "Frontier Peace +4 and about +{gain} Coin.", "A small gain.", { frontier: 1, coin: 1 }, "frontiersman"]
   };
@@ -402,7 +405,7 @@ var DolActions = (function () {
     var t = JOB_TEXT[o.job], j = rules().JOBS.filter(function (x) { return x.id === o.job; })[0], fx = j.fx || {}, lab = labourNow();
     var fillJ = function (x) { return x.replace("{gain}", num((fx.gain || 0) * lab)).replace("{food}", num((fx.food || 0) * lab)); };
     return withLegal({ id: "job:" + o.job, level: "person", kind: "job", label: t[0], what: t[1], cost: { coin: o.cost, goods: {}, total: o.cost }, upkeep: { coin: 0, goods: {} },
-      pros: [fillJ(t[2])], cons: [t[3], "Uses one order slot. One job a year for each member."], touches: copy(t[4]), order: { type: "job", job: o.job, person: o.person } });
+      pros: [fillJ(t[2])], cons: [t[3], "Uses one Extra hand. One job a year for each member."], touches: copy(t[4]), order: { type: "job", job: o.job, person: o.person } });
   }
   function jobEntries(personId) {
     if (DolPlay.council().indexOf(personId) < 0) return [];
@@ -488,7 +491,7 @@ var DolActions = (function () {
     if (ld.max >= 1 || R.COLONIES[DolSim.ids.indexOf(L.colony)].land[1] > 0) {
       var got = num(Math.round(ld.perUnit * amt * 10) / 10);
       out.push(orderEntry("london", "colony", "london", "Send " + amt + " " + crop + " to London for " + got + " Imported Goods",
-        "Your " + crop + " goes to London and comes back as Imported Goods at today's prices, after Britain's duty. No order slot.",
+        "Your " + crop + " goes to London and comes back as Imported Goods at today's prices, after Britain's duty.",
         { type: "london", amount: amt }, { coin: 0, goods: { cash: amt }, total: 0 }, { pros: ["About " + got + " Imported Goods, ready for this year's orders.", "No merchant's markup, and no buying limit."], cons: ["The " + crop + " you send earns no Coin.", "Shut in a boycott you join" + (DolPlay.year() >= 1775 ? ", and now that fighting has started." : ".")] }));
     }
     out.push(orderEntry("petition", "colony", "petition", "Petition the Crown", OTHER.petition.what, { type: "petition" }, { coin: 0, goods: {}, total: 0 }, OTHER.petition));
@@ -723,12 +726,15 @@ var DolActions = (function () {
     return null;
   }
 
+  var PLAIN = { provisions: "food", cash: "cash", timber: "timber", furs: "furs", rum: "rum", imports: "imports" };
   // ---- 3. Costs -----------------------------------------------------------------------------------------------------------------
   function costsOf(e) {
     var out = [], push = function (text, lack) { out.push({ text: text, lack: !!lack }); };
     if (e.policy) return [{ text: "Free: it is a law", lack: false }];
     var o = e.order || {}, c = e.cost || {}, m = DolPlay.meters(), chk = DolPlay.check(), mine = inDraft(e);
-    var total = c.total > 0 ? c.total : c.coin || 0, have = m.coin - (chk && chk.cost || 0) + (mine ? total : 0);
+    // What this pick takes from the pot besides its Coin, and what has to be bought (or made at home in a boycott) because the storehouse lacks it.
+    var pk = !mine && (o.type !== "invest") ? safe(function () { return DolPlay.pickCost(o); }, null) : null;
+    var total = (c.total > 0 ? c.total : c.coin || 0) + (pk ? pk.buyCoin : 0), have = m.coin - (chk && chk.cost || 0) + (mine ? total : 0);
     var goods = {}; Object.keys(c.goods || {}).forEach(function (k) { if (c.goods[k] > 0) goods[k] = c.goods[k]; });
     if (o.type === "deal") { goods = {}; goods[KEY[o.give.good]] = o.give.amount; }
     var pv = safe(function () { return DolPlay.preview(); }, null), short = false;
@@ -740,11 +746,15 @@ var DolActions = (function () {
     var coin = c.coin || 0;
     if (coin > 0) push(coinWord(coin) + " Coin", total > have + 0.001 && !short);
     out = out.concat(goodRows);
+    var takes = mine ? safe(function () { return DolPlay.pickGoods(o); }, {}) : pk ? pk.goods : {};
+    Object.keys(takes).forEach(function (id) { var from = takes[id] - (pk && pk.buy[id] || 0); if (from > 0.01) push(num(from) + " " + name(PLAIN[id])); });
+    if (pk) Object.keys(pk.buy).forEach(function (id) { push((pk.home && id === "imports" ? "homemade " : "buy ") + num(pk.buy[id]) + " " + name(PLAIN[id])); });
+    if (pk && pk.buyCoin > 0) push("+" + coinWord(pk.buyCoin) + " Coin to buy it", total > have + 0.001);
     if (short && o.type !== "deal" && total > coin + 0.5) push(coinWord(total) + " Coin with buying", total > have + 0.001);
     if (c.goodwill) push(num(c.goodwill) + " Goodwill", m.goodwill < c.goodwill);
     if (c.favor) push(num(c.favor) + " Crown Favor", m.favor < c.favor);
     var use = rumUse(e), L = DolPlay.legal(), r = use && L.rum && L.rum[use];
-    if (r) push(r.units + " Rum" + (use === "market" ? " a year" : "") + " if you have it");
+    if (r) push(r.units + " more Rum" + (use === "market" ? " a year" : "") + " if you have it");
     // yearly upkeep
     var y = e.yieldNow;
     if (e.kind === "build") {
@@ -755,9 +765,9 @@ var DolActions = (function () {
       var a = rules().ACTS.filter(function (x) { return x.id === o.act; })[0];
       if (a && a.yearly && a.yearly.coin < 0) push(num(-a.yearly.coin * labour()) + " Coin a year");
     }
-    if (oneOff(e)) push("1 order slot");
+    if (e.swaps) push("replaces this year's " + e.swaps.map(function (x) { return x.type === "invest" ? (rules().SECTORS.filter(function (s) { return s.id === x.sector; })[0] || {}).name : x.type === "act" ? (rules().ACTS.filter(function (a) { return a.id === x.act; })[0] || {}).name : x.type === "power" ? "power" : x.type === "deal" ? "swap" : x.type === "aid" ? "gift" : x.type; }).join(", "));
+    else if (!mine && safe(function () { return DolPlay.needsHand(o); }, false)) push("1 Extra hand");
     if (!out.length) push("Free");
-    else if (out.length === 1 && out[0].text === "1 order slot") out.unshift({ text: "No Coin", lack: false });
     return out;
   }
 

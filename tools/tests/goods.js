@@ -23,7 +23,7 @@ function year(s, orders) { return S.resolveYear(s, { virginia: orders || { list:
 // 2. The buying limit: (4 + 2 x trading house level) x size; refusals say what to do; the year agrees with the check.
 {
   const s = game(), c = s.c[vi];
-  c.coin = 2000; c.g = [50, 0, 0, 0, 30, 30];
+  c.coin = 2000; c.g = [50, 0, 0, 0, 30, 30]; c.sl = 8;     // many buildings in one year need Extra hands
   const lim = S.buyLimit(s, "virginia").limit;
   check(lim === Math.ceil((4 + 2 * c.s[sec("trading")]) * Math.sqrt(c.pop) / 10 - 1e-9), "buy limit formula: " + lim);
   const list = [];
@@ -68,7 +68,7 @@ function year(s, orders) { return S.resolveYear(s, { virginia: orders || { list:
     check(vw.ok && vw.rum[type] > 0 && S.validateOrders(dry, "virginia", o).rum[type] === 0, type + ": the check knows whether it gets Rum");
     const a = year(wet, o), b = year(dry, o);
     check(read(a.state.c[vi]) > read(b.state.c[vi]), type + " is better with Rum: " + read(a.state.c[vi]) + " vs " + read(b.state.c[vi]));
-    check(a.report.virginia.goods.rum.used >= vw.rum[type] && a.report.virginia.goods.rum.ordered === vw.rum[type], type + " takes the Rum the check said (" + a.report.virginia.goods.rum.ordered + ")");
+    check(a.report.virginia.goods.rum.used >= vw.rum[type] && a.report.virginia.goods.rum.ordered === vw.rum[type] + S.pickGoods(base, "virginia", { type })[RUM], type + " takes the Rum the check said (" + a.report.virginia.goods.rum.ordered + ")");
   });
   // the muster job too
   const j = copy(base); j.c[vi].g[RUM] = 20;

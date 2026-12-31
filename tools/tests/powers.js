@@ -17,7 +17,7 @@ const buy = (road, route) => route ? { type: "power", road: road, route: route }
   const s = fresh();
   check(!ok(s, { list: [buy("trade")] }), "Price Letters needs two swaps");
   s.c[vi].sw = 2; s.c[vi].s[TRADE] = 1;
-  check(ok(s, { list: [buy("trade"), { type: "petition" }, { type: "muster" }] }), "a Power should use no order slot");
+  check(ok(s, { list: [buy("trade"), { type: "petition" }, { type: "muster" }] }), "a Power should not use another tab's pick");
   const cost = rep(s).rungs[0].cost, a = year(s, { list: [buy("trade")] }).state, b = year(s, { list: [] }).state;
   check(a.c[vi].pw.trade === 1 && b.c[vi].coin - a.c[vi].coin <= cost + 1 && b.c[vi].coin - a.c[vi].coin > 0, "buying should cost the price, less what selling first earns back (" + cost + ", " + (b.c[vi].coin - a.c[vi].coin) + ")");
   check(rep(a).rungs[0].owned && rep(a).rungs[1].next, "rung II should be next");
@@ -28,7 +28,9 @@ const buy = (road, route) => route ? { type: "power", road: road, route: route }
 {
   const s = fresh(), c = s.c[vi]; c.sw = 2; c.s[TRADE] = 3; c.s[YARD] = 1;
   check(!ok(s, { list: [buy("trade", "cash")] }), "rung I takes no route");
-  check(ok(s, { list: [buy("trade"), buy("trade", "cash")] }), "two rungs in one year should be allowed, in order");
+  check(!ok(s, { list: [buy("trade"), buy("trade", "cash")] }), "one pick a year in the Powers tab: a second rung needs an Extra hand");
+  c.sl = 1;
+  check(ok(s, { list: [buy("trade"), buy("trade", "cash")] }), "with an Extra hand, two rungs in one year, in order");
   check(!ok(s, { list: [buy("trade", "cash"), buy("trade")] }), "not out of order");
   c.pw = { trade: 1 };
   check(!ok(s, { list: [buy("trade")] }) && ok(s, { list: [buy("trade", "cash")] }), "the Named route needs a good");
@@ -54,7 +56,7 @@ const buy = (road, route) => route ? { type: "power", road: road, route: route }
 {
   const s = fresh();
   const t = S.buildsToward(s, "virginia", { type: "invest", sector: "trading" });
-  check(S.buildsToward(s, "virginia", { type: "mission" }).some((x) => /Third order slot \(Mission steps 1 of 2\)/.test(x.text)), "a Mission step builds toward the third slot");
+  check(S.buildsToward(s, "virginia", { type: "mission" }).some((x) => /First extra hand \(Mission steps 1 of 2\)/.test(x.text)), "a Mission step builds toward the first Extra hand");
   s.c[vi].s[TRADE] = 2; s.c[vi].pw = { trade: 1 };
   check(S.buildsToward(s, "virginia", { type: "invest", sector: "trading" }).some((x) => x.done && /Named route \(trading house 3 of 3\)/.test(x.text)), "the last level completes the deed: " + JSON.stringify(t));
 }

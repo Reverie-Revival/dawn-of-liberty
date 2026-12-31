@@ -117,7 +117,7 @@
   const ui = { panel: null, chip: null, modal: null, card: null };
   // Hooks the page (game.js) hands in: onYearDone(result) and onGameEnd(result) as before; onEndYear() runs the end-of-year sweep;
   // onContinue(result) after "What happened"; onChange() after any order or law changed (so badges and the tray redraw);
-  // onPerson(id) and onEmptySlot() for clicks in the Council row and on empty order slots.
+  // onPerson(id) and onEmptySlot() for clicks in the Council row and on the empty pick card.
   let pickCache = {};   // Randolph's pick per desk, worked out when the desk opens (not on every click)
   let hooks = { onYearDone: function () {}, onGameEnd: function () {}, onContinue: null, onEndYear: null, onChange: function () {}, onPerson: function () {}, onEmptySlot: function () {}, onOpenScreen: function () {} };
   let desk = "treasury", notice = "", playing = false, scrollReset = false, openId = null;
@@ -149,7 +149,7 @@
     if (o.type === "venture") return "Joint venture with " + colonyName(o.with);
     if (o.type === "job") return personName(o.person) + ": " + (typeof DolActions !== "undefined" ? DolActions.jobName(o.job) : "a job").toLowerCase();
     if (o.type === "mission") return "Work on your mission";
-    if (o.type === "slot") return "Open a new order slot";
+    if (o.type === "slot") return "Open an Extra hand";
     if (o.type === "power") {
       let name = "a power"; try { const r = DolPlay.road(o.road); const rg = r.rungs.filter(function (x) { return !x.owned; })[0]; if (rg) name = rg.name; } catch (x) { name = "a power"; }
       return "Buy " + name + (o.route ? " (" + goodWord(o.route) + " route)" : "");
@@ -191,6 +191,12 @@
     const make = desk === "treasury" ? treasuryBoard : desk === "mission" ? missionBoard : desk === "trade" ? tradeBoard : placeBoard;
     const spec = make(D, legal, m, chk, m.orders);
     spec.key = D.key; spec.title = D.title; spec.onClose = hide; spec.notice = notice;
+    let part = null; try { part = DolPlay.tabState().filter(function (x) { return x.id === D.key; })[0] || null; } catch (x) { part = null; }
+    if (part) {
+      const by = {}; part.tabs.forEach(function (t) { by[t.id] = t.state; });
+      spec.tabs = (spec.tabs || []).map(function (t) { return { id: t.id, name: t.name, state: by[t.id] }; });
+      spec.foot = partFoot(part);
+    }
     const body = DolBoard.draw(p, spec);
     body.scrollTop = keepScroll;
     if (focusKey) {
@@ -334,13 +340,31 @@
     box.appendChild(t);
     return box;
   }
+  // THE FOOT OF EVERY BOARD: how far this part is, Same again (last year's picks), and settling it (the part turns green and the next one opens).
+  function partFoot(part) {
+    const box = el("div", "bd-part" + (part.settled ? " settled" : "")); box.setAttribute("data-tut", "part-foot");
+    box.appendChild(el("span", "bd-count", part.done + " of " + part.total));
+    let again = []; try { again = DolPlay.lastPicksFor(part.id); } catch (x) { again = []; }
+    if (again.length) {
+      const b = keyed(button("Same again", "bd-again", function () { const r = DolPlay.sameAgain(part.id); (r.added || []).forEach(function (o) { say("order:add", { order: o }); }); notice = ""; rerender(); }), "again");
+      b.title = "Last year's: " + again.map(orderLabel).join(", "); box.appendChild(b);
+    }
+    if (part.settled) box.appendChild(keyed(button("\u2713 Settled. Reopen", "bd-settle", function () { DolPlay.settle(part.id, false); rerender(); }), "settle"));
+    else box.appendChild(keyed(button(part.started ? "Settle and next" : "Carry on", "bd-settle", function () {
+      DolPlay.settle(part.id); notice = "";
+      const at = DESKS.map(function (d) { return d.key; }).indexOf(part.id);
+      const next = DESKS.slice(at + 1).concat(DESKS.slice(0, at)).filter(function (d) { return !DolPlay.isSettled(d.key); })[0];
+      if (next) { changed(); showScreen("desk-" + next.key); } else { hide(); changed(); }
+    }), "settle"));
+    return box;
+  }
   // Do what an entry says: set the law or add the order. Tells the bus (policy:set / order:add) once it worked.
   function doEntry(e) {
     if (e.legal === false) { notice = /^Not now/.test(e.why || "") ? e.why : "Not now: " + (e.why || "this order is not allowed"); renderPanel(); return; }
     let r;
     if (e.policy) { r = DolPlay.setPolicy(e.policy.key, e.policy.value); if (!r || r.ok !== false) say("policy:set", { key: e.policy.key, value: e.policy.value }); }
     else r = addDraftOrder(e.order);
-    notice = r && r.ok === false ? (r.errors || ["That cannot be done."]).join(" ") : "";
+    notice = r && r.ok === false ? (r.errors || ["That cannot be done."]).join(" ") : r && r.swapped && r.swapped.length ? "Swapped: " + r.swapped.map(orderLabel).join(", ") + " is off this year's picks." : "";
     rerender();
   }
 
@@ -620,7 +644,7 @@
   function goodIcon(id, px) { return iconEl(GOOD_ICON[id], px); }
   // ---- 3b. The Treasury board: Storehouse, Taxes, Money, The books ----------------------------------------------------------------
   const TREASURY_TABS = [{ id: "store", name: "Storehouse" }, { id: "taxes", name: "Taxes" }, { id: "money", name: "Money" }, { id: "powers", name: "Powers" }, { id: "books", name: "The books" }];
-  const MISSION_TABS = [{ id: "mission", name: "The mission" }, { id: "slots", name: "Order slots" }];
+  const MISSION_TABS = [{ id: "mission", name: "The mission" }, { id: "slots", name: "Extra hands" }];
   // Each good's job in three words. Only what is true in the rules today.
   const GOOD_JOB = { provisions: "Grows families", cash: "Buys from London", timber: "Builds everything", furs: "Wins the Crown", rum: "Brings people together", imports: "Equips your colony" };
   // Who makes each good and who uses it, read from the rules tables (so it stays true when they change).
@@ -827,11 +851,11 @@
       body.appendChild(steps);
       const goal = el("div", "ms-goal"); goal.appendChild(el("small", null, "The goal, so far")); goal.appendChild(el("b", null, ms.progress || ms.text)); body.appendChild(goal);
       const R = typeof DolRules !== "undefined" ? DolRules : null;
-      if (R) body.appendChild(el("p", "bd-foot", "Worth " + num(R.MISSION_POINTS * R.SCORE.weight.mission) + " points if all " + ms.needed + " steps are done and the goal is met. Each step alone is worth " + num(R.MISSION_STEP_POINTS * R.SCORE.weight.mission) + " points" + ". One step a year, using one order slot."));
+      if (R) body.appendChild(el("p", "bd-foot", "Worth " + num(R.MISSION_POINTS * R.SCORE.weight.mission) + " points if all " + ms.needed + " steps are done and the goal is met. Each step alone is worth " + num(R.MISSION_STEP_POINTS * R.SCORE.weight.mission) + " points" + ". One step a year."));
       if (step && ms.done < ms.needed) body.appendChild(entryTile(step, { name: "Take step " + (ms.done + 1) }));
     } else if (tab === "slots" && typeof DolPowers !== "undefined") {
       const used = m.orders;
-      body.appendChild(el("p", "bd-foot", "An order slot holds one order a year. You have " + used.slots + ". Mission deeds let you buy up to three more, for good."));
+      body.appendChild(el("p", "bd-foot", "Each tab takes one pick a year. An Extra hand is one more pick, in any tab. You have " + used.slots + ". Mission deeds let you buy up to three, for good."));
       const ladder = DolPowers.ladder("mission", function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); }, { title: false });
       if (ladder) body.appendChild(ladder);
     } else body.appendChild(el("p", "bd-foot", "Only you know it."));
@@ -841,15 +865,16 @@
 
   // ---- 3d. The five other boards (chunks 8 to 10): tabs, and pages of up to three tiles, so nothing has to be scrolled ------------
   // A tab's parts: "law:<key>", "info:<name>", "orders", "council" (invitations and Council jobs), "ventures", "builds".
+  // Tabs that are picks or settings come first, tabs that are only for looking come last (rules-data.js R.PLACES has the same order).
   const PLACE_TABS = {
-    people: [{ id: "growth", name: "Growth", parts: ["info:growth"] }, { id: "laws", name: "Laws", parts: ["law:land", "law:tol"] },
-      { id: "acts", name: "Acts", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }, { id: "powers", name: "Powers", parts: ["power:people"] }],
+    people: [{ id: "laws", name: "Laws", parts: ["law:land", "law:tol"] }, { id: "acts", name: "Acts", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] },
+      { id: "powers", name: "Powers", parts: ["power:people"] }, { id: "growth", name: "Growth", parts: ["info:growth"] }],
     assembly: [{ id: "answer", name: "Answer", parts: ["law:stance", "law:boycott"] }, { id: "acts", name: "Acts", parts: ["orders", "info:committees"] },
-      { id: "council", name: "Council", parts: ["council"] }, { id: "crown", name: "Crown", parts: ["info:favor", "info:mission"] }, { id: "powers", name: "Powers", parts: ["power:crown", "power:liberty"] }],
-    letters: [{ id: "friends", name: "Friends", parts: ["info:friends"] }, { id: "send", name: "Send", parts: ["orders"] },
-      { id: "ventures", name: "Ventures", parts: ["ventures"] }, { id: "britain", name: "Britain", parts: ["info:britain"] }, { id: "powers", name: "Powers", parts: ["power:allies"] }],
+      { id: "council", name: "Council", parts: ["council"] }, { id: "powers", name: "Powers", parts: ["power:crown", "power:liberty"] }, { id: "crown", name: "Crown", parts: ["info:favor", "info:mission"] }],
+    letters: [{ id: "send", name: "Send", parts: ["orders:send"] }, { id: "britain", name: "Britain", parts: ["orders:britain", "info:britain"] },
+      { id: "ventures", name: "Ventures", parts: ["ventures"] }, { id: "powers", name: "Powers", parts: ["power:allies"] }, { id: "friends", name: "Friends", parts: ["info:friends"] }],
     militia: [{ id: "defense", name: "Defense", parts: ["orders"] }, { id: "build", name: "Build", parts: ["builds"] }, { id: "powers", name: "Powers", parts: ["power:militia"] }],
-    frontier: [{ id: "west", name: "The Line", parts: ["law:west"] }, { id: "acts", name: "Acts", parts: ["orders"] },
+    frontier: [{ id: "west", name: "The Line", parts: ["law:west"] }, { id: "acts", name: "Acts", parts: ["orders:frontier"] },
       { id: "trust", name: "Trust", parts: ["info:chain"] }, { id: "powers", name: "Powers", parts: ["power:frontier"] }]
   };
   const placePage = {};
@@ -907,6 +932,9 @@
           const council = e.kind === "invite" || e.order.type === "job" || e.id.indexOf("recruit") === 0;
           if (what === "council") return council;
           if (what === "ventures") return e.kind === "venture";
+          if (key === "send" && e.order.type !== "aid") return false;
+          if (key === "britain" && e.order.type === "aid") return false;
+          if (key === "frontier" && (e.order.act === "envoys" || e.order.act === "treaty")) return false;      // those two are the Trust tab's chain
           return !council && e.kind !== "venture" && e.kind !== "build" && e.kind !== "mission" && !(e.current && !e.policy);
         });
         const common = list.filter(function (e) { return e.id.indexOf("aid:common:") === 0; });
@@ -958,9 +986,10 @@
   }
 
   // Add or remove an order and tell the message bus once it worked. (Town cards do the same through DolCards.)
+  // Choosing when the tab already has its pick swaps the two.
   function addDraftOrder(order) {
-    const r = DolPlay.addOrder(order);
-    if (r && r.ok !== false) say("order:add", { order: r.order || order });
+    const r = DolPlay.pickOrder(order);
+    if (r && r.ok !== false) { (r.swapped || []).forEach(function (o) { say("order:remove", { order: o }); }); say("order:add", { order: r.order || order }); }
     return r;
   }
   function removeDraftOrder(i) {
@@ -1151,11 +1180,11 @@
   }
 
   // ---- 3f. The Trade and Works board: Build, Market, Swaps, Ships ----------------------------------------------------------------
-  const TRADE_TABS = [{ id: "build", name: "Build" }, { id: "market", name: "Market" }, { id: "swaps", name: "Swaps" }, { id: "ships", name: "Ships" }];
+  const TRADE_TABS = [{ id: "build", name: "Build" }, { id: "market", name: "Market" }, { id: "swaps", name: "Swaps" }, { id: "ships", name: "Ships" }, { id: "powers", name: "Powers" }];
   const KINDS = ["farms", "plantations", "fisheries", "lumber", "shipyards", "mills", "trading"];
   const KIND_SHORT = { farms: "Farms", plantations: "Plantations", fisheries: "Fisheries", lumber: "Lumber", shipyards: "Shipyards", mills: "Mills", trading: "Trading houses" };
   // where you are inside a tab: the building kind picked, the page of each tab, and whether Ships shows the whole road
-  const tradeAt = { kind: null, build: 0, swaps: 0, market: null, ship: null, road: false };
+  const tradeAt = { kind: null, build: 0, swaps: 0, market: null, road: false };
   function tradeGo(change) { Object.keys(change).forEach(function (k) { tradeAt[k] = change[k]; }); notice = ""; scrollReset = true; renderPanel(); }
   function pager(page, pages, onPage, words) {
     const row = el("div", "tr-pager");
@@ -1179,7 +1208,7 @@
     const groups = {}; groupBuilds(ents.towns).forEach(function (g) { groups[g.sector] = g; });
     if (tradeAt.kind && groups[tradeAt.kind]) { kindPage(body, groups[tradeAt.kind], pk); return; }
     tradeAt.kind = null;
-    const PER = 6, pages = Math.ceil((KINDS.length + 1) / PER), page = Math.max(0, Math.min(pages - 1, tradeAt.build));
+    const PER = 4, pages = Math.ceil((KINDS.length + 1) / PER), page = Math.max(0, Math.min(pages - 1, tradeAt.build));
     const grid = el("div", "tr-grid"); grid.setAttribute("data-tut", "builds-trade");
     const limit = buyNote();
     KINDS.concat(["limit"]).slice(page * PER, page * PER + PER).forEach(function (sector) {
@@ -1238,13 +1267,22 @@
     const trouble = typeof DolActions !== "undefined" && DolActions.events ? DolActions.events().filter(function (x) { return x.desk === "trade"; }) : [];
     const acts = ents.colony.filter(function (e) { return e.order && e.order.type === "act"; });
     const view = tradeAt.market || (trouble.length ? "grain" : "prices");
-    if (acts.length) {
+    {
       const row = el("div", "bd-seg tr-seg"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", "Market pages");
-      [["prices", "Prices"], ["grain", "Grain and granary" + (trouble.length ? " (trouble!)" : "")]].forEach(function (v) {
+      [["prices", "Prices"], ["rules", "Trade rules"]].concat(acts.length ? [["grain", "Grain and granary" + (trouble.length ? " (trouble!)" : "")]] : []).forEach(function (v) {
         const b = keyed(button(v[1], view === v[0] ? "on" : "", function () { tradeGo({ market: v[0] }); }), "market:" + v[0]);
         b.setAttribute("role", "radio"); b.setAttribute("aria-checked", view === v[0] ? "true" : "false"); row.appendChild(b);
       });
       body.appendChild(row);
+    }
+    if (view === "rules") {
+      const law = el("div", "tr-col"); law.setAttribute("role", "radiogroup"); law.setAttribute("aria-label", "Trade rules");
+      ents.colony.filter(function (e) { return e.policy && e.policy.key === "trade"; }).forEach(function (e) {
+        const t = entryTile(e, Object.assign({ name: POLICY_LABELS.trade.options[e.policy.value], radio: true }, starred(e, pk)));
+        t.classList.add("tl-wide"); law.appendChild(t);
+      });
+      body.appendChild(law);
+      return;
     }
     if (view === "grain" && acts.length) {
       trouble.forEach(function (t) {
@@ -1288,15 +1326,12 @@
   function swapsTab(body, ents, legal, pk) {
     let near = []; try { near = DolPlay.neighbors(); } catch (x) { near = []; }
     const worth = function (e) { return e.order ? swapWorth(e.order, near) : 0; };
-    const london = ents.colony.filter(function (e) { return e.order && e.order.type === "london"; });   // buy from London with your own crop
     const deals = ents.colony.filter(function (e) { return e.kind === "deal"; }).slice()
       .sort(function (a, b) { return (b.legal !== false) - (a.legal !== false) || (pk && b.id === pk.entry.id) - (pk && a.id === pk.entry.id) || worth(b) - worth(a); });
-    london.forEach(function (e) { deals.unshift(e); });
     if (!deals.length) { body.appendChild(el("p", "bd-foot", "No colony has a swap for you this year. A swap needs something you can spare.")); return; }
     const PER = 3, pages = Math.ceil(deals.length / PER), page = Math.max(0, Math.min(pages - 1, tradeAt.swaps));
     const grid = el("div", "tr-col"); grid.setAttribute("data-tut", "orders-trade");
     deals.slice(page * PER, page * PER + PER).forEach(function (e) {
-      if (e.order.type === "london") { const lt = entryTile(e, { name: "London", sub: e.label }); lt.classList.add("tl-wide"); grid.appendChild(lt); return; }
       const o = e.order, who = colonyName(o.with);
       const give = el("span", "sw-strip");
       give.appendChild(goodIcon(o.give.good, 20)); give.appendChild(el("span", null, "Give " + num(o.give.amount) + " " + goodWord(o.give.good)));
@@ -1311,55 +1346,42 @@
       grid.appendChild(t);
     });
     body.appendChild(grid);
-    body.appendChild(pager(page, pages, function (p) { tradeGo({ swaps: p }); }, "Every swap here helps you both. Two a year at most."));
+    body.appendChild(pager(page, pages, function (p) { tradeGo({ swaps: p }); }, "Every swap here helps you both. One a year."));
   }
 
-  function shipsTab(body, ents, legal, pk) {
+  // Ships: one shipment to London a year, bought with your own crop. Powers: the Trade road's three powers.
+  function shipsTab(body, ents, legal) {
+    const col = el("div", "tr-col"); col.setAttribute("data-tut", "orders-trade");
+    ents.colony.filter(function (e) { return e.order && e.order.type === "london"; }).forEach(function (e) { const t = entryTile(e, { name: "London", sub: e.label }); t.classList.add("tl-wide"); col.appendChild(t); });
+    if (!col.children.length) col.appendChild(el("p", "bd-foot", "Nothing to send this year. A shipment needs a cash crop in your storehouse and an open road to London."));
+    body.appendChild(col);
+    let road = null; try { road = DolPlay.road("trade"); } catch (x) { road = null; }
+    body.appendChild(el("p", "bd-foot", road && road.routes && road.routes.length ? "Your routes: " + road.routes.map(function (x) { return x.name + " to " + x.to; }).join("; ") + "." : "No trade route yet."));
+    comebackBox(body, legal, DolPlay.draft());
+  }
+  function tradePowersTab(body) {
     let road = null; try { road = DolPlay.road("trade"); } catch (x) { road = null; }
     if (tradeAt.road) {
-      body.appendChild(keyed(button("\u2039 Shipping and powers", "gd-back", function () { tradeGo({ road: false }); }), "road:back"));
+      body.appendChild(keyed(button("\u2039 The three powers", "gd-back", function () { tradeGo({ road: false }); }), "road:back"));
       const ladder = DolPowers.ladder("trade", function (r) { notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); });
       if (ladder) body.appendChild(ladder);
       return;
     }
-    // Two pages, one wide tile under another, so nothing needs scrolling: the law you ship under, or the three powers.
-    const view = tradeAt.ship || "law";
-    const seg = el("div", "bd-seg tr-seg"); seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", "Ships pages");
-    [["law", "Shipping law"], ["powers", "Trade powers"]].forEach(function (v) {
-      const sb = keyed(button(v[1], view === v[0] ? "on" : "", function () { tradeGo({ ship: v[0] }); }), "ships:" + v[0]);
-      sb.setAttribute("role", "radio"); sb.setAttribute("aria-checked", view === v[0] ? "true" : "false"); seg.appendChild(sb);
+    const col = el("div", "tr-col"); col.setAttribute("data-tut", "powers-trade");
+    if (road && DolActions.powerEntry) road.rungs.forEach(function (rg, n) {
+      const e = DolActions.powerEntry("trade", n); if (!e) return;
+      const f = DolActions.facts(e), choose = !rg.owned && !rg.ordered && rg.route && rg.next && rg.met;
+      const t = DolBoard.tile({ key: "power:" + (n + 1), name: ["I", "II", "III"][n] + ". " + rg.name, tag: rg.owned ? "\u2713 Yours" : rg.ordered ? "\u2713 In your orders" : "", facts: f,
+        on: rg.owned || rg.ordered, off: !rg.owned && !rg.ordered && !e.legal && !choose, nav: rg.owned || choose,
+        ghost: rg.ordered || (!rg.owned && e.legal && !rg.route) ? { type: "power", road: "trade" } : null, added: rg.ordered,
+        press: function () {
+          if (rg.owned || choose) { tradeGo({ road: true }); return; }
+          if (rg.ordered) { removeDraftOrder(rg.draftIndex); notice = ""; rerender(); return; }
+          doEntry(e);
+        } });
+      t.classList.add("tl-wide"); col.appendChild(t);
     });
-    seg.appendChild(keyed(button("Routes and deeds", "", function () { tradeGo({ road: true }); }), "road:open"));
-    body.appendChild(seg);
-    if (view === "law") {
-      const law = el("div", "tr-col"); law.setAttribute("role", "radiogroup"); law.setAttribute("aria-label", "Trade rules");
-      ents.colony.filter(function (e) { return e.policy && e.policy.key === "trade"; }).forEach(function (e) {
-        const t = entryTile(e, Object.assign({ name: POLICY_LABELS.trade.options[e.policy.value], radio: true }, starred(e, pk)));
-        t.classList.add("tl-wide"); law.appendChild(t);
-      });
-      body.appendChild(law);
-    } else {
-      const col = el("div", "tr-col"); col.setAttribute("data-tut", "powers-trade");
-      if (road && DolActions.powerEntry) road.rungs.forEach(function (rg, n) {
-        const e = DolActions.powerEntry("trade", n); if (!e) return;
-        const f = DolActions.facts(e), choose = !rg.owned && !rg.ordered && rg.route && rg.next && rg.met;
-        const t = DolBoard.tile({ key: "power:" + (n + 1), name: ["I", "II", "III"][n] + ". " + rg.name, tag: rg.owned ? "\u2713 Yours" : rg.ordered ? "\u2713 In your orders" : "", facts: f,
-          on: rg.owned || rg.ordered, off: !rg.owned && !rg.ordered && !e.legal && !choose, nav: rg.owned || choose,
-          ghost: rg.ordered || (!rg.owned && e.legal && !rg.route) ? { type: "power", road: "trade" } : null, added: rg.ordered,
-          press: function () {
-            if (rg.owned || choose) { tradeGo({ road: true }); return; }
-            if (rg.ordered) { removeDraftOrder(rg.draftIndex); notice = ""; rerender(); return; }
-            doEntry(e);
-          } });
-        t.classList.add("tl-wide"); col.appendChild(t);
-      });
-      body.appendChild(col);
-    }
-    if (view === "law") {
-      const routes = road && road.routes && road.routes.length ? "Your routes: " + road.routes.map(function (x) { return x.name + " to " + x.to; }).join("; ") + "." : "No trade route yet.";
-      body.appendChild(el("p", "bd-foot", routes));
-    }
-    comebackBox(body, legal, DolPlay.draft());
+    body.appendChild(col);
   }
 
   function tradeBoard(D, legal, m, chk) {
@@ -1371,10 +1393,11 @@
     if (tab === "build") buildTab(body, ents, pk);
     else if (tab === "market") marketTab(body, D, ents, legal, pk);
     else if (tab === "swaps") swapsTab(body, ents, legal, pk);
-    else shipsTab(body, ents, legal, pk);
+    else if (tab === "ships") shipsTab(body, ents, legal);
+    else tradePowersTab(body);
     let road = null; try { road = DolPlay.road("trade"); } catch (x) { road = null; }
     return { tabs: TRADE_TABS, tab: tab, onTab: function (id) { tradeAt.kind = null; tradeAt.road = false; pickTab("trade", id); }, body: body,
-      road: DolBoard.roadNode(road, function () { tradeAt.road = true; pickTab("trade", "ships"); }) };
+      road: DolBoard.roadNode(road, function () { tradeAt.road = true; pickTab("trade", "powers"); }) };
   }
 
   // ---- 3d. The bottom bar and the Council row ----------------------------------------------------------------------------------
@@ -1383,7 +1406,7 @@
   // portraits of the people who help you) sits at the top left. Both are rebuilt by refreshTray() whenever something changes.
   // data-tut="..." marks the pieces the advisor can point at.
   const ORDER_ICON = { invest: null, recruit: "recruit", aid: "aid", muster: "muster", petition: "petition", deal: "deal", mission: "mission", venture: "deal", job: "recruit", power: "trading", london: "deal" };
-  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "New order slot", london: "London" };
+  const ORDER_SHORT = { recruit: "Invite", aid: "Aid", muster: "Muster", petition: "Petition", deal: "Trade deal", mission: "Mission", venture: "Venture", job: "Council job", power: "Power", slot: "Extra hand", london: "London" };
   let tray = null, council = null, councilKey = "", badge = null;
 
   function buildTray() {
@@ -1447,10 +1470,19 @@
     }
     return out;
   }
+  let lastPot = null;
+  function potKey(id) { return id === "coin" ? "coin" : ENGINE_ID[id] || id; }
+  // Which picks spent this: "Militia: Muster the militia, 2".
+  function potLines(id) {
+    const r = lastPot && lastPot[potKey(id)], out = [];
+    if (r) r.by.forEach(function (x) { const d = DESK_BY_KEY[x.place]; out.push(["", (d ? d.name : x.place) + ": " + orderLabel(x.order) + ", " + num(x.amount)]); });
+    return out;
+  }
   function showTag() {
     const id = pinned || hovered;
     if (!id || !lastEco) { barTag.hidden = true; return; }
     const item = bar.querySelector('[data-res="' + id + '"]'), lines = tagLines(id, lastEco);
+    if (lines.length) Array.prototype.splice.apply(lines, [Math.min(2, lines.length), 0].concat(potLines(id)));
     if (!item || !lines.length) { barTag.hidden = true; return; }
     barTag.textContent = "";
     lines.forEach(function (l, i) { barTag.appendChild(el(l[0] === "em" ? "em" : i === 0 ? "b" : "span", null, i === 0 ? l[0] : l[1])); if (i === 0 && l[1]) barTag.appendChild(el("span", null, l[1])); });
@@ -1471,8 +1503,18 @@
   function ghostClear() {
     ghosted.forEach(function (g) { g(); }); ghosted = [];
   }
+  // "Then you could no longer pay for: ..." : what this pick would use up that another tab was counting on.
+  function crowdLine(extra) {
+    if (!extra || !extra.type || !ui.panel || ui.panel.hidden) return;
+    let out = []; try { out = DolPlay.crowdsOut(extra); } catch (x) { out = []; }
+    if (!out.length) return;
+    const names = out.slice(0, 3).map(function (x) { return orderLabel(x.order); });
+    const p = el("p", "bd-crowd", "Then you could no longer pay for: " + names.join(", ") + (out.length > 3 ? " and " + (out.length - 3) + " more" : "") + ".");
+    ui.panel.appendChild(p); ghosted.push(function () { if (p.parentNode) p.parentNode.removeChild(p); });
+  }
   function ghostShow(extra, added) {
     ghostClear();
+    if (!added) crowdLine(extra);
     if (!extra || !bar || bar.hidden) return;
     let g = null; try { g = DolPlay.ghost(extra, added); } catch (x) { g = null; }
     if (!g || !g.ok) return;
@@ -1516,12 +1558,22 @@
     const holdNow = {}; try { const L = DolPlay.legal(), d = DolPlay.draft(); Object.keys(L.policies).forEach(function (k) { if (k.indexOf("hold_") === 0) holdNow[k.slice(5)] = d.pol && d.pol[k] != null ? d.pol[k] : L.policies[k].current; }); } catch (x) { /* no game yet */ }
     const ENGINE_OF = { food: "provisions", tobacco: "cash" };
     e.goods.forEach(function (g) { if (g.shown != null && !g.never) { const hm = holdNow[ENGINE_OF[g.id] || g.id]; items.push({ id: g.id, name: g.name, icon: g.icon, value: fm(g.shown), last: g.last, low: g.shown < 0, hold: hm && hm !== "sell" ? hm : "" }); } });
+    // THE ONE SHARED POT: what is left of what you had, with a coloured block for each part that spent some.
+    let pot = null; try { pot = DolPlay.pot(); } catch (x) { pot = null; }
+    lastPot = pot;
+    if (pot) items.forEach(function (it) { const r = pot[potKey(it.id)]; if (r && r.by.length) { it.value = fm(Math.round(r.left * 10) / 10) + " / " + fm(Math.round(r.had * 10) / 10); it.pot = r; it.low = r.left < -0.001; } });
     items.push({ id: "people", name: "People", icon: "people", value: NUM_FMT.format(Math.round(e.people.now)), last: e.people.last });
     items.forEach(function (it) {
       const b = el("button", "resitem" + (it.low ? " low" : "") + (pinned === it.id ? " pinned" : "")); b.type = "button"; b.dataset.res = it.id;
       b.setAttribute("aria-label", it.name + " " + it.value + ". Open it.");
       b.appendChild(iconEl(it.icon, 20)); b.appendChild(el("span", "rlab", it.name)); b.appendChild(el("b", null, it.value));
       const a = arrowEl(it.last); if (a) b.appendChild(a);
+      if (it.pot) {
+        const blocks = el("span", "potbar"), by = {};
+        it.pot.by.forEach(function (x) { by[x.place] = (by[x.place] || 0) + x.amount; });
+        Object.keys(by).forEach(function (k) { const seg = el("i", "pot-" + k); seg.style.width = Math.max(8, Math.min(100, 100 * by[k] / Math.max(it.pot.had, 0.01))) + "%"; blocks.appendChild(seg); });
+        b.appendChild(blocks);
+      }
       if (it.hold) { const hb = el("span", "rhold " + it.hold, it.hold === "hold" ? "HOLD" : "KEEP"); hb.title = it.hold === "hold" ? "You are holding this good: it is not sold." : "You are keeping a reserve of this good."; b.appendChild(hb); }
       b.addEventListener("mouseenter", function () { hovered = it.id; showTag(); });
       b.addEventListener("mouseleave", function () { if (hovered === it.id) hovered = null; showTag(); });
@@ -1612,43 +1664,40 @@
     s.appendChild(x);
     return s;
   }
-  function ordersWord(used) { return used.normal + " of " + used.slots + " order slots used"; }
+  function ordersWord(used) { return used.slots ? used.used + " of " + used.slots + (used.slots === 1 ? " Extra hand used" : " Extra hands used") : "One pick in each tab"; }
   function openSlot() { const r = addDraftOrder({ type: "slot" }); notice = r && r.ok === false ? (r.errors || []).join(" ") : ""; rerender(); }
+  // Nothing picked yet: one card that says where to start.
   function emptySlot() {
     const s = el("button", "tslot empty"); s.type = "button";
     s.appendChild(el("span", "tplus", "+"));
-    s.appendChild(el("small", null, "order"));
-    s.title = "An empty order slot, for one order this year. Pick one in a place on the bar below. Buildings and laws need no slot.";
+    s.appendChild(el("small", null, "pick"));
+    s.title = "No picks yet. Open a place on the bar below: each tab takes one pick a year, all paid from your one storehouse and chest.";
     s.setAttribute("aria-label", s.title);
     s.addEventListener("click", function () { showScreen("desk-letters"); });
     return s;
   }
-  // A shut slot says what would open it: first a Secret Mission deed, then a price in Coin. Only the next one can be bought.
+  // A shut Extra hand says what would open it: first a Secret Mission deed, then a price in Coin. Only the next one can be bought.
   function lockedSlot(info, first, coinLeft) {
     const can = first && info.met && coinLeft >= info.cost - 0.001;
     const s = el("button", "tslot empty locked" + (can ? " buy" : "")); s.type = "button";
     const words = info.met && first ? "Open: " + price(info.cost) + " Coin" : "Mission deed";
-    s.appendChild(el("b", null, "Slot " + info.slot));
+    s.appendChild(el("b", null, "Extra hand"));
     s.appendChild(el("small", null, words));
     const deed = typeof DolActions !== "undefined" && DolActions.rungDeed ? DolActions.rungDeed({ deed: "Needs " + info.deed }) : info.deed;
-    s.title = can ? "Open order slot " + info.slot + " for good, for " + price(info.cost) + " Coin. It works this year."
-      : "Order slot " + info.slot + ": " + deed + " (so far " + info.progress + "), then pay " + price(info.cost) + " Coin." + (first && info.met ? " You need more Coin." : "");
+    s.title = can ? "Open an Extra hand for good, for " + price(info.cost) + " Coin: one more pick a year, in any tab. It works this year."
+      : "An Extra hand (one more pick a year): " + deed + " (so far " + info.progress + "), then pay " + price(info.cost) + " Coin." + (first && info.met ? " You need more Coin." : "");
     s.setAttribute("aria-label", s.title);
     if (!can) s.setAttribute("aria-disabled", "true");
     keyed(s, "slot:" + info.slot);
     s.addEventListener("click", function () { if (can) openSlot(); else { notice = s.title; rerender(); } });
     return s;
   }
-  // Buildings (no slot) first, then one card per slot: filled, empty or shut.
+  // One card per pick, then the next Extra hand you could open.
   function fillSlots(box, draft, legal, used, coinLeft) {
-    const builds = [], ones = [];
-    draft.list.forEach(function (o, i) { if (o.type === "invest" || o.type === "power") builds.push({ o: o, i: i }); else if (o.type !== "slot") ones.push({ o: o, i: i }); });
-    builds.forEach(function (x) { box.appendChild(slotEl(x.o, x.i, costOf(x.o, legal))); });
-    for (let k = 0; k < Math.max(used.slots, ones.length); k++) {
-      const e = ones[k] ? slotEl(ones[k].o, ones[k].i, costOf(ones[k].o, legal)) : emptySlot();
-      e.setAttribute("data-tut", "tray-slot"); box.appendChild(e);
-    }
-    used.locked.forEach(function (info, k) { box.appendChild(lockedSlot(info, k === 0, coinLeft)); });
+    let n = 0;
+    draft.list.forEach(function (o, i) { if (o.type === "slot") return; const e = slotEl(o, i, costOf(o, legal)); if (!n++) e.setAttribute("data-tut", "tray-slot"); box.appendChild(e); });
+    if (!n) { const e = emptySlot(); e.setAttribute("data-tut", "tray-slot"); box.appendChild(e); }
+    if (used.locked.length) box.appendChild(lockedSlot(used.locked[0], true, coinLeft));
   }
 
   // What needs you in each place, for the little red counts: unread letters, trouble, and not being able to pay.
@@ -1686,13 +1735,15 @@
     const desks = el("div", "tdesks");
     const e = eco(), yearEnd = e && e.coin.end != null ? e.coin.end : null;
     const needs = placeNeeds(chk, m.coin, yearEnd), chosen = chosenByPlace(draft);
+    const parts = partsNow();
     DESKS.forEach(function (d) {
-      const on = openId === d.key;
-      const bt = button("", "tbtn tdesk" + (on ? " on" : ""), function () { showScreen("desk-" + d.key); });
+      const on = openId === d.key, part = parts[d.key];
+      const bt = button("", "tbtn tdesk" + (on ? " on" : "") + partClass(part), function () { showScreen("desk-" + d.key); });
       bt.appendChild(iconEl(d.icon, 24)); bt.appendChild(el("span", "tlab", d.name));
-      const need = needs[d.key], done = (chosen[d.key] || []).length;
+      if (part) bt.appendChild(el("span", "tcount", part.done + "/" + part.total));
+      const need = needs[d.key];
       if (need) bt.appendChild(el("span", "pbadge", String(need.n)));
-      else if (done) bt.appendChild(el("span", "pbadge did", "\u2713"));
+      else if (part && part.settled) bt.appendChild(el("span", "pbadge did", "\u2713"));
       keyed(bt, "door:" + d.key);
       bt.setAttribute("data-tut", "desk-" + d.key); bt.title = d.name + ": " + (need ? need.why.join(". ") + "." : d.blurb);
       bt.setAttribute("aria-label", d.name + (need ? ". " + need.why.join(". ") : "")); bt.setAttribute("aria-pressed", on ? "true" : "false");
@@ -1701,6 +1752,10 @@
     bot.appendChild(desks);
     const end = button("End the year", "tend" + (chk && chk.ok === false ? " warn" : ""), onDone); end.setAttribute("data-tut", "end-year"); keyed(end, "done");
     end.title = chk && chk.ok === false ? "Something is wrong with your orders: open a place to see what" : "Everyone has decided: let the year play out";
+    if (Object.keys(parts).some(function (k) { return !parts[k].settled; })) {
+      const rest = button("Carry on with the rest", "tbtn trest", function () { DolPlay.carryOnRest(); hide(); changed(); });
+      rest.title = "Mark every part done. Your picks and laws stay as they are."; keyed(rest, "rest"); bot.appendChild(rest);
+    }
     bot.appendChild(end);
     tray.appendChild(bot);
     if (had) { const again = Array.from(tray.querySelectorAll("[data-key]")).find(function (n) { return n.dataset.key === had; }); if (again) again.focus({ preventScroll: true }); }
@@ -1715,13 +1770,15 @@
     if (typeof DolBoard !== "undefined") DolBoard.refreshPosts();
   }
 
+  function partsNow() { const out = {}; try { DolPlay.tabState().forEach(function (x) { out[x.id] = x; }); } catch (x) { /* no game yet */ } return out; }
+  function partClass(part) { return !part ? "" : part.settled ? " settled" : part.started ? " started" : ""; }
   // What you have chosen so far this year, sorted onto the eight places: { key: [labels] }. Orders first, then laws you changed.
   function chosenByPlace(draft) {
     const out = {}, add = function (k, label) { (out[k] = out[k] || []).push(label); };
     let acts = [];
     if (draft.list.some(function (o) { return o.type === "act"; })) acts = actionsFor("colony", {}).filter(function (e) { return e.order && e.order.type === "act"; });
     draft.list.forEach(function (o) {
-      if (o.type === "slot") { add("mission", "A new order slot"); return; }
+      if (o.type === "slot") { add("mission", "An Extra hand"); return; }
       const a = o.type === "act" ? acts.filter(function (e) { return e.order.act === o.act; })[0] : null;
       let k = a ? deskOfEntry(a) : deskOfEntry({ order: o });
       if (o.type === "power") { const road = DolRules.ROADS.filter(function (r) { return r.id === o.road; })[0]; if (road && DESK_BY_KEY[road.desk]) k = road.desk; }
@@ -1762,21 +1819,22 @@
     // the eight places, as a checklist
     const chosen = chosenByPlace(draft), e = eco(), needs = placeNeeds(chk, m.coin, e && e.coin.end != null ? e.coin.end : null);
     const grid = el("div", "hm-parts");
+    const parts = partsNow();
     DESKS.forEach(function (d) {
-      const list = chosen[d.key] || [], need = needs[d.key];
-      const b = keyed(button("", "hm-part" + (list.length ? " did" : "") + (need ? " need" : ""), function () { showDecisions(d.key); }), "home:" + d.key);
+      const list = chosen[d.key] || [], need = needs[d.key], part = parts[d.key];
+      const b = keyed(button("", "hm-part" + partClass(part) + (need ? " need" : ""), function () { showDecisions(d.key); }), "home:" + d.key);
       b.appendChild(iconEl(d.icon, 22));
       const words = el("span", "hm-words"); words.appendChild(el("b", null, d.name));
-      words.appendChild(el("span", "hm-state", need ? need.why[0] : list.length ? list[0] + (list.length > 1 ? " +" + (list.length - 1) : "") : "Nothing chosen"));
+      words.appendChild(el("span", "hm-state", need ? need.why[0] : (part ? part.done + " of " + part.total + " \u00b7 " : "") + (list.length ? list[0] + (list.length > 1 ? " +" + (list.length - 1) : "") : part && part.settled ? "Settled" : "No pick yet")));
       b.appendChild(words);
-      b.appendChild(el("i", "hm-mark", need ? "!" : list.length ? "\u2713" : "\u203a"));
+      b.appendChild(el("i", "hm-mark", need ? "!" : part && part.settled ? "\u2713" : "\u203a"));
       b.title = d.name + ": " + (need ? need.why.join(". ") : list.length ? list.join(", ") : d.blurb);
       grid.appendChild(b);
     });
     body.appendChild(grid);
     // this year's orders (the old tray): what is chosen, the open and shut slots, and the Coin left
     const orders = el("section", "hm-box hm-orders"); orders.setAttribute("data-tut", "tray");
-    const oh = el("div", "hm-head"); oh.appendChild(el("h4", null, "This year's orders")); oh.appendChild(el("span", "hm-count", ordersWord(used))); orders.appendChild(oh);
+    const oh = el("div", "hm-head"); oh.appendChild(el("h4", null, "This year's picks")); oh.appendChild(el("span", "hm-count", ordersWord(used))); orders.appendChild(oh);
     const slots = el("div", "tslots");
     fillSlots(slots, draft, legal, used, m.coin - cost);
     orders.appendChild(slots);

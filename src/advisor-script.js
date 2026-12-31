@@ -126,7 +126,7 @@ var DolAdvisorScript = (function () {
       say: "Now build something you can afford. In a harbour town like Norfolk, fishing boats add Food and a little Coin. Read its Costs and Now lines, then press it to give the order." },
 
     { id: "tray", year: 1763, target: { tut: "tray" }, wait: "next",
-      say: "See? Your order dropped into This Year, and your Coin went down. Build as much as you can pay for; other orders need a slot, and Secret Mission steps earn you the right to buy more slots." },
+      say: "See? Your order dropped into This Year, and your Coin went down. Each tab in a place takes one pick a year, all paid from your one storehouse and chest, so choose well. Secret Mission steps earn you Extra hands." },
 
     { id: "grow", year: 1763, target: { tut: "coming-soon" }, wait: "next", skipIf: noComingSoon,
       say: "Build the same thing again and it grows into something bigger. Some things unlock only after others: look at the pips under a button, or the Coming soon list, to see what to build next." },
@@ -146,7 +146,7 @@ var DolAdvisorScript = (function () {
 
     // ---------------------------------------------------------------- 1764: the Sugar Act, the Mission, Letters
     { id: "y64-mission", year: 1764, target: { tut: "tray-slot" }, wait: "next",
-      say: "You have a secret Mission: one step a year, and each step uses one of your order slots. Think of it as your one great project." },
+      say: "You have a secret Mission: one step a year, and each step takes Coin and Timber. Think of it as your one great project." },
 
     { id: "y64-letters", year: 1764, target: { tut: "desk-letters" }, wait: "screen:open", match: { id: "letters" },
       showMe: { openScreen: "letters" },

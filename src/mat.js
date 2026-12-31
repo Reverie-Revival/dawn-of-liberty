@@ -1,5 +1,5 @@
 // DAWN OF LIBERTY: the player mat (chunk K2). One board-game mat for your colony: this year's three goals, the six ways to play as six tracks with a
-// marker on each, your Coin and goods as token stacks, your rank and your order slots. It shows and sets things through DolPlay only; the track and
+// marker on each, your Coin and goods as token stacks, your rank and your Extra hands. It shows and sets things through DolPlay only; the track and
 // goal rules are in plans.js. On screen it is called the Playbook; the "Playbook" tab on the right edge opens it (src/board.js). All text goes on the page with textContent, never innerHTML.
 (function () {
   "use strict";
@@ -46,7 +46,7 @@
     if (safe(function () { return DolPlay.isOver(); }, false)) return { text: "The years are over: time for the vote." };
     var miss = g.list.filter(function (x) { return !x.onTrack; })[0];
     if (miss) return { text: "Next: " + miss.text + ". " + miss.how, desk: miss.desk };
-    if (slots && slots.normal < slots.slots) return { text: "All your goals are on track, and you have an order slot free. Tap a plan below to see its next step." };
+    if (slots && slots.used < slots.slots) return { text: "All your goals are on track, and you have an Extra hand free. Tap a plan below to see its next step." };
     if (foc && foc.current === "none") return { text: "Your goals are on track. You may also lean on one plan: tap it below and set your focus." };
     return { text: "All your goals are on track. Close the Playbook and end the year." };
   }
@@ -148,10 +148,10 @@
       box.appendChild(el("p", "mt-note", "What you have left after this year's orders."));
     }
     if (slots) {
-      var sl = el("div", "mt-slots"); sl.appendChild(el("b", null, "Order slots"));
-      for (var k = 0; k < slots.slots; k++) sl.appendChild(el("span", "mt-slot " + (k < slots.normal ? "full" : "open"), k < slots.normal ? "✓" : ""));
-      slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.met ? "Open slot " + info.slot + " for " + Math.round(info.cost) + " Coin in This Year" : "Slot " + info.slot + " needs " + info.deed; sl.appendChild(s); });
-      sl.appendChild(el("small", null, Math.max(0, slots.slots - slots.normal) + " free. Buildings and laws need no slot."));
+      var sl = el("div", "mt-slots"); sl.appendChild(el("b", null, "Extra hands"));
+      for (var k = 0; k < slots.slots; k++) sl.appendChild(el("span", "mt-slot " + (k < slots.used ? "full" : "open"), k < slots.used ? "✓" : ""));
+      slots.locked.forEach(function (info) { var s = el("span", "mt-slot locked", String(info.slot)); s.title = info.met ? "Open Extra hand " + info.slot + " for " + Math.round(info.cost) + " Coin in This Year" : "Extra hand " + info.slot + " needs " + info.deed; sl.appendChild(s); });
+      sl.appendChild(el("small", null, Math.max(0, slots.slots - slots.used) + " free. Each tab takes one pick a year; an Extra hand is one more."));
       box.appendChild(sl);
       if (slots.locked[0]) box.appendChild(nextSlotLine(slots.locked[0]));
     }
@@ -160,8 +160,8 @@
 
   // What opens the next shut slot, in words (an iPad has no hover tips), as a button when it can be bought now.
   function nextSlotLine(info) {
-    var name = "Slot " + info.slot + ": open it for " + Math.round(info.cost) + " Coin";
-    if (!info.met) return el("p", "mt-slotline", "Slot " + info.slot + " needs " + info.deed + " (now " + info.progress + "), then " + Math.round(info.cost) + " Coin.");
+    var name = "Extra hand " + info.slot + ": open it for " + Math.round(info.cost) + " Coin";
+    if (!info.met) return el("p", "mt-slotline", "Extra hand " + info.slot + " needs " + info.deed + " (now " + info.progress + "), then " + Math.round(info.cost) + " Coin.");
     if (!safe(function () { return DolPlay.canAdd({ type: "slot" }).ok; }, false)) return el("p", "mt-slotline", name + ". You need more Coin.");
     return button(name, "mt-go mt-slotbuy", function () {
       var r = safe(function () { return DolPlay.addOrder({ type: "slot" }); }, { ok: false });

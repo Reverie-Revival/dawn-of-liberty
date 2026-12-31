@@ -638,7 +638,7 @@ var DolAdvisor = (function () {
     },
     function newSlot() {
       var u = dol(function () { return DolPlay.slotsUsed(); }, null), n = u && u.locked[0];
-      if (n && n.met && u.normal >= u.slots) return { text: "Your order slots are full, and your Secret Mission has earned you another for " + Math.round(n.cost) + " Coin: see the gold slot in This Year." };
+      if (n && n.met && u.used >= u.slots) return { text: "Your Secret Mission has earned you an Extra hand (one more pick a year) for " + Math.round(n.cost) + " Coin: see the gold card in This Year." };
     },
     function powerReady() {
       var r = dol(function () { return DolPlay.road("trade"); }, null), n = r && r.rungs[r.owned];

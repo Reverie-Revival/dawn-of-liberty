@@ -72,7 +72,7 @@ var DolJuice = (function () {
     } else if (before && n < before.n) thunk = null;
     var age = thunk && thunk.key === key ? Date.now() - thunk.at : THUNK_MS;
     if (age < THUNK_MS && !still()) {      // the tray may be rebuilt twice for one order, so the bounce carries on from where it was
-      var full = node.querySelectorAll(".tslot.full"), card = full[thunk.build >= 0 ? thunk.build : full.length - 1];
+      var full = node.querySelectorAll(".tslot.full"), card = full[full.length - 1];      // cards follow the order of picking
       if (card) { card.classList.add("thunk"); card.style.animationDelay = -age + "ms"; }
     }
     if (!before || Math.abs(cost - before.cost) < 0.5 || node.classList.contains("away")) return;
